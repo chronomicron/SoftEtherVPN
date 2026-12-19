@@ -1,0 +1,11 @@
+[catalog]
+url=https://www.vpngate.net/api/iphone/
+refresh_on_startup=true
+
+[view]
+sort_order=speed
+
+; Optional. By default, cache and favorites use the per-user app data directory.
+; If set, this may be an absolute path or a path relative to settings.ini.
+; [paths]
+; data_directory=~/VPNGateData
