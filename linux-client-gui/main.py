@@ -10,21 +10,13 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QSettings, QThread, Qt, QStandardPaths, QTimer, Signal
-from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QApplication,
-    QComboBox,
     QFrame,
-    QHeaderView,
-    QHBoxLayout,
     QLabel,
-    QLineEdit,
     QMainWindow,
     QMessageBox,
-    QPushButton,
-    QSizePolicy,
     QSplitter,
-    QTabWidget,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -39,6 +31,8 @@ from state import ConnectionStateMachine
 from storage import CatalogStorage
 from widgets.activity_log import ActivityLogPanel
 from widgets.details import ServerDetailsPanel
+from widgets.server_browser import ServerBrowserPanel
+from widgets.safety_dashboard import SafetyDashboard
 
 
 APP_ORGANIZATION = "SoftEtherVPN"
@@ -84,14 +78,6 @@ class CatalogFetchThread(QThread):
 
 
 class ServerBrowser(QMainWindow):
-    COLUMNS = [
-        "Country / server",
-        "Sessions",
-        "Uptime",
-        "Speed",
-        "Ping",
-    ]
-
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("SoftEther VPN — Server Browser Preview")
@@ -277,61 +263,30 @@ class ServerBrowser(QMainWindow):
         )
 
     def _build_server_browser_panel(self) -> QWidget:
-        server_panel = QWidget()
-        server_layout = QVBoxLayout(server_panel)
-        server_layout.setContentsMargins(0, 0, 4, 0)
-        server_heading = QLabel("VPN Gate servers")
-        server_heading.setFont(QFont(server_heading.font().family(), 12, QFont.Weight.Bold))
-        heading_row = QHBoxLayout()
-        heading_row.addWidget(server_heading)
-        heading_row.addStretch(1)
-        self.refresh_button = QPushButton("Refresh list")
-        self.refresh_button.clicked.connect(self.refresh_catalog)
-        heading_row.addWidget(self.refresh_button)
-        server_layout.addLayout(heading_row)
-
-        controls = QHBoxLayout()
-        self.search_box = QLineEdit()
-        self.search_box.setPlaceholderText("Filter by country, server name, IP, or operator")
-        self.search_box.setClearButtonEnabled(True)
-        self.search_box.setText(str(self.settings.value("view/search_filter", "")))
-        self.search_box.textChanged.connect(self._on_search_changed)
-        controls.addWidget(self.search_box, 1)
-
-        self.sort_combo = QComboBox()
-        self.sort_combo.addItem("Fastest reported speed", "speed")
-        self.sort_combo.addItem("Lowest reported ping", "ping")
-        self.sort_combo.addItem("Highest reported score", "score")
-        self.sort_combo.addItem("Fewest active sessions", "sessions")
-        sort_order = str(self._setting("view/sort_order", "speed"))
-        sort_index = self.sort_combo.findData(sort_order)
-        if sort_index >= 0:
-            self.sort_combo.setCurrentIndex(sort_index)
-        self.sort_combo.currentIndexChanged.connect(self._on_sort_changed)
-        controls.addWidget(self.sort_combo)
-        server_layout.addLayout(controls)
-
-        self.catalog_status = QLabel("Loading saved catalog…")
-        self.catalog_status.setObjectName("catalogStatus")
-        self.catalog_status.setWordWrap(True)
-        server_layout.addWidget(self.catalog_status)
-
-        self.tabs = QTabWidget()
-        self.country_tree = self._new_tree()
-        self.favorite_tree = self._new_tree()
-        self.country_tree.itemSelectionChanged.connect(self._update_details)
-        self.favorite_tree.itemSelectionChanged.connect(self._update_details)
-        self.tabs.addTab(self.country_tree, "Countries")
-        self.tabs.addTab(self.favorite_tree, "Favorites")
         try:
             selected_tab = int(self.settings.value("view/selected_tab", 0))
         except (TypeError, ValueError):
             selected_tab = 0
-        selected_tab = max(0, min(1, selected_tab))
-        self.tabs.setCurrentIndex(selected_tab)
-        self.tabs.currentChanged.connect(self._on_tab_changed)
-        server_layout.addWidget(self.tabs, 1)
-        return server_panel
+        panel = ServerBrowserPanel(
+            search_text=str(self.settings.value("view/search_filter", "")),
+            sort_order=str(self._setting("view/sort_order", "speed")),
+            selected_tab=selected_tab,
+            parent=self,
+        )
+        panel.refresh_requested.connect(self.refresh_catalog)
+        panel.search_changed.connect(self._on_search_changed)
+        panel.sort_changed.connect(self._on_sort_changed)
+        panel.tab_changed.connect(self._on_tab_changed)
+        panel.selection_changed.connect(self._update_details)
+        self.server_browser_panel = panel
+        self.refresh_button = panel.refresh_button
+        self.search_box = panel.search_box
+        self.sort_combo = panel.sort_combo
+        self.catalog_status = panel.catalog_status
+        self.tabs = panel.tabs
+        self.country_tree = panel.country_tree
+        self.favorite_tree = panel.favorite_tree
+        return panel
 
     def _build_activity_log_panel(self) -> QFrame:
         panel = ActivityLogPanel(self.debug_mode, self)
@@ -355,108 +310,21 @@ class ServerBrowser(QMainWindow):
         return panel
 
     def _build_safety_panel(self) -> QFrame:
-        safety = QFrame()
-        safety.setObjectName("previewSafety")
-        safety_layout = QVBoxLayout(safety)
-        safety_layout.setContentsMargins(18, 16, 18, 16)
-        safety_layout.setSpacing(10)
-        heading = QLabel("Safety status")
-        heading.setObjectName("safetyHeading")
-        heading.setFont(QFont(heading.font().family(), heading.font().pointSize() + 3, QFont.Weight.Bold))
-        explanation = QLabel(
-            "VPN Gate connection is available. System-wide traffic routing and firewall protection "
-            "are not verified or managed in this preview."
+        panel = SafetyDashboard(self)
+        panel.start_service_requested.connect(
+            lambda: self._request_client_service("start_client")
         )
-        explanation.setObjectName("safetyExplanation")
-        explanation.setWordWrap(True)
-        safety_layout.addWidget(heading)
-        safety_layout.addWidget(explanation)
-
-        status_cards = QHBoxLayout()
-        status_cards.setSpacing(10)
-        self.protection_value, self.protection_detail, self.protection_dot, _ = self._add_safety_card(
-            status_cards,
-            "VPN PROTECTION",
-            "Unavailable",
-            "No VPN connection is monitored.",
-            "#ffd166",
-        )
-        self.sentry_value, self.sentry_detail, self.sentry_dot, _ = self._add_safety_card(
-            status_cards,
-            "SENTRY SERVICE",
-            "Starting…",
-            "Waiting for the GUI heartbeat.",
-            "#b2c2d1",
-        )
-        self.vpn_value, self.vpn_detail, self.vpn_dot, vpn_card_layout = self._add_safety_card(
-            status_cards,
-            "SOFTETHER VPN CLIENT",
-            "Service state unknown",
-            "Starting or stopping the service does not connect a VPN account.",
-            "#b2c2d1",
-        )
-        service_actions = QHBoxLayout()
-        service_actions.setSpacing(6)
-        self.start_service_button = QPushButton("Start")
-        self.start_service_button.setObjectName("serviceControlButton")
-        self.start_service_button.clicked.connect(
-            lambda _checked=False: self._request_client_service("start_client")
-        )
-        self.stop_service_button = QPushButton("Stop")
-        self.stop_service_button.setObjectName("serviceControlButton")
-        self.stop_service_button.clicked.connect(
-            lambda _checked=False: self._confirm_stop_softether_service()
-        )
-        service_actions.addWidget(self.start_service_button)
-        service_actions.addWidget(self.stop_service_button)
-        vpn_card_layout.addLayout(service_actions)
-
-        self.firewall_value, self.firewall_detail, self.firewall_dot, _ = self._add_safety_card(
-            status_cards,
-            "FIREWALL",
-            "Not managed",
-            "No firewall rules are changed.",
-            "#b2c2d1",
-        )
-        safety_layout.addLayout(status_cards)
-        return safety
-
-    def _add_safety_card(
-        self,
-        row: QHBoxLayout,
-        title: str,
-        value: str,
-        detail: str,
-        indicator_color: str,
-    ) -> tuple[QLabel, QLabel, QLabel, QVBoxLayout]:
-        card = QFrame()
-        card.setObjectName("safetyCard")
-        card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        card_layout = QVBoxLayout(card)
-        card_layout.setContentsMargins(11, 9, 11, 9)
-        card_layout.setSpacing(4)
-
-        title_label = QLabel(title)
-        title_label.setObjectName("safetyCardTitle")
-        card_layout.addWidget(title_label)
-
-        value_row = QHBoxLayout()
-        value_row.setSpacing(6)
-        dot = QLabel("●")
-        dot.setStyleSheet(f"color: {indicator_color}; font-size: 13pt;")
-        value_label = QLabel(value)
-        value_label.setObjectName("safetyCardValue")
-        value_label.setWordWrap(True)
-        value_row.addWidget(dot, 0, Qt.AlignmentFlag.AlignTop)
-        value_row.addWidget(value_label, 1)
-        card_layout.addLayout(value_row)
-
-        detail_label = QLabel(detail)
-        detail_label.setObjectName("safetyCardDetail")
-        detail_label.setWordWrap(True)
-        card_layout.addWidget(detail_label)
-        row.addWidget(card, 1)
-        return value_label, detail_label, dot, card_layout
+        panel.stop_service_requested.connect(self._confirm_stop_softether_service)
+        for name in (
+            "protection_value", "protection_detail", "protection_dot",
+            "sentry_value", "sentry_detail", "sentry_dot",
+            "vpn_value", "vpn_detail", "vpn_dot",
+            "firewall_value", "firewall_detail", "firewall_dot",
+            "start_service_button", "stop_service_button",
+        ):
+            setattr(self, name, getattr(panel, name))
+        self.safety_dashboard = panel
+        return panel
 
     def _on_sentry_status(self, status: dict[str, object]) -> None:
         gui_status = status.get("gui", "unknown")
@@ -917,21 +785,6 @@ class ServerBrowser(QMainWindow):
             "ERROR",
         )
         self._finish_sentry_action()
-
-    def _new_tree(self) -> QTreeWidget:
-        tree = QTreeWidget()
-        tree.setColumnCount(len(self.COLUMNS))
-        tree.setHeaderLabels(self.COLUMNS)
-        tree.setAlternatingRowColors(True)
-        tree.setRootIsDecorated(True)
-        tree.setUniformRowHeights(True)
-        tree.setSelectionBehavior(QTreeWidget.SelectionBehavior.SelectRows)
-        tree.setSortingEnabled(False)
-        tree.header().setStretchLastSection(False)
-        tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        for column, width in ((1, 76), (2, 72), (3, 88), (4, 72)):
-            tree.setColumnWidth(column, width)
-        return tree
 
     def _load_favorites(self) -> None:
         self.favorites = self.storage.load_favorites()

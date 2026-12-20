@@ -43,12 +43,16 @@ The activity log is now an independent `ActivityLogPanel` widget that emits clea
 
 The server actions and detail form now live in `ServerDetailsPanel`, which emits favorite/connect/disconnect signals. The window supplies the existing action handlers and continues to populate the form.
 
+The catalog search, sort, refresh controls, country/favorites tabs, and tree setup now live in `ServerBrowserPanel`; it emits signals for user actions and selection changes.
+
+The safety cards and SoftEther service buttons now live in `SafetyDashboard`, which emits start/stop requests to the window.
+
 Remaining work from recommendation #7:
 
 - Replace the scattered connection/service flags in `ServerBrowser` with one explicit connection state machine.
 - Move action response interpretation and queued connection flow into `sentry_controller.py` so the window no longer owns Sentry coordination decisions.
 - Move the dashboard, server browser, details, and activity log into dedicated widget modules; leave `main.py` primarily responsible for wiring components together.
-- Move the safety dashboard and server browser into dedicated widget modules; the activity log and details panels are extracted.
+- Move Sentry response interpretation and queued-connect dialog flow out of the window where practical; all four display panels are now in dedicated widget modules.
 - Recheck the visible GUI after the remaining structural changes.
 
 ## Current known limitations
