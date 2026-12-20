@@ -4,6 +4,11 @@ refresh_on_startup=true
 
 [view]
 sort_order=speed
+search_filter=
+selected_tab=0
+
+[logging]
+debug_enabled=false
 
 ; Optional. By default, cache and favorites use the per-user app data directory.
 ; If set, this may be an absolute path or a path relative to settings.ini.

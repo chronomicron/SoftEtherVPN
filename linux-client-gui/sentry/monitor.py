@@ -1,22 +1,40 @@
 #!/usr/bin/env python3
-"""Monitor-only Sentry companion process for the Linux GUI preview."""
+"""Sentry companion process for the Linux GUI development preview."""
 
 from __future__ import annotations
 
 import argparse
+import hashlib
+import ipaddress
 import json
 import os
+import re
+import shutil
 import socket
 import socketserver
+import ssl
 import struct
+import subprocess
+import tempfile
+import threading
 import time
+import uuid
+from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 
-from protocol import PROTOCOL_VERSION, socket_path as default_socket_path
+if __package__:
+    from .protocol import PROTOCOL_VERSION, socket_path as default_socket_path
+else:
+    from protocol import PROTOCOL_VERSION, socket_path as default_socket_path
 
 MAX_MESSAGE_BYTES = 4096
-ALLOWED_MESSAGES = {"hello", "heartbeat", "get_status"}
+MAX_RESPONSE_BYTES = 32768
+ALLOWED_MESSAGES = {"hello", "heartbeat", "get_status", "start_client", "stop_client"}
+CONNECTION_MESSAGES = {"connect_vpngate", "disconnect_vpngate"}
+VPNGATE_PROFILE = "SoftEtherGUI"
+VPNGATE_NIC = "VPNGate"
+VPNGATE_PORTS = (443, 5555, 992)
 
 
 class MonitorState:
@@ -24,6 +42,29 @@ class MonitorState:
         self.started_at = time.monotonic()
         self.last_gui_heartbeat: float | None = None
         self.heartbeat_count = 0
+        self.instance_id = uuid.uuid4().hex
+        self._event_number = 0
+        self._events: deque[dict[str, object]] = deque(maxlen=100)
+        self._events_lock = threading.Lock()
+        self._softether_status_lock = threading.Lock()
+        self._softether_status_checked_at = 0.0
+        self._softether_status_cache: dict[str, str] = {
+            "softether_client": "unknown",
+            "vpn_connection": "unknown",
+            "vpn_detail": "Checking SoftEther status…",
+        }
+
+    def log(self, message: str, level: str = "INFO") -> None:
+        with self._events_lock:
+            self._event_number += 1
+            self._events.append(
+                {
+                    "id": f"{self.instance_id}:{self._event_number}",
+                    "level": level,
+                    "message": message[:800],
+                    "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                }
+            )
 
     def receive(self, message_type: str) -> dict[str, object]:
         now = time.monotonic()
@@ -38,19 +79,592 @@ class MonitorState:
         else:
             gui_status = "heartbeat_lost"
 
+        with self._events_lock:
+            events = list(self._events)[-24:]
+
+        softether_status = self._get_softether_status()
+
         return {
             "version": PROTOCOL_VERSION,
             "type": "status",
             "sentry": "online",
             "gui": gui_status,
-            "softether_client": "not_monitored",
-            "vpn_connection": "not_monitored",
+            **softether_status,
             "firewall": "not_managed",
             "protection": "not_implemented",
             "uptime_seconds": int(now - self.started_at),
             "heartbeat_count": self.heartbeat_count,
             "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "sentry_events": events,
         }
+
+    def _get_softether_status(self) -> dict[str, str]:
+        """Read and briefly cache client service and app-profile state without prompting."""
+        with self._softether_status_lock:
+            if time.monotonic() - self._softether_status_checked_at < 4.0:
+                return dict(self._softether_status_cache)
+
+            nic_list = self._run_vpncmd(["NicList"], privileged=False, timeout=3.0)
+            if not nic_list["ok"]:
+                detail = str(nic_list.get("message", ""))
+                if "connection to the server failed" in detail.casefold():
+                    status = {
+                        "softether_client": "stopped",
+                        "vpn_connection": "unavailable",
+                        "vpn_detail": "SoftEther VPN Client service is not running.",
+                    }
+                else:
+                    status = {
+                        "softether_client": "unknown",
+                        "vpn_connection": "unknown",
+                        "vpn_detail": "Could not query the SoftEther VPN Client.",
+                    }
+            else:
+                account_list = self._run_vpncmd(
+                    ["AccountList"], privileged=False, timeout=3.0
+                )
+                if not account_list["ok"]:
+                    status = {
+                        "softether_client": "running",
+                        "vpn_connection": "unknown",
+                        "vpn_detail": "SoftEther Client is running; VPN profile status is unavailable.",
+                    }
+                elif VPNGATE_PROFILE.casefold() not in str(account_list.get("message", "")).casefold():
+                    status = {
+                        "softether_client": "running",
+                        "vpn_connection": "disconnected",
+                        "vpn_detail": "SoftEther Client is running; this app has no VPN Gate profile yet.",
+                    }
+                else:
+                    account_status = self._run_vpncmd(
+                        ["AccountStatusGet", VPNGATE_PROFILE], privileged=False, timeout=3.0
+                    )
+                    detail = str(account_status.get("message", ""))
+                    lowered = detail.casefold()
+                    if self._connection_is_established(lowered):
+                        vpn_state = "connected"
+                        vpn_detail = "SoftEther Client is running; the app-managed VPN Gate profile is connected."
+                    elif any(
+                        marker in lowered
+                        for marker in (
+                            "trying to connect",
+                            "connection to vpn server started",
+                            "negotiating",
+                            "authenticating user",
+                            "retrying",
+                        )
+                    ):
+                        vpn_state = "connecting"
+                        vpn_detail = "SoftEther Client is running; the app-managed VPN Gate profile is connecting."
+                    elif any(
+                        marker in lowered
+                        for marker in ("not connected", "not established", "disconnected")
+                    ):
+                        vpn_state = "disconnected"
+                        vpn_detail = "SoftEther Client is running; the app-managed VPN Gate profile is disconnected."
+                    else:
+                        vpn_state = "unknown"
+                        vpn_detail = "SoftEther Client is running; VPN Gate connection status is unclear."
+                    status = {
+                        "softether_client": "running",
+                        "vpn_connection": vpn_state,
+                        "vpn_detail": vpn_detail,
+                    }
+
+            self._softether_status_cache = status
+            self._softether_status_checked_at = time.monotonic()
+            return dict(status)
+
+    def control_softether_client(self, action: str) -> dict[str, object]:
+        """Request authorization, then run one fixed SoftEther client command."""
+        commands = {"start_client": "start", "stop_client": "stop"}
+        command = commands.get(action)
+        if command is None:
+            return {"ok": False, "action": action, "message": "Unsupported client service action."}
+        self.log(f"Received request to {command} the SoftEther VPN Client.")
+
+        binary_name = shutil.which("vpnclient")
+        if not binary_name:
+            self.log("vpnclient was not found in PATH.", "ERROR")
+            return {"ok": False, "action": action, "message": "vpnclient was not found in PATH."}
+
+        binary = Path(binary_name).resolve()
+        working_directory = binary.parent
+        if not binary.is_file() or not (working_directory / "hamcore.se2").is_file():
+            self.log(f"SoftEther installation is incomplete under {working_directory}.", "ERROR")
+            return {
+                "ok": False,
+                "action": action,
+                "message": f"SoftEther files are incomplete under {working_directory} (hamcore.se2 missing).",
+            }
+
+        if os.geteuid() == 0:
+            argv = [str(binary), command]
+        else:
+            pkexec = shutil.which("pkexec")
+            if not pkexec:
+                self.log("Cannot request authorization because pkexec is unavailable.", "ERROR")
+                return {
+                    "ok": False,
+                    "action": action,
+                    "message": "pkexec is unavailable; install Polkit support to authorize this service action.",
+                }
+            argv = [pkexec, str(binary), command]
+
+        self.log(f"Running the fixed vpnclient {command} command.")
+        try:
+            result = subprocess.run(
+                argv,
+                cwd=working_directory,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                timeout=75,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            self.log(f"vpnclient {command} timed out while waiting for authorization or service control.", "ERROR")
+            return {
+                "ok": False,
+                "action": action,
+                "message": "Timed out waiting for authorization or service control.",
+            }
+        except OSError as error:
+            self.log(f"Could not run vpnclient {command}: {error}", "ERROR")
+            return {"ok": False, "action": action, "message": f"Could not run SoftEther client: {error}"}
+
+        output = result.stdout.strip()[-1500:]
+        self.log(
+            f"vpnclient {command} result (exit {result.returncode}): "
+            f"{output[:650] or '(no output)' }",
+            "DEBUG",
+        )
+        if result.returncode == 0:
+            self.log(f"vpnclient {command} completed successfully.")
+            return {
+                "ok": True,
+                "action": action,
+                "message": output or f"SoftEther VPN Client {command} command completed.",
+            }
+        self.log(f"vpnclient {command} failed with exit code {result.returncode}.", "ERROR")
+        return {
+            "ok": False,
+            "action": action,
+            "message": output or f"SoftEther client {command} failed with exit code {result.returncode}.",
+            "return_code": result.returncode,
+        }
+
+    def _run_vpncmd(
+        self, arguments: list[str], *, privileged: bool = True, timeout: float = 20.0
+    ) -> dict[str, object]:
+        command_text = self._format_debug_command(arguments)
+        self.log(f"vpncmd request: {command_text}", "DEBUG")
+        binary_name = shutil.which("vpncmd")
+        if not binary_name:
+            return {"ok": False, "message": "vpncmd was not found in PATH."}
+        binary = Path(binary_name).resolve()
+        if not binary.is_file() or not (binary.parent / "hamcore.se2").is_file():
+            return {"ok": False, "message": f"SoftEther files are incomplete under {binary.parent}."}
+        argv = [str(binary), "localhost", "/CLIENT", "/CMD", *arguments]
+        if privileged and os.geteuid() != 0:
+            pkexec = shutil.which("pkexec")
+            if not pkexec:
+                return {"ok": False, "message": "pkexec is unavailable for SoftEther client management."}
+            argv.insert(0, pkexec)
+        try:
+            result = subprocess.run(
+                argv,
+                cwd=binary.parent,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "message": f"vpncmd {arguments[0]} timed out."}
+        except OSError as error:
+            return {"ok": False, "message": f"Could not run vpncmd: {error}"}
+        output = result.stdout.strip()[-2500:]
+        self.log(
+            f"vpncmd result (exit {result.returncode}): {output[:650] or '(no output)' }",
+            "DEBUG",
+        )
+        return {
+            "ok": result.returncode == 0,
+            "message": output or f"vpncmd {arguments[0]} exited with code {result.returncode}.",
+            "return_code": result.returncode,
+        }
+
+    def _run_vpncmd_batch(
+        self, commands: list[list[str]], *, timeout: float = 45.0
+    ) -> dict[str, object]:
+        """Run fixed management commands in one vpncmd invocation and authorization."""
+        command_summary = " ; ".join(self._format_debug_command(command) for command in commands)
+        self.log(f"vpncmd batch request: {command_summary}", "DEBUG")
+        binary_name = shutil.which("vpncmd")
+        if not binary_name:
+            return {"ok": False, "message": "vpncmd was not found in PATH."}
+        binary = Path(binary_name).resolve()
+        if not binary.is_file() or not (binary.parent / "hamcore.se2").is_file():
+            return {"ok": False, "message": f"SoftEther files are incomplete under {binary.parent}."}
+        script_path: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", suffix=".txt", prefix="softether-vpncmd-", delete=False
+            ) as command_file:
+                script_path = Path(command_file.name)
+                for command in commands:
+                    command_file.write(" ".join(command) + "\n")
+            argv = [str(binary), "localhost", "/CLIENT", f"/IN:{script_path}"]
+            if os.geteuid() != 0:
+                pkexec = shutil.which("pkexec")
+                if not pkexec:
+                    return {"ok": False, "message": "pkexec is unavailable for SoftEther client management."}
+                argv.insert(0, pkexec)
+            result = subprocess.run(
+                argv,
+                cwd=binary.parent,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "message": "Timed out waiting for authorization or SoftEther commands."}
+        except OSError as error:
+            return {"ok": False, "message": f"Could not run SoftEther command batch: {error}"}
+        finally:
+            if script_path is not None:
+                script_path.unlink(missing_ok=True)
+        output = result.stdout.strip()[-6000:]
+        self.log(
+            f"vpncmd batch result (exit {result.returncode}): {output[:650] or '(no output)' }",
+            "DEBUG",
+        )
+        failed = result.returncode != 0 or re.search(
+            r"command not found|error occurred|error executing command|failed to|\bfailed\b",
+            output,
+            flags=re.IGNORECASE,
+        ) is not None
+        return {
+            "ok": not failed,
+            "message": output or f"vpncmd command batch exited with code {result.returncode}.",
+            "return_code": result.returncode,
+        }
+
+    @staticmethod
+    def _format_debug_command(arguments: list[str]) -> str:
+        secret_flags = ("/password:", "/otp:", "/pincode:", "/secret:", "/privatekey:")
+        command_name = arguments[0] if arguments else "(empty)"
+        rendered = [command_name]
+        for index, argument in enumerate(arguments[1:], start=1):
+            if argument.casefold().startswith(secret_flags):
+                key = argument.split(":", 1)[0]
+                rendered.append(f"{key}:<redacted>")
+            elif index >= 2 and command_name.casefold() in {
+                "accountpasswordset",
+                "accountsecurecertset",
+                "accountopensslengineset",
+            }:
+                rendered.append("<redacted>")
+            else:
+                rendered.append(argument)
+        return " ".join(rendered)
+
+    def connect_vpngate(
+        self,
+        server_ip: str,
+        approved_fingerprint: str | None = None,
+        port: int | None = None,
+    ) -> dict[str, object]:
+        """Connect using anonymous auth and explicit trust-on-first-use certificate pinning."""
+        try:
+            server_ip = str(ipaddress.IPv4Address(server_ip))
+        except ipaddress.AddressValueError:
+            return {
+                "ok": False,
+                "action": "connect_vpngate",
+                "code": "invalid_server",
+                "message": "The selected catalog entry does not contain a valid IPv4 address.",
+            }
+        if approved_fingerprint is not None:
+            approved_fingerprint = approved_fingerprint.lower().replace(":", "")
+            if not re.fullmatch(r"[0-9a-f]{64}", approved_fingerprint):
+                return {
+                    "ok": False,
+                    "action": "connect_vpngate",
+                    "code": "invalid_fingerprint",
+                    "message": "The approved server certificate fingerprint is invalid.",
+                }
+        if port is not None and (type(port) is not int or not 1 <= port <= 65535):
+            return {
+                "ok": False,
+                "action": "connect_vpngate",
+                "code": "invalid_port",
+                "message": "The selected SoftEther TCP port is invalid.",
+            }
+
+        self.log(f"Checking the SoftEther Client before connecting to {server_ip}.")
+        nic_list = self._run_vpncmd(["NicList"], privileged=False)
+        if not nic_list["ok"]:
+            detail = str(nic_list.get("message", ""))
+            self.log(f"SoftEther Client is not ready: {detail}", "WARN")
+            service_unavailable = "connection to the server failed" in detail.casefold()
+            return {
+                "ok": False,
+                "action": "connect_vpngate",
+                "code": "service_not_running" if service_unavailable else "management_failed",
+                "message": (
+                    "The SoftEther VPN Client service is not running. Start it, then connect again."
+                    if service_unavailable
+                    else "Sentry could not check the SoftEther VPN Client service."
+                ),
+                "details": detail,
+            }
+
+        create_nic = VPNGATE_NIC.casefold() not in str(nic_list["message"]).casefold()
+        if create_nic:
+            self.log(f"Will create the {VPNGATE_NIC} virtual network adapter during connection setup.")
+
+        candidate: tuple[int, str, str] | None = None
+        candidate_ports = (port,) if port is not None else VPNGATE_PORTS
+        for candidate_port in candidate_ports:
+            probe_started = time.monotonic()
+            try:
+                with socket.create_connection((server_ip, candidate_port), timeout=2.0):
+                    pass
+                certificate_pem = ssl.get_server_certificate(
+                    (server_ip, candidate_port), timeout=5.0
+                )
+                certificate_der = ssl.PEM_cert_to_DER_cert(certificate_pem)
+                fingerprint = hashlib.sha256(certificate_der).hexdigest()
+            except (OSError, ssl.SSLError, ValueError) as error:
+                elapsed_ms = round((time.monotonic() - probe_started) * 1000)
+                self.log(
+                    f"VPN Gate probe {server_ip}:{candidate_port} failed after {elapsed_ms} ms: {error}",
+                    "DEBUG",
+                )
+                self.log(f"Could not inspect {server_ip}:{candidate_port}: {error}", "WARN")
+                continue
+
+            elapsed_ms = round((time.monotonic() - probe_started) * 1000)
+            self.log(
+                f"VPN Gate TLS probe {server_ip}:{candidate_port} succeeded in {elapsed_ms} ms; "
+                f"certificate SHA-256 {fingerprint}.",
+                "DEBUG",
+            )
+
+            if approved_fingerprint != fingerprint:
+                code = (
+                    "server_certificate_changed"
+                    if approved_fingerprint is not None
+                    else "server_certificate_confirmation_required"
+                )
+                self.log(
+                    f"Certificate trust confirmation is required for {server_ip}:{candidate_port} "
+                    f"(SHA-256 {fingerprint}).",
+                    "WARN",
+                )
+                return {
+                    "ok": False,
+                    "action": "connect_vpngate",
+                    "code": code,
+                    "server_ip": server_ip,
+                    "port": candidate_port,
+                    "certificate_sha256": fingerprint,
+                    "previous_certificate_sha256": approved_fingerprint or "",
+                    "message": "Review and explicitly trust this VPN Gate server certificate before connecting.",
+                }
+            candidate = (candidate_port, fingerprint, certificate_pem)
+            break
+
+        if candidate is None:
+            if port is not None:
+                failure_message = (
+                    f"The listed SoftEther TCP port {port} did not provide a readable server certificate."
+                )
+                self.log(f"{failure_message} Server: {server_ip}.", "ERROR")
+            else:
+                failure_message = (
+                    "No SoftEther listener with a readable certificate responded on ports 443, 5555, or 992."
+                )
+                self.log(f"{failure_message} Server: {server_ip}.", "ERROR")
+            return {
+                "ok": False,
+                "action": "connect_vpngate",
+                "code": "server_unreachable",
+                "message": failure_message,
+            }
+
+        selected_port, fingerprint, certificate_pem = candidate
+
+        account_list = self._run_vpncmd(["AccountList"], privileged=False)
+        if not account_list["ok"]:
+            detail = str(account_list.get("message", ""))
+            self.log(f"Could not inspect SoftEther connection profiles: {detail}", "ERROR")
+            return {
+                "ok": False,
+                "action": "connect_vpngate",
+                "code": "management_failed",
+                "message": "Could not read the SoftEther connection profiles.",
+                "details": detail,
+            }
+        profile_exists = VPNGATE_PROFILE.casefold() in str(account_list["message"]).casefold()
+
+        self.log(
+            f"Configuring VPN Gate connection to {server_ip}:{selected_port} "
+            "with anonymous authentication and a pinned certificate."
+        )
+        commands: list[list[str]] = [["NicCreate", VPNGATE_NIC]] if create_nic else []
+        if profile_exists:
+            # Disconnect only if the app-owned profile is active; SoftEther reports an
+            # error (not a harmless no-op) when AccountDisconnect is used while idle.
+            profile_status = self._run_vpncmd(
+                ["AccountStatusGet", VPNGATE_PROFILE], privileged=False, timeout=5.0
+            )
+            profile_status_text = str(profile_status.get("message", "")).casefold()
+            if profile_status["ok"] and (
+                self._connection_is_established(profile_status_text)
+                or any(
+                    state in profile_status_text
+                    for state in (
+                        "trying to connect",
+                        "connection to vpn server started",
+                        "negotiating",
+                        "authenticating user",
+                        "retrying",
+                    )
+                )
+            ):
+                commands.append(["AccountDisconnect", VPNGATE_PROFILE])
+            commands.extend([
+                ["AccountSet", VPNGATE_PROFILE, f"/SERVER:{server_ip}:{selected_port}", "/HUB:VPNGATE"],
+                ["AccountNicSet", VPNGATE_PROFILE, f"/NICNAME:{VPNGATE_NIC}"],
+                ["AccountUsernameSet", VPNGATE_PROFILE, "/USERNAME:vpn"],
+                ["AccountAnonymousSet", VPNGATE_PROFILE],
+            ])
+        else:
+            commands.extend([[
+                "AccountCreate",
+                VPNGATE_PROFILE,
+                f"/SERVER:{server_ip}:{selected_port}",
+                "/HUB:VPNGATE",
+                "/USERNAME:vpn",
+                f"/NICNAME:{VPNGATE_NIC}",
+            ], ["AccountAnonymousSet", VPNGATE_PROFILE]])
+
+        cert_path: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", suffix=".pem", prefix="softether-gate-cert-", delete=False
+            ) as cert_file:
+                cert_file.write(certificate_pem)
+                cert_path = Path(cert_file.name)
+            commands.append(["AccountServerCertSet", VPNGATE_PROFILE, f"/LOADCERT:{cert_path}"])
+            commands.extend(
+                [
+                    ["AccountEncryptEnable", VPNGATE_PROFILE],
+                    ["AccountServerCertEnable", VPNGATE_PROFILE],
+                    ["AccountConnect", VPNGATE_PROFILE],
+                ]
+            )
+            connected = self._run_vpncmd_batch(commands)
+        finally:
+            if cert_path is not None:
+                cert_path.unlink(missing_ok=True)
+        if not connected["ok"]:
+            detail = str(connected.get("message", ""))
+            self.log(f"VPN Gate profile setup failed on {server_ip}:{selected_port}: {detail}", "ERROR")
+            return {
+                "ok": False,
+                "action": "connect_vpngate",
+                "code": "profile_failed",
+                "message": "Could not configure or start the anonymous VPN Gate connection.",
+                "details": detail,
+            }
+
+        deadline = time.monotonic() + 45.0
+        last_status_text = "No AccountStatusGet response was received."
+        while time.monotonic() < deadline:
+            status = self._run_vpncmd(
+                ["AccountStatusGet", VPNGATE_PROFILE], privileged=False, timeout=4.0
+            )
+            status_text = str(status.get("message", ""))
+            if status_text:
+                last_status_text = status_text
+            if not status["ok"] and self._certificate_rejected(status_text):
+                self._run_vpncmd(["AccountDisconnect", VPNGATE_PROFILE])
+                self.log(f"VPN Gate certificate verification failed: {status_text}", "ERROR")
+                return {
+                    "ok": False,
+                    "action": "connect_vpngate",
+                    "code": "server_certificate_untrusted",
+                    "message": "SoftEther could not verify the pinned VPN Gate server certificate.",
+                    "details": status_text,
+                }
+            if status["ok"] and self._connection_is_established(status_text):
+                self.log(f"VPN Gate connection established to {server_ip}:{selected_port}.")
+                return {
+                    "ok": True,
+                    "action": "connect_vpngate",
+                    "server_ip": server_ip,
+                    "port": selected_port,
+                    "certificate_sha256": fingerprint,
+                    "message": f"VPN Gate session established to {server_ip}:{selected_port}; certificate pinned.",
+                    "details": status_text,
+                }
+            time.sleep(1)
+
+        self._run_vpncmd(["AccountDisconnect", VPNGATE_PROFILE])
+        self.log(
+            f"SoftEther did not establish a session on {server_ip}:{selected_port} within 45 seconds. "
+            f"Last AccountStatusGet response: {last_status_text}",
+            "ERROR",
+        )
+        return {
+            "ok": False,
+            "action": "connect_vpngate",
+            "code": "server_unreachable",
+            "message": "The VPN Gate server did not establish a session within 45 seconds.",
+            "details": last_status_text,
+        }
+
+    def disconnect_vpngate(self) -> dict[str, object]:
+        result = self._run_vpncmd(["AccountDisconnect", VPNGATE_PROFILE])
+        if result["ok"]:
+            self.log("Disconnected the GUI-managed VPN Gate account.")
+            return {"ok": True, "action": "disconnect_vpngate", "message": "VPN Gate account disconnected."}
+        detail = str(result.get("message", ""))
+        self.log(f"Could not disconnect the GUI-managed VPN Gate account: {detail}", "ERROR")
+        return {
+            "ok": False,
+            "action": "disconnect_vpngate",
+            "code": "disconnect_failed",
+            "message": "Could not disconnect the GUI-managed VPN Gate account.",
+            "details": detail,
+        }
+
+    @staticmethod
+    def _connection_is_established(message: str) -> bool:
+        text = message.casefold()
+        return any(
+            phrase in text
+            for phrase in (
+                "connection established",
+                "connection is established",
+                "connection completed (session established)",
+            )
+        )
+
+    @staticmethod
+    def _certificate_rejected(message: str) -> bool:
+        text = message.casefold()
+        return "cert" in text and any(word in text for word in ("trust", "verif", "valid"))
 
 
 class SentryRequestHandler(socketserver.StreamRequestHandler):
@@ -75,11 +689,47 @@ class SentryRequestHandler(socketserver.StreamRequestHandler):
             return
 
         message_type = request.get("type")
-        if message_type not in ALLOWED_MESSAGES or set(request) != {"version", "type"}:
+        if not isinstance(message_type, str):
+            self._send_error("invalid_request", "Request type must be a string.")
+            return
+        allowed = message_type in ALLOWED_MESSAGES or message_type in CONNECTION_MESSAGES
+        required_fields = {"version", "type", "server_ip"} if message_type == "connect_vpngate" else {
+            "version", "type"
+        }
+        optional_fields = {"approved_fingerprint", "port"} if message_type == "connect_vpngate" else set()
+        if (
+            not allowed
+            or not required_fields.issubset(request)
+            or not set(request).issubset(required_fields | optional_fields)
+            or ("port" in request and (type(request["port"]) is not int))
+            or (
+                "approved_fingerprint" in request
+                and not isinstance(request["approved_fingerprint"], str)
+            )
+        ):
             self._send_error("invalid_request", "Unsupported message or unexpected fields.")
             return
 
-        status = self.server.state.receive(message_type)
+        if message_type in {"start_client", "stop_client"}:
+            status = self.server.state.receive("get_status")
+            status["action_result"] = self.server.state.control_softether_client(message_type)
+        elif message_type == "connect_vpngate":
+            status = self.server.state.receive("get_status")
+            status["action_result"] = self.server.state.connect_vpngate(
+                str(request["server_ip"]),
+                approved_fingerprint=request.get("approved_fingerprint"),
+                port=request.get("port"),
+            )
+        elif message_type == "disconnect_vpngate":
+            status = self.server.state.receive("get_status")
+            status["action_result"] = self.server.state.disconnect_vpngate()
+        else:
+            status = self.server.state.receive(message_type)
+        if message_type in {"start_client", "stop_client", *CONNECTION_MESSAGES}:
+            with self.server.state._events_lock:
+                status["sentry_events"] = list(self.server.state._events)[-24:]
+            with self.server.state._softether_status_lock:
+                self.server.state._softether_status_checked_at = 0.0
         self.wfile.write(json.dumps(status, separators=(",", ":")).encode("utf-8") + b"\n")
 
     def _same_user(self) -> bool:
@@ -124,13 +774,13 @@ def _existing_server_responds(path: Path) -> bool:
                 json.dumps({"version": PROTOCOL_VERSION, "type": "get_status"}).encode("utf-8")
                 + b"\n"
             )
-            return connection.recv(MAX_MESSAGE_BYTES).endswith(b"\n")
+            return connection.recv(MAX_RESPONSE_BYTES).endswith(b"\n")
     except OSError:
         return False
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="SoftEther VPN Sentry monitor-only preview")
+    parser = argparse.ArgumentParser(description="SoftEther VPN Sentry local development preview")
     parser.add_argument("--socket", type=Path, default=default_socket_path())
     args = parser.parse_args()
     path: Path = args.socket

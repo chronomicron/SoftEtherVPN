@@ -2,7 +2,7 @@
 
 ## Status
 
-This document captures the product and architecture discussed for a Linux-first SoftEther VPN client GUI. A UI-only VPN Gate server browser prototype is now in [`linux-client-gui/`](../../linux-client-gui/); Sentry, VPN connection control, and firewall integration remain unimplemented. Decisions still open are listed at the end.
+This document captures the product and architecture discussed for a Linux-first SoftEther VPN client GUI. The prototype in [`linux-client-gui/`](../../linux-client-gui/) browses VPN Gate and now has initial Sentry controls for the client service and default anonymous VPN Gate connection. System-wide routing verification and firewall integration remain unimplemented. Decisions still open are listed at the end.
 
 ## Goal
 
@@ -43,7 +43,7 @@ SoftEther VPN Client service (vpnclient)
 
 The privileged companion is named **SoftEther VPN Sentry**. On Linux, its planned executable and systemd unit names are `softether-sentry` and `softether-sentry.service`. It is a companion to the existing SoftEther VPN Client, not a new VPN engine. The GUI and Sentry remain sibling components in this repository and local branch.
 
-Sentry should be developed in stages. Begin with read-only health/status reporting and the GUI-to-Sentry communication boundary. Add profile connection control after that boundary is reliable. Add firewall lockdown only after the status and service lifecycle are solid, with no firewall changes in the initial monitor-only stage.
+Sentry should be developed in stages. The local prototype verifies GUI heartbeats, controls the SoftEther client service, and makes an initial VPN Gate anonymous connection using fixed validated parameters. Next, improve status reporting and verify routes and DNS. Add firewall lockdown only after connection status and service lifecycle are solid; firewall changes remain out of scope for the current prototype.
 
 ### SoftEther integration
 
@@ -62,7 +62,13 @@ Relevant code in this repository:
 
 The GUI treats Sentry as the source of truth. It may request actions such as connecting a selected profile, refreshing status, or explicitly releasing protection. It cannot declare a tunnel valid or open the firewall by itself.
 
-The local API should be small, versioned, authenticated/authorized, and strictly validate every request. It needs timeouts, explicit errors, and recovery after either process restarts. A system D-Bus service with Polkit authorization or a permission-controlled Unix socket are candidate transports. A lost GUI connection must never open traffic; Sentry retains the last safe firewall state while the GUI reconnects and resynchronizes.
+The local API should be small, versioned, authenticated/authorized, and strictly validate every request. It needs timeouts, explicit errors, and recovery after either process restarts. A system D-Bus service is the preferred transport for the installed Sentry. The installer should request administrator authorization once, then grant only selected local users permission to call the fixed service actions through a dedicated `softether-sentry` group or equivalent persistent policy. Sentry must never store an administrator password, run arbitrary commands from the GUI, or require the GUI to run as root. A lost GUI connection must never open traffic; Sentry retains the last safe firewall state while the GUI reconnects and resynchronizes.
+
+The safety dashboard's SoftEther Client card contains Start and Stop controls. These manage the `vpnclient` background service. The separate Connect and Disconnect actions manage a remote VPN account. Stopping the client service warns that any active VPN connection will drop.
+
+The client daemon and remote VPN sessions are separate layers. Start is idempotent and reports an already-running daemon rather than stopping it or killing processes. The prototype manages one app-owned VPN Gate account, disconnecting and reusing that account when the selected server changes. It leaves unrelated SoftEther profiles and VPN Server or VPN Bridge services alone.
+
+The primary **Connect** action uses the selected VPN Gate server with simple defaults: its SoftEther TCP port from the server page, virtual hub `VPNGATE`, username `vpn`, and anonymous authentication. If the page lookup is unavailable, the client tries common SoftEther ports. A first-use dialog shows the relay's certificate fingerprint and asks whether to trust and pin it; a later certificate change requires a new explicit decision. This is trust-on-first-use because neither catalog source publishes certificate fingerprints, and the relay operator must be assumed able to observe traffic. A separate **Custom Connect…** action should let users override the port and supply custom hub, username, and authentication details for servers that need them. Custom passwords must not be written to the ordinary INI settings file; keep them session-only until an OS credential store is integrated. The connection flow reports progress and distinguishes a stopped client service from an unreachable server, with direct actions to start the service or refresh the catalog.
 
 Sentry should run independently of the GUI under systemd, monitor the SoftEther connection and GUI heartbeat, own its firewall state, and notify the desktop if the VPN or GUI becomes unavailable. The GUI may minimize or close without stopping Sentry or removing the lock.
 
@@ -108,7 +114,7 @@ Group entries by `CountryShort` and `CountryLong`. The country panel shows the c
 
 Useful CSV fields include hostname, IP, score, ping, speed, country, current VPN session count, uptime, cumulative users and traffic, logging period, operator, and operator message. Convert raw numeric values into readable units and validate the exact uptime/speed scaling against the website before presenting them. Show when the information was fetched, since the list and quality data can change.
 
-The CSV header does not clearly identify each server's SoftEther protocol availability or SoftEther TCP port. The website provides per-server protocol/port details. Keep a secondary HTTP-page source as a later option to enrich CSV entries and append new servers found there to the working catalog. Deduplicate merged entries and retain their source and last-seen time. Do not make HTML scraping a prerequisite for the first version.
+The CSV header does not include each server's SoftEther TCP port. The current prototype enriches CSV entries with the per-server TCP port from VPN Gate's HTTP page. It keeps the CSV as the main catalog and uses the page for connection metadata; appending page-only servers remains a later option. Deduplicate merged entries and retain their source and last-seen time.
 
 ### Favorites and availability indicators
 
@@ -120,7 +126,7 @@ Favorites appear in a separate panel or tab beside the country list. Refreshing 
 
 Presence in the CSV is not proof that a VPN connection will succeed. A plain ICMP ping can also be inconclusive, so prefer checking the actual VPN endpoint when port/protocol information is available. Check favorites only on refresh, keep checks lightweight, and show the last-check time. The server row should expose quality data and, in details, operator and logging information.
 
-Selecting a VPN Gate server should prefill a connection profile with its current endpoint details. The initial VPN Gate connection flow will use anonymous authentication, as supported by the existing SoftEther client. Users should also be able to add and save profiles for other SoftEther servers.
+Selecting a VPN Gate server fills the app-owned connection profile with its current endpoint details. The initial VPN Gate connection uses anonymous authentication supported by the existing SoftEther client. Users should also be able to add and save profiles for other SoftEther servers.
 
 Password-based server profiles are a later feature. When added, passwords must be stored through the Linux desktop's secret store (Freedesktop Secret Service, such as GNOME Keyring or KWallet), not in the regular GUI settings file. The first connection milestone does not need credential-storage support.
 
@@ -143,7 +149,7 @@ The app should provide a system tray icon while minimized, with distinct Protect
 
 The first packaged release should target Debian/Ubuntu-family systems with a `.deb`. The longer-term goal is a signed apt repository so users can install and update by package name, for example `sudo apt install softether-gui`. Debian package names cannot contain underscores, so use `softether-gui`, not `softether_gui`.
 
-The GUI package should install or depend on the SoftEther VPN Client, Sentry service, its Polkit/D-Bus or socket integration, and the required Qt runtime. Installation should create a desktop launcher and configure Sentry so the normal user does not have to start components from a terminal. It should not silently create a VPN connection or enable a tunnel without the user's choice. The exact service-start and first-run setup flow remains to be decided.
+The GUI package should install or depend on the SoftEther VPN Client, Sentry service, its D-Bus integration, and the required Qt runtime. Installation should request administrator authorization once, configure Sentry as a systemd-managed service, and grant the selected local user access to only its fixed service-control API. The GUI should not prompt for an administrator password on every start or stop, and Sentry must not store that password. Installation should create a desktop launcher and configure Sentry so the normal user does not have to start components from a terminal. It should not silently create a VPN connection or enable a tunnel without the user's choice.
 
 User configuration and data should remain separate from the installed program files. On Linux, use the per-user XDG config location for an editable `settings.ini` and the per-user XDG data location for the catalog cache and favorites. This keeps settings and favorites independent for users who share one computer. Windows can use the same per-user principle under the user's AppData directories rather than Documents.
 

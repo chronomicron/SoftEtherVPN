@@ -1,4 +1,4 @@
-"""Small, versioned local protocol used by the monitor-only Sentry preview."""
+"""Small, versioned local protocol used by the Sentry development preview."""
 
 from __future__ import annotations
 
@@ -6,8 +6,8 @@ import os
 import tempfile
 from pathlib import Path
 
-PROTOCOL_VERSION = 1
-SOCKET_NAME = "monitor.sock"
+PROTOCOL_VERSION = 10
+SOCKET_NAME = "monitor-v10.sock"
 
 
 def runtime_directory() -> Path:

@@ -1,6 +1,6 @@
 # Linux Client GUI Preview
 
-This is a Linux SoftEther VPN GUI prototype. It fetches the VPN Gate CSV catalog and displays servers in an expandable country-to-server tree. Its monitor-only Sentry companion exchanges local heartbeats and status with the GUI. The interface is a catalog and monitoring preview: it does not start SoftEther, connect to a VPN, configure routes, or change firewall rules.
+This is a Linux SoftEther VPN GUI prototype. It fetches the VPN Gate CSV catalog and displays servers in an expandable country-to-server tree. Its Sentry companion exchanges local heartbeats and accepts fixed requests to manage the SoftEther VPN Client and make a default anonymous VPN Gate connection. Firewall management and verified system traffic routing are not implemented.
 
 ## Run locally
 
@@ -17,19 +17,27 @@ The tree shows VPN Gate's reported metrics. A server marked **Listed** is presen
 
 ## Interface layout
 
-- A high-contrast safety dashboard stays at the top. It shows protection availability, Sentry health and heartbeat, SoftEther monitoring status, and firewall status. VPN protection is explicitly unavailable in this preview.
-- The resizable main area has the country and server browser on the left, with search, sorting, Countries, and Favorites controls. The compact tree shows sessions, uptime, speed, and ping.
-- The dark right panel keeps the action buttons at the top. Selecting a server fills a consistent labeled form with country, server name, IP, sessions, uptime, speed, ping, score, catalog presence, logging, and operator.
-- A terminal-style activity log spans the bottom. It records catalog refreshes, favorite changes, Sentry status transitions, and button actions.
+- A high-contrast safety dashboard stays at the top. It shows protection availability, Sentry health and heartbeat, SoftEther client service state, the app-managed VPN Gate profile state, and firewall status. Sentry checks the existing service and profile on startup and periodically; a connected session is labeled unverified because routes and firewall are not yet monitored.
+- The **SoftEther VPN Client** card contains **Start** and **Stop** controls. Stop asks for confirmation because it drops any active VPN connection. These controls start or stop the background client service; they do not connect or disconnect a remote VPN account.
+- The resizable main area has the country and server browser on the left, with **Refresh list** at the panel's upper right, plus search, sorting, Countries, and Favorites controls. The compact tree shows sessions, uptime, speed, and ping.
+- The dark right panel keeps the favorite and connection actions at the top. Selecting a server fills a consistent labeled form with country, server name, IP, SoftEther TCP port, sessions, uptime, speed, ping, score, catalog presence, logging, and operator.
+- A terminal-style activity log spans the bottom. It records catalog refreshes, favorite changes, Sentry status transitions and diagnostics, command results, and button actions.
+- The activity log has a **Debug: Off/On** toggle beside **Clear**. Debug mode is saved in the user's INI settings and adds GUI actions, Sentry message/status details, SoftEther command results, and connection probe timing to the log. Credential-shaped command arguments are redacted.
 
-**Refresh list** and **Add to favorites** work. **Connect** and **Disconnect** are interface previews only: clicking either records that no VPN action was performed. SoftEther connection control is not implemented yet.
+**Refresh list**, **Add to favorites**, SoftEther service **Start**/**Stop**, and the default VPN Gate **Connect**/**Disconnect** actions are wired through Sentry. Refresh reads the CSV catalog and enriches entries with each relay's SoftEther TCP port from VPN Gate's server page. Connect uses that listed port, falling back to common ports only if port details are unavailable. It batches profile setup and connection commands into one privileged invocation, so the development flow should request administrator authorization once for that setup. Connect uses anonymous authentication, encryption, and certificate verification. On first use of a relay, the GUI shows its certificate fingerprint and asks whether to trust and pin it; later certificate changes trigger a warning. This first-use check is trust-on-first-use, not independent identity verification. Treat public relays as untrusted: assume their operators can observe or log destinations and traffic that is not protected end-to-end (such as by HTTPS). If the client service is stopped, the dialog offers to start it and continue. If connection attempts fail, the dialog offers to refresh the catalog. The prototype does not configure or verify system-wide routes, DNS, or firewall protection.
 
-## Monitor-only Sentry preview
+Service management and VPN connection management are separate. Starting an already-running `vpnclient` should report that it is running; it should not stop or kill other SoftEther products. The app manages one VPN Gate profile: when connecting to a different server, Sentry disconnects the previous app-managed profile and reuses it, while keeping the client service running. Other manually configured SoftEther profiles are left alone.
 
-When the GUI starts, it connects to a per-user Unix socket and starts the Sentry monitor process if needed. The safety panel displays Sentry health and heartbeat counts. The socket and JSON protocol are described in [sentry/README.md](sentry/README.md). At this stage, VPN and firewall status are explicitly reported as unmonitored; this is not a kill switch and does not protect or route network traffic.
+Planned connection actions: **Custom Connect…** will expose custom port, hub, username, and authentication settings. Custom passwords will not be stored in the plain INI file; secure credential storage is a later addition.
+
+For the installed product, authorization should happen during setup: the installer requests administrator approval once, then grants selected local accounts access to a system-managed Sentry through a dedicated group or equivalent policy. Sentry must expose only validated service and connection operations, never arbitrary root commands. It must not store passwords, add broad passwordless sudo rules, or run the GUI as root. The current per-action authorization is a development bridge and does not yet implement the install-time flow.
+
+## Sentry development preview
+
+When the GUI starts, it connects to a per-user Unix socket and starts the Sentry monitor process if needed. The safety panel displays Sentry health and heartbeat counts. The socket and JSON protocol are described in [sentry/README.md](sentry/README.md). The GUI can now request a VPN Gate session, but firewall status and system-wide route/DNS state remain unmonitored; this is not a kill switch.
 
 ## Per-user settings and data
 
-On Linux, the preview writes `settings.ini` under Qt's per-user application config directory (normally `~/.config/SoftEtherVPN/LinuxClientGuiPreview/`). The catalog cache and favorites are kept under the per-user app data directory (normally `~/.local/share/SoftEtherVPN/LinuxClientGuiPreview/`). Each login therefore has separate settings and favorites.
+On Linux, the preview writes `settings.ini` under Qt's per-user application config directory (normally `~/.config/SoftEtherVPN/LinuxClientGuiPreview/`). It saves the sort order, search text, selected tab and server, window geometry, and splitter positions there so the view is restored on startup. Favorites, the catalog cache, and the last 500 activity log entries are stored as separate per-user data files under the app data directory (normally `~/.local/share/SoftEtherVPN/LinuxClientGuiPreview/`). Each login therefore has separate settings, favorites, cache, and log.
 
 `settings.ini.example` shows the supported settings. `paths/data_directory` can override where the catalog cache and favorites are stored; paths beginning with `~` are expanded. The application never stores user data in its install folder.
