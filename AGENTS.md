@@ -17,6 +17,8 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 ## GUI file map
 
 - `linux-client-gui/main.py` — PySide6 application, server model and CSV/HTML parsing, catalog refresh, favorites, settings, dashboard, connection flow, and activity/debug log.
+- `linux-client-gui/formatters.py` — pure display formatters for counts, speed, uptime, and timestamps.
+- `linux-client-gui/tests/test_formatters.py` — unit tests for the extracted display formatters.
 - `linux-client-gui/requirements.txt` — Python runtime dependencies for the preview.
 - `linux-client-gui/settings.ini.example` — documented example of supported per-user settings. Runtime settings and data are stored outside the source/install folder using Qt/XDG per-user locations.
 - `linux-client-gui/sentry/client.py` — GUI-side heartbeat/action client for the local Sentry socket.
