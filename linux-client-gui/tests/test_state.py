@@ -1,0 +1,78 @@
+import unittest
+
+from catalog import Server
+from state import ConnectionPhase, ConnectionStateMachine
+
+
+def server() -> Server:
+    return Server("relay", "203.0.113.10", "Japan", "JP", softether_tcp_port=443)
+
+
+class ConnectionStateMachineTests(unittest.TestCase):
+    def test_observed_service_and_vpn_states_select_phases(self):
+        state = ConnectionStateMachine()
+        self.assertEqual(state.phase, ConnectionPhase.UNKNOWN)
+
+        changes = state.observe("stopped", "disconnected")
+        self.assertEqual(changes, (True, True))
+        self.assertEqual(state.phase, ConnectionPhase.SERVICE_STOPPED)
+        self.assertFalse(state.connected)
+
+        state.observe("running", "disconnected")
+        self.assertEqual(state.phase, ConnectionPhase.IDLE)
+
+        state.observe("running", "connecting")
+        self.assertEqual(state.phase, ConnectionPhase.CONNECTING)
+
+        state.observe("running", "connected")
+        self.assertEqual(state.phase, ConnectionPhase.CONNECTED_UNVERIFIED)
+        self.assertTrue(state.connected)
+
+    def test_connect_and_disconnect_operations_complete_explicitly(self):
+        state = ConnectionStateMachine()
+        selected = server()
+        state.observe("running", "disconnected")
+
+        state.begin("connect_vpngate", selected)
+        self.assertEqual(state.phase, ConnectionPhase.CONNECTING)
+        self.assertTrue(state.connection_action_pending)
+        self.assertIs(state.pending_server, selected)
+        state.complete_connect()
+        self.assertEqual(state.phase, ConnectionPhase.CONNECTED_UNVERIFIED)
+        self.assertTrue(state.connected)
+        self.assertIsNone(state.pending_action)
+
+        state.begin("disconnect_vpngate")
+        self.assertEqual(state.phase, ConnectionPhase.DISCONNECTING)
+        state.complete_disconnect()
+        self.assertEqual(state.phase, ConnectionPhase.IDLE)
+        self.assertFalse(state.connected)
+
+    def test_service_operations_and_queued_connection(self):
+        state = ConnectionStateMachine()
+        selected = server()
+        state.observe("stopped", "disconnected")
+
+        state.queue_connect(selected)
+        state.begin("start_client")
+        self.assertEqual(state.phase, ConnectionPhase.STARTING_SERVICE)
+        self.assertFalse(state.connection_action_pending)
+        state.observe("running", "disconnected")
+        self.assertEqual(state.phase, ConnectionPhase.STARTING_SERVICE)
+        state.finish()
+        self.assertIs(state.take_queued_connect(), selected)
+        self.assertIsNone(state.take_queued_connect())
+
+        state.begin("stop_client")
+        self.assertEqual(state.phase, ConnectionPhase.STOPPING_SERVICE)
+        state.complete_service_stop()
+        self.assertEqual(state.phase, ConnectionPhase.SERVICE_STOPPED)
+        self.assertFalse(state.connected)
+
+    def test_rejects_unknown_operations(self):
+        with self.assertRaisesRegex(ValueError, "Unsupported connection operation"):
+            ConnectionStateMachine().begin("run_arbitrary_command")
+
+
+if __name__ == "__main__":
+    unittest.main()

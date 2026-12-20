@@ -40,6 +40,7 @@ from sentry.protocol import socket_path as sentry_socket_path
 from catalog import CSV_URL, Server, fetch_catalog, fetch_softether_ports
 from catalog_view import matches_filter, sort_servers
 from formatters import format_number, format_speed, format_timestamp, format_uptime
+from state import ConnectionStateMachine
 from storage import CatalogStorage
 
 
@@ -147,14 +148,8 @@ class ServerBrowser(QMainWindow):
         self.sentry_process: subprocess.Popen[bytes] | None = None
         self.sentry_thread: SentryHeartbeatThread | None = None
         self.sentry_action_thread: SentryActionThread | None = None
-        self._pending_service_action: str | None = None
-        self._pending_connection_action: str | None = None
-        self._pending_connection_server: Server | None = None
-        self._queued_connect_server: Server | None = None
-        self._connected_vpngate = False
+        self.connection_state = ConnectionStateMachine()
         self._last_sentry_state: str | None = None
-        self._last_softether_client_state: str | None = None
-        self._last_vpn_connection_state: str | None = None
         self._seen_sentry_event_ids: set[str] = set()
 
         self._load_favorites()
@@ -606,10 +601,10 @@ class ServerBrowser(QMainWindow):
             f"uptime={uptime}s, heartbeat_count={count}."
         )
 
-        if self._pending_connection_action is None:
-            self._connected_vpngate = vpn_state == "connected"
-            self.disconnect_button.setEnabled(self._connected_vpngate)
-            if self._connected_vpngate:
+        client_changed, vpn_changed = self.connection_state.observe(client_state, vpn_state)
+        if not self.connection_state.connection_action_pending:
+            self.disconnect_button.setEnabled(self.connection_state.connected)
+            if self.connection_state.connected:
                 self.protection_value.setText("Unverified")
                 self.protection_detail.setText(
                     "The app-managed VPN Gate profile is connected; system routing and firewall protection are not verified."
@@ -628,12 +623,10 @@ class ServerBrowser(QMainWindow):
                 )
                 self.protection_dot.setStyleSheet("color: #ffd166; font-size: 13pt;")
 
-        if client_state in {"running", "stopped"} and client_state != self._last_softether_client_state:
+        if client_changed:
             self._append_log(f"Sentry detected SoftEther VPN Client service {client_state}.")
-        if vpn_state in {"connected", "connecting", "disconnected"} and vpn_state != self._last_vpn_connection_state:
+        if vpn_changed:
             self._append_log(f"Sentry detected app-managed VPN Gate profile {vpn_state}.")
-        self._last_softether_client_state = client_state
-        self._last_vpn_connection_state = vpn_state
 
         events = status.get("sentry_events", [])
         if isinstance(events, list):
@@ -746,8 +739,7 @@ class ServerBrowser(QMainWindow):
     ) -> None:
         if self.sentry_action_thread is not None and self.sentry_action_thread.isRunning():
             return
-        self._pending_connection_action = "connect_vpngate"
-        self._pending_connection_server = server
+        self.connection_state.begin("connect_vpngate", server)
         self.connect_button.setEnabled(False)
         self.disconnect_button.setEnabled(False)
         self.start_service_button.setEnabled(False)
@@ -784,12 +776,12 @@ class ServerBrowser(QMainWindow):
         self.sentry_action_thread.start()
 
     def _disconnect_vpngate(self) -> None:
-        if not self._connected_vpngate or (
+        if not self.connection_state.connected or (
             self.sentry_action_thread is not None and self.sentry_action_thread.isRunning()
         ):
             return
         self._debug_log("GUI button click: Disconnect app-managed VPN Gate profile.")
-        self._pending_connection_action = "disconnect_vpngate"
+        self.connection_state.begin("disconnect_vpngate")
         self.connect_button.setEnabled(False)
         self.disconnect_button.setEnabled(False)
         self.start_service_button.setEnabled(False)
@@ -822,7 +814,7 @@ class ServerBrowser(QMainWindow):
             return
         is_start = action == "start_client"
         self._debug_log(f"GUI -> Sentry service request: {action}.")
-        self._pending_service_action = action
+        self.connection_state.begin(action)
         self.start_service_button.setEnabled(False)
         self.stop_service_button.setEnabled(False)
         self.connect_button.setEnabled(False)
@@ -848,13 +840,11 @@ class ServerBrowser(QMainWindow):
         server = self._selected_server()
         self.connect_button.setEnabled(server is not None and bool(server.ip))
         self.connect_button.setText("Connect")
-        self.disconnect_button.setEnabled(self._connected_vpngate)
+        self.disconnect_button.setEnabled(self.connection_state.connected)
         self.disconnect_button.setText("Disconnect")
         thread = self.sentry_action_thread
         self.sentry_action_thread = None
-        self._pending_service_action = None
-        self._pending_connection_action = None
-        self._pending_connection_server = None
+        self.connection_state.finish()
         if thread is not None:
             thread.deleteLater()
 
@@ -864,7 +854,7 @@ class ServerBrowser(QMainWindow):
             self._on_sentry_action_failed("Sentry returned no action result.")
             return
         self._debug_log(f"GUI <- Sentry action result: {result!r}")
-        action = str(result.get("action", self._pending_service_action or "start_client"))
+        action = str(result.get("action", self.connection_state.pending_action or "start_client"))
         if action in {"connect_vpngate", "disconnect_vpngate"}:
             self._on_vpngate_action_result(result)
             return
@@ -880,13 +870,14 @@ class ServerBrowser(QMainWindow):
                 f"Sentry {'started' if is_start else 'stopped'} the SoftEther VPN Client: {message}"
             )
             if not is_start:
-                self._connected_vpngate = False
+                self.connection_state.complete_service_stop()
                 self.protection_value.setText("Unavailable")
                 self.protection_detail.setText("No VPN connection is monitored.")
                 self.protection_dot.setStyleSheet("color: #ffd166; font-size: 13pt;")
             self._finish_sentry_action()
-            queued_server = self._queued_connect_server if is_start else None
-            self._queued_connect_server = None
+            queued_server = self.connection_state.take_queued_connect() if is_start else None
+            if not is_start:
+                self.connection_state.clear_queued_connect()
             if queued_server is not None:
                 self._request_vpngate_connection(
                     queued_server,
@@ -897,20 +888,20 @@ class ServerBrowser(QMainWindow):
             self.vpn_detail.setText(message)
             self.vpn_dot.setStyleSheet("color: #ff7474; font-size: 13pt;")
             if is_start:
-                self._queued_connect_server = None
+                self.connection_state.clear_queued_connect()
             self._append_log(
                 f"Sentry could not {'start' if is_start else 'stop'} SoftEther: {message}", "ERROR"
             )
             self._finish_sentry_action()
 
     def _on_vpngate_action_result(self, result: dict[str, object]) -> None:
-        action = str(result.get("action", self._pending_connection_action or "connect_vpngate"))
+        action = str(result.get("action", self.connection_state.pending_action or "connect_vpngate"))
         message = str(result.get("message", "No details returned."))
         code = str(result.get("code", ""))
         if result.get("ok") is True and action == "connect_vpngate":
-            server = self._pending_connection_server
+            server = self.connection_state.pending_server
             endpoint = f"{result.get('server_ip', server.ip if server else '')}:{result.get('port', '')}"
-            self._connected_vpngate = True
+            self.connection_state.complete_connect()
             certificate_fingerprint = str(result.get("certificate_sha256", ""))
             if server is not None and certificate_fingerprint:
                 self.settings.setValue(
@@ -929,7 +920,7 @@ class ServerBrowser(QMainWindow):
             self._finish_sentry_action()
             return
         if result.get("ok") is True and action == "disconnect_vpngate":
-            self._connected_vpngate = False
+            self.connection_state.complete_disconnect()
             self.protection_value.setText("Unavailable")
             self.protection_detail.setText("No VPN connection is monitored.")
             self.protection_dot.setStyleSheet("color: #ffd166; font-size: 13pt;")
@@ -937,7 +928,7 @@ class ServerBrowser(QMainWindow):
             self._finish_sentry_action()
             return
 
-        server = self._pending_connection_server
+        server = self.connection_state.pending_server
         details = str(result.get("details", ""))
         self._append_log(f"VPN Gate connection failed: {message} {details}".strip(), "ERROR")
         self._finish_sentry_action()
@@ -1009,7 +1000,7 @@ class ServerBrowser(QMainWindow):
             prompt.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
             prompt.exec()
             if prompt.clickedButton() is start:
-                self._queued_connect_server = server
+                self.connection_state.queue_connect(server)
                 self._request_client_service("start_client")
         elif code == "server_unreachable":
             prompt = QMessageBox(self)
@@ -1037,12 +1028,12 @@ class ServerBrowser(QMainWindow):
 
     def _on_sentry_action_failed(self, message: str) -> None:
         self._debug_log(f"GUI <- Sentry transport error: {message}")
-        if self._pending_connection_action:
+        if self.connection_state.connection_action_pending:
             self._append_log(f"Sentry connection request failed: {message}", "ERROR")
             self._finish_sentry_action()
             QMessageBox.warning(self, "Could not contact Sentry", message)
             return
-        action = self._pending_service_action or "start_client"
+        action = self.connection_state.pending_action or "start_client"
         is_start = action == "start_client"
         self.vpn_value.setText("Start failed" if is_start else "Stop failed")
         self.vpn_detail.setText(message)
@@ -1298,7 +1289,7 @@ class ServerBrowser(QMainWindow):
             self.detail_values[key].setText(value)
         self.favorite_button.setEnabled(True)
         self.connect_button.setEnabled(True)
-        self.disconnect_button.setEnabled(self._connected_vpngate)
+        self.disconnect_button.setEnabled(self.connection_state.connected)
         self.favorite_button.setText(
             "Remove from favorites" if server.key in self.favorites else "Add to favorites"
         )

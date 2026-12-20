@@ -35,6 +35,8 @@ This is a user-facing record of notable fixes and behavior changes. It is not a 
 
 **Status: In progress; not complete.** The catalog model/parsers and fetch helpers are in `catalog.py`; display formatters, persistence, and sort/search rules are separated into `formatters.py`, `storage.py`, and `catalog_view.py`. The window's UI builder now delegates safety, server browser, details, and activity-log construction to focused methods. The pure catalog, formatting, sorting, and persistence behavior has unit coverage.
 
+The enum-based connection state machine is now in `state.py` and replaces the window's scattered pending-operation, queued-server, connection, and last SoftEther status fields. Its service, connection, and queue transitions have focused unit tests.
+
 Remaining work from recommendation #7:
 
 - Replace the scattered connection/service flags in `ServerBrowser` with one explicit connection state machine.
