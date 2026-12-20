@@ -27,9 +27,15 @@ This roadmap tracks the Linux-first GUI and Sentry prototype. It has no target d
 
 ## Then: verify traffic path before claiming protection
 
-- Determine the supported DHCP/address-assignment method and inspect DNS behavior after a session is established.
-- First identify the actual Linux interface name and observed address/route behavior on the target machine; do not assume a fixed `vpn_*` name or apply a DHCP/route command without that evidence.
-- On the current test machine, NetworkManager reports both SoftEther TAP interfaces as unmanaged, so Sentry must explicitly own the DHCP/address and route lifecycle for its adapter.
+- **Resolve VPN adapter IPv4 assignment before changing routes:**
+  1. After SoftEther reports an established session, identify which OS TAP interface belongs to the app-managed SoftEther adapter. Correlate `vpncmd` adapter output with Linux link data; do not assume a fixed `vpn_*` name.
+  2. Determine whether VPN Gate assigns an address through DHCP on that TAP interface or through another SoftEther mechanism. Inspect client status and observe the interface for a DHCP exchange and reply. Treat the remembered `10.10.10.10` address as a hypothesis, not a value to configure manually.
+  3. If the remote hub offers DHCP, test a DHCP client bound only to the identified TAP interface and record the lease address/prefix, gateway, DNS servers, and lease result. If no reply arrives, distinguish a missing remote DHCP service from a local client/backend problem before trying another method.
+  4. Compare the available Linux network backends and choose one that can configure only this adapter with scoped Sentry privileges. The current test machine reports the SoftEther TAP interfaces as NetworkManager-unmanaged, so do not assume NetworkManager will configure them.
+  5. Add read-only status first. Then implement address acquisition and release for the selected backend, with timeouts and cleanup on disconnect, failed connection, and Sentry restart.
+  6. Verify the acquired address and tunnel reachability while leaving the system default route unchanged in this milestone. Route and DNS changes require their own design and rollback plan.
+- **Acceptance:** the connected adapter is identified without a hard-coded interface name; the app can report whether an address came from the remote DHCP service; lease/address details are visible; a failed DHCP attempt is clearly distinguished from a failed VPN session; disconnect cleans up any address state created by the app; no global routes or DNS settings are changed.
+- After address assignment is understood, inspect DNS behavior and define how the tunnel route should be installed.
 - Preserve a physical route to the VPN endpoint before changing a default route, and define rollback behavior for disconnect or failure.
 - Add an explicit egress verification result. A SoftEther session alone must remain labeled **connected, routing unverified**.
 - Document and test route/DNS behavior on the supported Linux distributions before adding a protection claim or automatic route changes.
