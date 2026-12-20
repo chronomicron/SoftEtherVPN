@@ -39,6 +39,10 @@ The enum-based connection state machine is now in `state.py` and replaces the wi
 
 Sentry monitor startup, heartbeat ownership, action thread ownership, and request dispatch now live in `sentry_controller.py`; the window keeps the user-facing response and certificate/service dialog decisions.
 
+The controller now validates the action-result envelope and routes service versus VPN Gate results to separate GUI handlers. Malformed action results are surfaced through the existing transport-error path.
+
+The controller now also resumes a queued VPN Gate connection after a successful client-service start, or clears that queued request when startup fails. The selected server and its listed TCP port are retained through the handoff.
+
 The activity log is now an independent `ActivityLogPanel` widget that emits clear and debug-toggle signals. The window connects those signals to its existing log persistence and preference handling.
 
 The server actions and detail form now live in `ServerDetailsPanel`, which emits favorite/connect/disconnect signals. The window supplies the existing action handlers and continues to populate the form.
@@ -52,7 +56,7 @@ Remaining work from recommendation #7:
 - Replace the scattered connection/service flags in `ServerBrowser` with one explicit connection state machine.
 - Move action response interpretation and queued connection flow into `sentry_controller.py` so the window no longer owns Sentry coordination decisions.
 - Move the dashboard, server browser, details, and activity log into dedicated widget modules; leave `main.py` primarily responsible for wiring components together.
-- Move Sentry response interpretation and queued-connect dialog flow out of the window where practical; all four display panels are now in dedicated widget modules.
+- Move certificate/service prompt presentation and decisions into a focused dialog component if the GUI flow grows; queued start-then-connect orchestration and all four display panels are extracted.
 - Recheck the visible GUI after the remaining structural changes.
 
 ## Current known limitations

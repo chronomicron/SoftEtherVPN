@@ -10,6 +10,7 @@ from PySide6.QtCore import QObject, Signal
 
 from sentry.client import SentryActionThread, SentryHeartbeatThread, exchange
 from sentry.protocol import socket_path
+from state import ConnectionStateMachine
 
 
 class SentryController(QObject):
@@ -17,16 +18,25 @@ class SentryController(QObject):
 
     status_received = Signal(object)
     unavailable = Signal(str)
-    action_succeeded = Signal(object)
+    service_action_result = Signal(object)
+    vpngate_action_result = Signal(object)
+    queued_connect_ready = Signal(object)
     action_failed = Signal(str)
 
-    def __init__(self, data_dir: Path, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        data_dir: Path,
+        connection_state: ConnectionStateMachine | None = None,
+        parent: QObject | None = None,
+    ) -> None:
         super().__init__(parent)
         self.data_dir = data_dir
+        self.connection_state = connection_state or ConnectionStateMachine()
         self.socket_file = socket_path()
         self._process: subprocess.Popen[bytes] | None = None
         self._heartbeat_thread: SentryHeartbeatThread | None = None
         self._action_thread: SentryActionThread | None = None
+        self._requested_action: str | None = None
 
     @property
     def busy(self) -> bool:
@@ -66,6 +76,7 @@ class SentryController(QObject):
         """Start a single validated action request; return false if one is active."""
         if self.busy:
             return False
+        self._requested_action = action
         thread = SentryActionThread(
             self.socket_file,
             action,
@@ -88,13 +99,37 @@ class SentryController(QObject):
     def _release_action(self) -> None:
         thread = self._action_thread
         self._action_thread = None
+        self._requested_action = None
         if thread is not None:
             thread.deleteLater()
 
     def _on_action_succeeded(self, response: object) -> None:
+        if not isinstance(response, dict):
+            self._on_action_failed("Sentry returned an invalid action response.")
+            return
+        result = response.get("action_result")
+        if not isinstance(result, dict):
+            self._on_action_failed("Sentry returned no action result.")
+            return
+        action = str(result.get("action", self._requested_action or "start_client"))
         self._release_action()
-        self.action_succeeded.emit(response)
+        if action in {"connect_vpngate", "disconnect_vpngate"}:
+            self.vpngate_action_result.emit(result)
+        else:
+            queued_server = None
+            if action == "start_client":
+                if result.get("ok") is True:
+                    queued_server = self.connection_state.take_queued_connect()
+                else:
+                    self.connection_state.clear_queued_connect()
+            elif action == "stop_client":
+                self.connection_state.clear_queued_connect()
+            self.service_action_result.emit(result)
+            if queued_server is not None:
+                self.queued_connect_ready.emit(queued_server)
 
     def _on_action_failed(self, message: str) -> None:
+        if self._requested_action == "start_client":
+            self.connection_state.clear_queued_connect()
         self._release_action()
         self.action_failed.emit(message)

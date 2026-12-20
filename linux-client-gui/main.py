@@ -121,12 +121,14 @@ class ServerBrowser(QMainWindow):
         self.fetched_at: str | None = None
         self.fetch_thread: CatalogFetchThread | None = None
         self._close_after_fetch = False
-        self.sentry_controller = SentryController(self.data_dir, self)
+        self.connection_state = ConnectionStateMachine()
+        self.sentry_controller = SentryController(self.data_dir, self.connection_state, self)
         self.sentry_controller.status_received.connect(self._on_sentry_status)
         self.sentry_controller.unavailable.connect(self._on_sentry_unavailable)
-        self.sentry_controller.action_succeeded.connect(self._on_sentry_action_result)
+        self.sentry_controller.service_action_result.connect(self._on_service_action_result)
+        self.sentry_controller.vpngate_action_result.connect(self._on_vpngate_action_result)
         self.sentry_controller.action_failed.connect(self._on_sentry_action_failed)
-        self.connection_state = ConnectionStateMachine()
+        self.sentry_controller.queued_connect_ready.connect(self._resume_queued_connection)
         self._last_sentry_state: str | None = None
         self._seen_sentry_event_ids: set[str] = set()
 
@@ -288,6 +290,7 @@ class ServerBrowser(QMainWindow):
         panel.debug_toggled.connect(self._set_debug_mode)
         self.debug_button = panel.debug_button
         self.log_output = panel.log_output
+        self.activity_log_panel = panel
         self._update_debug_button_text()
         self._load_activity_log()
         return panel
@@ -301,6 +304,7 @@ class ServerBrowser(QMainWindow):
         self.connect_button = panel.connect_button
         self.disconnect_button = panel.disconnect_button
         self.detail_values = panel.detail_values
+        self.details_panel = panel
         return panel
 
     def _build_safety_panel(self) -> QFrame:
@@ -584,16 +588,9 @@ class ServerBrowser(QMainWindow):
         self.disconnect_button.setText("Disconnect")
         self.connection_state.finish()
 
-    def _on_sentry_action_result(self, response: dict[str, object]) -> None:
-        result = response.get("action_result")
-        if not isinstance(result, dict):
-            self._on_sentry_action_failed("Sentry returned no action result.")
-            return
-        self._debug_log(f"GUI <- Sentry action result: {result!r}")
+    def _on_service_action_result(self, result: dict[str, object]) -> None:
+        self._debug_log(f"GUI <- Sentry service action result: {result!r}")
         action = str(result.get("action", self.connection_state.pending_action or "start_client"))
-        if action in {"connect_vpngate", "disconnect_vpngate"}:
-            self._on_vpngate_action_result(result)
-            return
         is_start = action == "start_client"
         message = str(result.get("message", "No details returned."))
         if result.get("ok") is True:
@@ -611,26 +608,23 @@ class ServerBrowser(QMainWindow):
                 self.protection_detail.setText("No VPN connection is monitored.")
                 self.protection_dot.setStyleSheet("color: #ffd166; font-size: 13pt;")
             self._finish_sentry_action()
-            queued_server = self.connection_state.take_queued_connect() if is_start else None
-            if not is_start:
-                self.connection_state.clear_queued_connect()
-            if queued_server is not None:
-                self._request_vpngate_connection(
-                    queued_server,
-                    port=queued_server.softether_tcp_port or None,
-                )
         else:
             self.vpn_value.setText("Start failed" if is_start else "Stop failed")
             self.vpn_detail.setText(message)
             self.vpn_dot.setStyleSheet("color: #ff7474; font-size: 13pt;")
-            if is_start:
-                self.connection_state.clear_queued_connect()
             self._append_log(
                 f"Sentry could not {'start' if is_start else 'stop'} SoftEther: {message}", "ERROR"
             )
             self._finish_sentry_action()
 
+    def _resume_queued_connection(self, server: Server) -> None:
+        self._request_vpngate_connection(
+            server,
+            port=server.softether_tcp_port or None,
+        )
+
     def _on_vpngate_action_result(self, result: dict[str, object]) -> None:
+        self._debug_log(f"GUI <- Sentry VPN Gate action result: {result!r}")
         action = str(result.get("action", self.connection_state.pending_action or "connect_vpngate"))
         message = str(result.get("message", "No details returned."))
         code = str(result.get("code", ""))
