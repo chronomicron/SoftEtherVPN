@@ -4,18 +4,30 @@ This is a user-facing record of notable fixes and behavior changes. It is not a 
 
 ## 2026-12-20 — Sentry connection and diagnostics update
 
+- Preserved the selected server's listed SoftEther TCP port when the GUI starts a stopped client service and resumes the queued connection; the resumed attempt no longer silently falls back to common ports.
+- Changed VPN account/profile setup, connect, and disconnect operations to use the unprivileged local SoftEther management interface. Polkit remains for starting and stopping the VPN Client service in this prototype.
+- Serialized state-changing Sentry requests so concurrent service/connect/disconnect requests cannot interleave changes to the shared VPN profile.
+- Forced a stable `C` locale for SoftEther command output and replaced the batch parser's broad `failed` substring check with explicit error markers and per-command success-marker counts.
+- Redirected Sentry process output to a per-user data log so startup tracebacks and monitor diagnostics are retained instead of discarded.
+- Bumped the Sentry protocol/socket version so the GUI starts the revised monitor instead of silently reusing an older per-user process; the current socket is `monitor-v12.sock`.
+- Added read-only connected-state diagnostics for the VPN interface IPv4 address and system default-route interface; no address, route, or DNS changes are made.
 - Added persistent, per-user debug logging controls and activity log storage. Debug output includes GUI actions, Sentry protocol activity, SoftEther command results, and VPN Gate connection probe timing; credential-shaped command arguments are redacted.
 - Added current SoftEther Client and app-managed VPN Gate connection state checks to the safety dashboard and heartbeat. A connected SoftEther session is shown as unverified because system routing and DNS are not verified.
-- Batched VPN Gate account setup and connection through one `vpncmd` input file so the development flow can authorize the operation in one privileged invocation.
+- Batched VPN Gate account setup and connection through one `vpncmd` input file. The batch now runs through the unprivileged client management interface.
 - Added VPN Gate server-page lookup for each server's SoftEther TCP port, retaining the CSV as the main catalog. Connection details show the port when available; otherwise Sentry checks the common ports.
 - Hardened page parsing against changing VPN Gate table markup and improved error messages to identify whether the listed port or common ports failed.
 - Kept VPN Gate certificate verification enabled. First use requires explicit fingerprint review and pinning; a changed certificate is surfaced for user review.
 - Confirmed from the user-provided connection log that a session can reach `Connection Completed (Session Established)` and that the selected TCP port, encryption, and Sentry state are reported.
+- Confirmed that VPN account/profile setup and connection succeed through the unprivileged management path after the service-start authorization.
 - Confirmed from the user-provided stop log that `AccountDisconnect` and `vpnclient stop` complete and Sentry reports the client service stopped.
+- Recorded the route diagnosis from a connected user session: `vpn_vpngate` existed without an IPv4 address and the system default route remained on `eno1`.
+- Confirmed with `nmcli device status` that NetworkManager leaves both SoftEther TAP interfaces unmanaged; Sentry will need an explicit DHCP/network backend rather than assuming NetworkManager configures them.
 
 ## Current known limitations
 
+- Status interpretation still reads SoftEther text output. Locale is fixed and batch results are counted, but saved real-world output fixtures and broader parser coverage remain useful follow-up work.
 - The GUI does not configure or verify system-wide routes, DNS, or traffic egress.
+- A user connection log confirmed `vpn_vpngate` had no IPv4 address and the system default route remained on `eno1`; SoftEther reported the VPN session established, but ordinary traffic is not routed through the VPN by default.
 - No firewall rules or kill switch are implemented; a running Sentry monitor is not a protection guarantee.
 - Sentry is still a per-user development process, not the planned systemd-managed installed service with persistent scoped authorization.
 - VPN Gate entries can be stale or unavailable. A CSV listing is not an endpoint check; a completed VPN session does not prove that regular system traffic uses the tunnel.

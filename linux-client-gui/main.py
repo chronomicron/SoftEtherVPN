@@ -823,14 +823,15 @@ class ServerBrowser(QMainWindow):
         except (OSError, ValueError):
             monitor = Path(__file__).resolve().parent / "sentry" / "monitor.py"
             try:
-                self.sentry_process = subprocess.Popen(
-                    [sys.executable, str(monitor), "--socket", str(self.sentry_socket)],
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    start_new_session=True,
-                    close_fds=True,
-                )
+                with (self.data_dir / "sentry-process.log").open("ab") as monitor_log:
+                    self.sentry_process = subprocess.Popen(
+                        [sys.executable, str(monitor), "--socket", str(self.sentry_socket)],
+                        stdin=subprocess.DEVNULL,
+                        stdout=monitor_log,
+                        stderr=subprocess.STDOUT,
+                        start_new_session=True,
+                        close_fds=True,
+                    )
             except OSError as error:
                 self._on_sentry_unavailable(f"Could not start monitor: {error}")
         self.sentry_thread = SentryHeartbeatThread(self.sentry_socket)
@@ -1155,7 +1156,10 @@ class ServerBrowser(QMainWindow):
             queued_server = self._queued_connect_server if is_start else None
             self._queued_connect_server = None
             if queued_server is not None:
-                self._request_vpngate_connection(queued_server)
+                self._request_vpngate_connection(
+                    queued_server,
+                    port=queued_server.softether_tcp_port or None,
+                )
         else:
             self.vpn_value.setText("Start failed" if is_start else "Stop failed")
             self.vpn_detail.setText(message)

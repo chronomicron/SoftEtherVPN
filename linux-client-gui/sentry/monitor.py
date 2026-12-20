@@ -46,6 +46,7 @@ class MonitorState:
         self._event_number = 0
         self._events: deque[dict[str, object]] = deque(maxlen=100)
         self._events_lock = threading.Lock()
+        self._action_lock = threading.Lock()
         self._softether_status_lock = threading.Lock()
         self._softether_status_checked_at = 0.0
         self._softether_status_cache: dict[str, str] = {
@@ -65,6 +66,13 @@ class MonitorState:
                     "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 }
             )
+
+    @staticmethod
+    def _command_environment() -> dict[str, str]:
+        environment = os.environ.copy()
+        environment["LANG"] = "C"
+        environment["LC_ALL"] = "C"
+        return environment
 
     def receive(self, message_type: str) -> dict[str, object]:
         now = time.monotonic()
@@ -170,10 +178,80 @@ class MonitorState:
                         "vpn_connection": vpn_state,
                         "vpn_detail": vpn_detail,
                     }
+                    if vpn_state == "connected":
+                        status["vpn_detail"] = f"{vpn_detail} {self._vpn_network_summary()}"
 
             self._softether_status_cache = status
             self._softether_status_checked_at = time.monotonic()
             return dict(status)
+
+    @staticmethod
+    def _vpn_network_summary() -> str:
+        """Report adapter IPv4 and default-route state without changing networking."""
+        ip_binary = shutil.which("ip")
+        if not ip_binary:
+            return "Network check unavailable because the ip command was not found."
+        interface = f"vpn_{VPNGATE_NIC.casefold()}"
+        try:
+            address_result = subprocess.run(
+                [ip_binary, "-j", "-4", "address", "show", "dev", interface],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=3.0,
+                check=False,
+            )
+            route_result = subprocess.run(
+                [ip_binary, "-j", "route", "show", "default"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=3.0,
+                check=False,
+            )
+            if address_result.returncode != 0 or route_result.returncode != 0:
+                return "Could not inspect the VPN adapter address and system default route."
+            address_data = json.loads(address_result.stdout or "[]")
+            route_data = json.loads(route_result.stdout or "[]")
+        except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
+            return "Could not inspect the VPN adapter address and system default route."
+
+        addresses: list[str] = []
+        if isinstance(address_data, list):
+            for link in address_data:
+                if not isinstance(link, dict) or link.get("ifname") != interface:
+                    continue
+                info = link.get("addr_info", [])
+                if isinstance(info, list):
+                    addresses.extend(
+                        str(address["local"])
+                        for address in info
+                        if isinstance(address, dict)
+                        and address.get("family") == "inet"
+                        and isinstance(address.get("local"), str)
+                    )
+
+        default_devices = sorted(
+            {
+                str(route["dev"])
+                for route in route_data
+                if isinstance(route, dict) and isinstance(route.get("dev"), str)
+            }
+        ) if isinstance(route_data, list) else []
+        address_text = (
+            f"VPN adapter {interface} has IPv4 address {', '.join(addresses)}."
+            if addresses
+            else f"VPN adapter {interface} has no IPv4 address."
+        )
+        if not default_devices:
+            route_text = "No system default route was found."
+        elif default_devices == [interface]:
+            route_text = f"The system default route uses {interface}; DNS and actual egress remain unverified."
+        else:
+            route_text = f"The system default route uses {', '.join(default_devices)}, not {interface}."
+        return f"{address_text} {route_text}"
 
     def control_softether_client(self, action: str) -> dict[str, object]:
         """Request authorization, then run one fixed SoftEther client command."""
@@ -216,6 +294,7 @@ class MonitorState:
             result = subprocess.run(
                 argv,
                 cwd=working_directory,
+                env=self._command_environment(),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
@@ -276,6 +355,7 @@ class MonitorState:
             result = subprocess.run(
                 argv,
                 cwd=binary.parent,
+                env=self._command_environment(),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
@@ -299,9 +379,9 @@ class MonitorState:
         }
 
     def _run_vpncmd_batch(
-        self, commands: list[list[str]], *, timeout: float = 45.0
+        self, commands: list[list[str]], *, privileged: bool = False, timeout: float = 45.0
     ) -> dict[str, object]:
-        """Run fixed management commands in one vpncmd invocation and authorization."""
+        """Run fixed management commands in one vpncmd invocation."""
         command_summary = " ; ".join(self._format_debug_command(command) for command in commands)
         self.log(f"vpncmd batch request: {command_summary}", "DEBUG")
         binary_name = shutil.which("vpncmd")
@@ -319,7 +399,7 @@ class MonitorState:
                 for command in commands:
                     command_file.write(" ".join(command) + "\n")
             argv = [str(binary), "localhost", "/CLIENT", f"/IN:{script_path}"]
-            if os.geteuid() != 0:
+            if privileged and os.geteuid() != 0:
                 pkexec = shutil.which("pkexec")
                 if not pkexec:
                     return {"ok": False, "message": "pkexec is unavailable for SoftEther client management."}
@@ -327,6 +407,7 @@ class MonitorState:
             result = subprocess.run(
                 argv,
                 cwd=binary.parent,
+                env=self._command_environment(),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
@@ -346,11 +427,17 @@ class MonitorState:
             f"vpncmd batch result (exit {result.returncode}): {output[:650] or '(no output)' }",
             "DEBUG",
         )
-        failed = result.returncode != 0 or re.search(
-            r"command not found|error occurred|error executing command|failed to|\bfailed\b",
-            output,
-            flags=re.IGNORECASE,
+        lower_output = output.casefold()
+        completed_commands = lower_output.count("the command completed successfully.")
+        error_marker = re.search(
+            r"command not found|error occurred|error executing command|permission denied|access denied",
+            lower_output,
         ) is not None
+        failed = (
+            result.returncode != 0
+            or error_marker
+            or completed_commands != len(commands)
+        )
         return {
             "ok": not failed,
             "message": output or f"vpncmd command batch exited with code {result.returncode}.",
@@ -598,7 +685,7 @@ class MonitorState:
             if status_text:
                 last_status_text = status_text
             if not status["ok"] and self._certificate_rejected(status_text):
-                self._run_vpncmd(["AccountDisconnect", VPNGATE_PROFILE])
+                self._run_vpncmd(["AccountDisconnect", VPNGATE_PROFILE], privileged=False)
                 self.log(f"VPN Gate certificate verification failed: {status_text}", "ERROR")
                 return {
                     "ok": False,
@@ -620,7 +707,7 @@ class MonitorState:
                 }
             time.sleep(1)
 
-        self._run_vpncmd(["AccountDisconnect", VPNGATE_PROFILE])
+        self._run_vpncmd(["AccountDisconnect", VPNGATE_PROFILE], privileged=False)
         self.log(
             f"SoftEther did not establish a session on {server_ip}:{selected_port} within 45 seconds. "
             f"Last AccountStatusGet response: {last_status_text}",
@@ -635,7 +722,7 @@ class MonitorState:
         }
 
     def disconnect_vpngate(self) -> dict[str, object]:
-        result = self._run_vpncmd(["AccountDisconnect", VPNGATE_PROFILE])
+        result = self._run_vpncmd(["AccountDisconnect", VPNGATE_PROFILE], privileged=False)
         if result["ok"]:
             self.log("Disconnected the GUI-managed VPN Gate account.")
             return {"ok": True, "action": "disconnect_vpngate", "message": "VPN Gate account disconnected."}
@@ -710,19 +797,31 @@ class SentryRequestHandler(socketserver.StreamRequestHandler):
             self._send_error("invalid_request", "Unsupported message or unexpected fields.")
             return
 
-        if message_type in {"start_client", "stop_client"}:
-            status = self.server.state.receive("get_status")
-            status["action_result"] = self.server.state.control_softether_client(message_type)
-        elif message_type == "connect_vpngate":
-            status = self.server.state.receive("get_status")
-            status["action_result"] = self.server.state.connect_vpngate(
-                str(request["server_ip"]),
-                approved_fingerprint=request.get("approved_fingerprint"),
-                port=request.get("port"),
-            )
-        elif message_type == "disconnect_vpngate":
-            status = self.server.state.receive("get_status")
-            status["action_result"] = self.server.state.disconnect_vpngate()
+        if message_type in {"start_client", "stop_client", *CONNECTION_MESSAGES}:
+            state = self.server.state
+            status = state.receive("get_status")
+            if not state._action_lock.acquire(blocking=False):
+                status["action_result"] = {
+                    "ok": False,
+                    "action": message_type,
+                    "code": "action_in_progress",
+                    "message": "Another SoftEther action is already running. Wait for it to finish, then retry.",
+                }
+            else:
+                try:
+                    if message_type in {"start_client", "stop_client"}:
+                        action_result = state.control_softether_client(message_type)
+                    elif message_type == "connect_vpngate":
+                        action_result = state.connect_vpngate(
+                            str(request["server_ip"]),
+                            approved_fingerprint=request.get("approved_fingerprint"),
+                            port=request.get("port"),
+                        )
+                    else:
+                        action_result = state.disconnect_vpngate()
+                    status["action_result"] = action_result
+                finally:
+                    state._action_lock.release()
         else:
             status = self.server.state.receive(message_type)
         if message_type in {"start_client", "stop_client", *CONNECTION_MESSAGES}:

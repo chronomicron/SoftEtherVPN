@@ -9,12 +9,16 @@ This roadmap tracks the Linux-first GUI and Sentry prototype. It has no target d
 - **Done:** VPN Gate CSV catalog refresh, plus HTML-page enrichment for SoftEther TCP port metadata.
 - **Done:** per-user Sentry monitor and versioned local socket protocol with heartbeat/status reporting.
 - **Done:** fixed SoftEther Client start/stop actions and one app-managed anonymous VPN Gate profile, including certificate fingerprint review and pinning.
+- **Done:** profile setup/connect/disconnect uses unprivileged local `vpncmd`; a user test confirmed setup and connection after authorizing the service start.
+- **Done:** preserve the selected SoftEther TCP port when starting the stopped service and resuming a queued connection.
+- **Done:** serialize Sentry service/connect/disconnect actions so they cannot interleave changes to the shared profile.
+- **Done:** run SoftEther command output with a fixed locale and check batch command success markers.
+- **Done:** report the VPN adapter's IPv4 state and current system default-route interface as read-only status when connected.
 - **Done:** optional verbose debug logging for GUI actions, Sentry messages, SoftEther command output, and connection probes.
 - **Not implemented:** verified system routes, DNS, egress path, firewall lockdown, installed system Sentry, or kill-switch behavior.
 
-## Next: make connection state clearer and more dependable
+## Next: validate connection behavior across Linux installations
 
-- Show the chosen server address and SoftEther TCP port in connection progress and failure messages.
 - Keep CSV catalog freshness distinct from endpoint reachability and successful session establishment.
 - Preserve useful Sentry and SoftEther failure details in the UI without flooding normal mode with debug output.
 - Verify the catalog parser and HTML port enrichment against representative VPN Gate responses; handle absent or changed markup without silently implying that a port was found.
@@ -22,7 +26,10 @@ This roadmap tracks the Linux-first GUI and Sentry prototype. It has no target d
 
 ## Then: verify traffic path before claiming protection
 
-- Inspect SoftEther adapter state and the OS address, route, and DNS configuration after a session is established.
+- Determine the supported DHCP/address-assignment method and inspect DNS behavior after a session is established.
+- First identify the actual Linux interface name and observed address/route behavior on the target machine; do not assume a fixed `vpn_*` name or apply a DHCP/route command without that evidence.
+- On the current test machine, NetworkManager reports both SoftEther TAP interfaces as unmanaged, so Sentry must explicitly own the DHCP/address and route lifecycle for its adapter.
+- Preserve a physical route to the VPN endpoint before changing a default route, and define rollback behavior for disconnect or failure.
 - Add an explicit egress verification result. A SoftEther session alone must remain labeled **connected, routing unverified**.
 - Document and test route/DNS behavior on the supported Linux distributions before adding a protection claim or automatic route changes.
 
