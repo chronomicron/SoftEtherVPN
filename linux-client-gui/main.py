@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import json
 import subprocess
 import sys
 from dataclasses import asdict, replace
@@ -40,6 +39,7 @@ from sentry.client import SentryActionThread, SentryHeartbeatThread, exchange
 from sentry.protocol import socket_path as sentry_socket_path
 from catalog import CSV_URL, Server, fetch_catalog, fetch_softether_ports
 from formatters import format_number, format_speed, format_timestamp, format_uptime
+from storage import CatalogStorage
 
 
 APP_ORGANIZATION = "SoftEtherVPN"
@@ -133,8 +133,7 @@ class ServerBrowser(QMainWindow):
         if not self.data_dir.is_absolute():
             self.data_dir = (self.config_dir / self.data_dir).resolve()
         self.data_dir.mkdir(parents=True, exist_ok=True)
-        self.cache_path = self.data_dir / "vpngate-catalog.json"
-        self.favorites_path = self.data_dir / "favorites.json"
+        self.storage = CatalogStorage(self.data_dir)
         self.log_path = self.data_dir / "activity.log"
         self._save_settings()
 
@@ -1058,44 +1057,17 @@ class ServerBrowser(QMainWindow):
         return tree
 
     def _load_favorites(self) -> None:
-        try:
-            value = json.loads(self.favorites_path.read_text(encoding="utf-8"))
-            if isinstance(value, dict):
-                self.favorites = {
-                    str(key): snapshot
-                    for key, snapshot in value.items()
-                    if isinstance(snapshot, dict)
-                }
-        except (OSError, json.JSONDecodeError):
-            self.favorites = {}
+        self.favorites = self.storage.load_favorites()
 
     def _save_favorites(self) -> None:
-        self.favorites_path.write_text(
-            json.dumps(self.favorites, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        self.storage.save_favorites(self.favorites)
 
     def _load_cache(self) -> None:
-        try:
-            value = json.loads(self.cache_path.read_text(encoding="utf-8"))
-            raw_servers = value.get("servers", [])
-            self.fetched_at = value.get("fetched_at")
-            self.servers = {
-                server.key: server
-                for raw in raw_servers
-                if isinstance(raw, dict) and (server := Server.from_dict(raw)) is not None
-            }
-        except (OSError, json.JSONDecodeError, AttributeError, TypeError):
-            self.servers = {}
-            self.fetched_at = None
-
+        self.servers, self.fetched_at = self.storage.load_catalog()
         self._refresh_favorite_snapshots()
 
     def _write_cache(self) -> None:
-        payload = {
-            "fetched_at": self.fetched_at,
-            "servers": [asdict(server) for server in self.servers.values()],
-        }
-        self.cache_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        self.storage.save_catalog(self.servers.values(), self.fetched_at)
 
     def refresh_catalog(self) -> None:
         if self.fetch_thread is not None and self.fetch_thread.isRunning():

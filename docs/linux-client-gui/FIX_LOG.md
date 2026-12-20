@@ -6,6 +6,7 @@ This is a user-facing record of notable fixes and behavior changes. It is not a 
 
 - Extracted pure display formatters from the main GUI module into `linux-client-gui/formatters.py`; added focused unit tests without changing formatting behavior.
 - Extracted the `Server` model, VPN Gate CSV and webpage-port parsers, and catalog fetch helpers from the GUI module into Qt-free `linux-client-gui/catalog.py`; added parser tests while preserving the existing fetch and display flow.
+- Moved catalog cache and favorite JSON file I/O into `linux-client-gui/storage.py`; the window still owns the in-memory UI state and refreshes favorite snapshots as before.
 - Preserved the selected server's listed SoftEther TCP port when the GUI starts a stopped client service and resumes the queued connection; the resumed attempt no longer silently falls back to common ports.
 - Changed VPN account/profile setup, connect, and disconnect operations to use the unprivileged local SoftEther management interface. Polkit remains for starting and stopping the VPN Client service in this prototype.
 - Serialized state-changing Sentry requests so concurrent service/connect/disconnect requests cannot interleave changes to the shared VPN profile.
