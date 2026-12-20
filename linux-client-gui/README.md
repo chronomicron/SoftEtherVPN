@@ -2,6 +2,8 @@
 
 This is a Linux SoftEther VPN GUI prototype. It fetches the VPN Gate CSV catalog and displays servers in an expandable country-to-server tree. Its Sentry companion exchanges local heartbeats and accepts fixed requests to manage the SoftEther VPN Client and make a default anonymous VPN Gate connection. Firewall management and verified system traffic routing are not implemented.
 
+Project direction and implementation tracking live in [the GUI design overview](../docs/linux-client-gui/README.md), [the roadmap](../docs/linux-client-gui/ROADMAP.md), and [the fix log](../docs/linux-client-gui/FIX_LOG.md). Repository and file guidance for contributors is in the root [AGENTS.md](../AGENTS.md).
+
 ## Run locally
 
 ```bash

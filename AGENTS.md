@@ -1,0 +1,48 @@
+# Agent Guide
+
+## Repository and task scope
+
+This checkout is the upstream SoftEtherVPN repository with a Linux GUI prototype developed locally in `linux-client-gui/`. Treat the prototype as a companion application that uses the existing SoftEther VPN Client service; do not rewrite the VPN engine as part of GUI work.
+
+The GUI is Linux-first and currently exploratory. Keep descriptions and UI states honest: a SoftEther session being established is not proof that OS routes, DNS, or traffic use the tunnel. Firewall integration and kill-switch behavior are not implemented.
+
+## Start here
+
+- [`linux-client-gui/README.md`](linux-client-gui/README.md): run instructions, implemented UI, settings locations, connection behavior, and prototype limitations.
+- [`docs/linux-client-gui/README.md`](docs/linux-client-gui/README.md): product goals, architecture, safety design, VPN Gate browser, packaging direction, and open decisions.
+- [`docs/linux-client-gui/ROADMAP.md`](docs/linux-client-gui/ROADMAP.md): current baseline and planned implementation stages.
+- [`docs/linux-client-gui/FIX_LOG.md`](docs/linux-client-gui/FIX_LOG.md): notable fixes and known limitations.
+- [`linux-client-gui/sentry/README.md`](linux-client-gui/sentry/README.md): Sentry protocol and current development behavior.
+
+## GUI file map
+
+- `linux-client-gui/main.py` — PySide6 application, server model and CSV/HTML parsing, catalog refresh, favorites, settings, dashboard, connection flow, and activity/debug log.
+- `linux-client-gui/requirements.txt` — Python runtime dependencies for the preview.
+- `linux-client-gui/settings.ini.example` — documented example of supported per-user settings. Runtime settings and data are stored outside the source/install folder using Qt/XDG per-user locations.
+- `linux-client-gui/sentry/client.py` — GUI-side heartbeat/action client for the local Sentry socket.
+- `linux-client-gui/sentry/protocol.py` — protocol version, socket path, and message framing helpers. Coordinate any protocol change with the monitor and GUI client.
+- `linux-client-gui/sentry/monitor.py` — development Sentry monitor, request validation, SoftEther service/profile actions, VPN status checks, and event reporting.
+- `linux-client-gui/sentry/README.md` — Sentry-specific design and limitations.
+
+## Relevant existing SoftEther components
+
+- `src/vpnclient/` — existing Linux VPN Client service.
+- `src/vpncmd/` — existing command-line client management utility used by the prototype.
+- `src/Cedar/Client.h` — client-management API reference for future integration work.
+- `src/vpncmgr/` — existing Windows Client Manager code; Windows is a later phase.
+
+Prefer existing SoftEther components and documented management APIs. Sentry must use a fixed, validated set of operations; it must not accept arbitrary commands from the GUI. Do not store administrator passwords or run the GUI as root.
+
+## Network and safety constraints
+
+- VPN Gate catalog presence does not establish endpoint availability or connection success.
+- Public VPN relays are untrusted. Keep SoftEther encryption and server certificate verification enabled; describe first-use pinning as trust-on-first-use.
+- The app currently connects only the app-managed anonymous VPN Gate profile. Do not imply that the VPN Gate link routes system traffic or provides firewall protection.
+- Never flush or disable an existing firewall when working on the future Sentry lockdown design. Detect supported managers and fail clearly if safe coexistence cannot be established.
+- Keep settings, favorites, cache, and logs per-user; do not put runtime data in the install/source directory.
+
+## Git remotes
+
+- `origin` points to `SoftEtherVPN/SoftEtherVPN` (upstream).
+- `myfork` points to `chronomicron/SoftEtherVPN` (the user's fork).
+- Never push to `origin`. Push to `myfork` only when the user asks. Fetching from `origin` is okay when requested; integrate upstream changes locally and report conflicts clearly.

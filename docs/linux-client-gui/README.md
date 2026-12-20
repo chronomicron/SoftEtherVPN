@@ -1,8 +1,10 @@
 # SoftEther VPN Linux Client GUI
 
+For what runs today, see the [prototype usage guide](../../linux-client-gui/README.md). Planned milestones are in the [roadmap](ROADMAP.md), and implemented fixes and behavior changes are recorded in the [fix log](FIX_LOG.md).
+
 ## Status
 
-This document captures the product and architecture discussed for a Linux-first SoftEther VPN client GUI. The prototype in [`linux-client-gui/`](../../linux-client-gui/) browses VPN Gate and now has initial Sentry controls for the client service and default anonymous VPN Gate connection. System-wide routing verification and firewall integration remain unimplemented. Decisions still open are listed at the end.
+This document captures the product and architecture for a Linux-first SoftEther VPN client GUI. The prototype in [`linux-client-gui/`](../../linux-client-gui/) browses VPN Gate and has initial Sentry controls for the client service and default anonymous VPN Gate connection. System-wide routing verification and firewall integration remain unimplemented. Decisions still open are listed at the end.
 
 ## Goal
 
