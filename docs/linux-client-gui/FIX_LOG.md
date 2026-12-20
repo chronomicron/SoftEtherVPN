@@ -39,7 +39,7 @@ The state machine replaces the scattered pending-operation, queued-server, conne
 
 Verification: 33 unit tests pass, including offscreen widget and connection-prompt tests. The full window was constructed, shown, exercised with a search edit, and closed using temporary config/data paths with Sentry startup and catalog auto-refresh suppressed. No VPN, routing, DNS, or firewall behavior was changed by this refactor.
 
-## Claude recommendation #8 — In progress
+## Claude recommendation #8 — Done
 
 - Added fixture-based SoftEther `vpncmd` parser tests using minimal excerpts from the user's real connected, disconnected, adapter-list, and account-list output.
 - Added a captured, trimmed VPN Gate server-table HTML excerpt and a parser test for its listed SoftEther TCP port.
@@ -49,7 +49,7 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
 
 ## Current known limitations
 
-- Status interpretation still reads SoftEther text output. Locale is fixed and batch results are counted, but saved real-world output fixtures and broader parser coverage remain useful follow-up work.
+- Status interpretation still reads SoftEther text output. Locale is fixed and batch results are counted; broader coverage across SoftEther versions and localized output remains useful follow-up work.
 - The GUI does not configure or verify system-wide routes, DNS, or traffic egress.
 - A user connection log confirmed `vpn_vpngate` had no IPv4 address and the system default route remained on `eno1`; SoftEther reported the VPN session established, but ordinary traffic is not routed through the VPN by default.
 - No firewall rules or kill switch are implemented; a running Sentry monitor is not a protection guarantee.
