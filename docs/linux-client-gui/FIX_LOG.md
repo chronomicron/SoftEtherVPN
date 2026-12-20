@@ -37,10 +37,12 @@ This is a user-facing record of notable fixes and behavior changes. It is not a 
 
 The enum-based connection state machine is now in `state.py` and replaces the window's scattered pending-operation, queued-server, connection, and last SoftEther status fields. Its service, connection, and queue transitions have focused unit tests.
 
+Sentry monitor startup, heartbeat ownership, action thread ownership, and request dispatch now live in `sentry_controller.py`; the window keeps the user-facing response and certificate/service dialog decisions.
+
 Remaining work from recommendation #7:
 
 - Replace the scattered connection/service flags in `ServerBrowser` with one explicit connection state machine.
-- Move Sentry thread ownership, request/response handling, and queued connection flow into a `sentry_controller.py` component.
+- Move action response interpretation and queued connection flow into `sentry_controller.py` so the window no longer owns Sentry coordination decisions.
 - Move the dashboard, server browser, details, and activity log into dedicated widget modules; leave `main.py` primarily responsible for wiring components together.
 - Recheck the visible GUI after the remaining structural changes.
 

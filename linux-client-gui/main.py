@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import subprocess
 import sys
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
@@ -35,11 +34,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sentry.client import SentryActionThread, SentryHeartbeatThread, exchange
-from sentry.protocol import socket_path as sentry_socket_path
 from catalog import CSV_URL, Server, fetch_catalog, fetch_softether_ports
 from catalog_view import matches_filter, sort_servers
 from formatters import format_number, format_speed, format_timestamp, format_uptime
+from sentry_controller import SentryController
 from state import ConnectionStateMachine
 from storage import CatalogStorage
 
@@ -144,10 +142,11 @@ class ServerBrowser(QMainWindow):
         self.fetched_at: str | None = None
         self.fetch_thread: CatalogFetchThread | None = None
         self._close_after_fetch = False
-        self.sentry_socket = sentry_socket_path()
-        self.sentry_process: subprocess.Popen[bytes] | None = None
-        self.sentry_thread: SentryHeartbeatThread | None = None
-        self.sentry_action_thread: SentryActionThread | None = None
+        self.sentry_controller = SentryController(self.data_dir, self)
+        self.sentry_controller.status_received.connect(self._on_sentry_status)
+        self.sentry_controller.unavailable.connect(self._on_sentry_unavailable)
+        self.sentry_controller.action_succeeded.connect(self._on_sentry_action_result)
+        self.sentry_controller.action_failed.connect(self._on_sentry_action_failed)
         self.connection_state = ConnectionStateMachine()
         self._last_sentry_state: str | None = None
         self._seen_sentry_event_ids: set[str] = set()
@@ -158,7 +157,7 @@ class ServerBrowser(QMainWindow):
         saved_geometry = self.settings.value("window/geometry")
         if saved_geometry:
             self.restoreGeometry(saved_geometry)
-        self._start_sentry_monitor()
+        self.sentry_controller.start()
         self._populate_trees()
         self._restore_saved_selection()
         self._update_catalog_status()
@@ -543,29 +542,6 @@ class ServerBrowser(QMainWindow):
         row.addWidget(card, 1)
         return value_label, detail_label, dot, card_layout
 
-    def _start_sentry_monitor(self) -> None:
-        """Ensure the per-user monitor is present, then begin heartbeats."""
-        try:
-            exchange(self.sentry_socket, "get_status")
-        except (OSError, ValueError):
-            monitor = Path(__file__).resolve().parent / "sentry" / "monitor.py"
-            try:
-                with (self.data_dir / "sentry-process.log").open("ab") as monitor_log:
-                    self.sentry_process = subprocess.Popen(
-                        [sys.executable, str(monitor), "--socket", str(self.sentry_socket)],
-                        stdin=subprocess.DEVNULL,
-                        stdout=monitor_log,
-                        stderr=subprocess.STDOUT,
-                        start_new_session=True,
-                        close_fds=True,
-                    )
-            except OSError as error:
-                self._on_sentry_unavailable(f"Could not start monitor: {error}")
-        self.sentry_thread = SentryHeartbeatThread(self.sentry_socket)
-        self.sentry_thread.status_received.connect(self._on_sentry_status)
-        self.sentry_thread.unavailable.connect(self._on_sentry_unavailable)
-        self.sentry_thread.start()
-
     def _on_sentry_status(self, status: dict[str, object]) -> None:
         gui_status = status.get("gui", "unknown")
         count = status.get("heartbeat_count", 0)
@@ -737,7 +713,7 @@ class ServerBrowser(QMainWindow):
         approved_fingerprint: str | None = None,
         port: int | None = None,
     ) -> None:
-        if self.sentry_action_thread is not None and self.sentry_action_thread.isRunning():
+        if self.sentry_controller.busy:
             return
         self.connection_state.begin("connect_vpngate", server)
         self.connect_button.setEnabled(False)
@@ -765,20 +741,14 @@ class ServerBrowser(QMainWindow):
         if port is not None:
             payload["port"] = port
         self._debug_log(f"GUI -> Sentry connect_vpngate request: {payload!r}")
-        self.sentry_action_thread = SentryActionThread(
-            self.sentry_socket,
+        self.sentry_controller.request(
             "connect_vpngate",
             payload=payload,
             timeout_seconds=130.0,
         )
-        self.sentry_action_thread.succeeded.connect(self._on_sentry_action_result)
-        self.sentry_action_thread.failed.connect(self._on_sentry_action_failed)
-        self.sentry_action_thread.start()
 
     def _disconnect_vpngate(self) -> None:
-        if not self.connection_state.connected or (
-            self.sentry_action_thread is not None and self.sentry_action_thread.isRunning()
-        ):
+        if not self.connection_state.connected or self.sentry_controller.busy:
             return
         self._debug_log("GUI button click: Disconnect app-managed VPN Gate profile.")
         self.connection_state.begin("disconnect_vpngate")
@@ -788,12 +758,7 @@ class ServerBrowser(QMainWindow):
         self.stop_service_button.setEnabled(False)
         self.disconnect_button.setText("Disconnecting…")
         self._append_log("Asking Sentry to disconnect the VPN Gate connection.")
-        self.sentry_action_thread = SentryActionThread(
-            self.sentry_socket, "disconnect_vpngate", timeout_seconds=30.0
-        )
-        self.sentry_action_thread.succeeded.connect(self._on_sentry_action_result)
-        self.sentry_action_thread.failed.connect(self._on_sentry_action_failed)
-        self.sentry_action_thread.start()
+        self.sentry_controller.request("disconnect_vpngate", timeout_seconds=30.0)
 
     def _confirm_stop_softether_service(self) -> None:
         self._debug_log("GUI button click: Stop SoftEther VPN Client; showing confirmation.")
@@ -810,7 +775,7 @@ class ServerBrowser(QMainWindow):
             self._debug_log("User cancelled stopping the SoftEther VPN Client.")
 
     def _request_client_service(self, action: str) -> None:
-        if self.sentry_action_thread is not None and self.sentry_action_thread.isRunning():
+        if self.sentry_controller.busy:
             return
         is_start = action == "start_client"
         self._debug_log(f"GUI -> Sentry service request: {action}.")
@@ -827,10 +792,7 @@ class ServerBrowser(QMainWindow):
             f"Requesting Sentry to {'start' if is_start else 'stop'} the SoftEther VPN Client service. "
             "A system authorization prompt may appear."
         )
-        self.sentry_action_thread = SentryActionThread(self.sentry_socket, action)
-        self.sentry_action_thread.succeeded.connect(self._on_sentry_action_result)
-        self.sentry_action_thread.failed.connect(self._on_sentry_action_failed)
-        self.sentry_action_thread.start()
+        self.sentry_controller.request(action)
 
     def _finish_sentry_action(self) -> None:
         self.start_service_button.setEnabled(True)
@@ -842,11 +804,7 @@ class ServerBrowser(QMainWindow):
         self.connect_button.setText("Connect")
         self.disconnect_button.setEnabled(self.connection_state.connected)
         self.disconnect_button.setText("Disconnect")
-        thread = self.sentry_action_thread
-        self.sentry_action_thread = None
         self.connection_state.finish()
-        if thread is not None:
-            thread.deleteLater()
 
     def _on_sentry_action_result(self, response: dict[str, object]) -> None:
         result = response.get("action_result")
@@ -1325,9 +1283,7 @@ class ServerBrowser(QMainWindow):
                 self.catalog_status.setText("Finishing the server-list refresh before closing…")
                 self.fetch_thread.finished.connect(self.close)
             return
-        if self.sentry_thread is not None and self.sentry_thread.isRunning():
-            self.sentry_thread.requestInterruption()
-            self.sentry_thread.wait(2500)
+        self.sentry_controller.stop_heartbeat()
         self._save_ui_state()
         super().closeEvent(event)
 
