@@ -18,9 +18,11 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 
 - `linux-client-gui/main.py` — PySide6 application wiring, catalog refresh, favorites, settings, dashboard, connection flow, and activity/debug log.
 - `linux-client-gui/catalog.py` — server model, VPN Gate CSV and webpage-port parsing, and catalog fetch helpers.
+- `linux-client-gui/catalog_view.py` — data-only server sorting and search matching rules used by the browser tree.
 - `linux-client-gui/formatters.py` — pure display formatters for counts, speed, uptime, and timestamps.
 - `linux-client-gui/storage.py` — per-user JSON persistence for catalog cache and favorites.
 - `linux-client-gui/tests/test_catalog.py` — focused unit tests for CSV and HTML catalog parsing.
+- `linux-client-gui/tests/test_catalog_view.py` — tests for server sort modes and search matching.
 - `linux-client-gui/tests/test_storage.py` — tests for catalog and favorite persistence and malformed-file fallback.
 - `linux-client-gui/tests/test_formatters.py` — unit tests for the extracted display formatters.
 - `linux-client-gui/requirements.txt` — Python runtime dependencies for the preview.

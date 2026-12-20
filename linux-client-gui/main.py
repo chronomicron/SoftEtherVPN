@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
 from sentry.client import SentryActionThread, SentryHeartbeatThread, exchange
 from sentry.protocol import socket_path as sentry_socket_path
 from catalog import CSV_URL, Server, fetch_catalog, fetch_softether_ports
+from catalog_view import matches_filter, sort_servers
 from formatters import format_number, format_speed, format_timestamp, format_uptime
 from storage import CatalogStorage
 
@@ -1149,31 +1150,6 @@ class ServerBrowser(QMainWindow):
             if key in self.favorites:
                 self.favorites[key] = asdict(server)
 
-    def _sort_servers(self, servers: list[Server]) -> list[Server]:
-        choice = self.sort_combo.currentData() if hasattr(self, "sort_combo") else "speed"
-        if choice == "ping":
-            return sorted(servers, key=lambda server: (server.ping_ms <= 0, server.ping_ms, -server.speed_bps))
-        if choice == "score":
-            return sorted(servers, key=lambda server: server.score, reverse=True)
-        if choice == "sessions":
-            return sorted(servers, key=lambda server: server.sessions)
-        return sorted(servers, key=lambda server: server.speed_bps, reverse=True)
-
-    def _matches_filter(self, server: Server, query: str) -> bool:
-        if not query:
-            return True
-        content = " ".join(
-            (
-                server.hostname,
-                server.ip,
-                server.country,
-                server.country_code,
-                server.operator,
-                server.message,
-            )
-        )
-        return query.casefold() in content.casefold()
-
     def _populate_trees(self, *_args: object) -> None:
         if not hasattr(self, "country_tree"):
             return
@@ -1208,9 +1184,10 @@ class ServerBrowser(QMainWindow):
     ) -> None:
         tree.clear()
         countries: dict[str, list[Server]] = {}
+        sort_choice = self.sort_combo.currentData() if hasattr(self, "sort_combo") else "speed"
         for server in servers:
             country_key = server.country_code or server.country
-            if not query or self._matches_filter(server, query) or query.casefold() in server.country.casefold():
+            if not query or matches_filter(server, query) or query.casefold() in server.country.casefold():
                 countries.setdefault(country_key, []).append(server)
 
         def country_sort(key: str) -> tuple[int, str]:
@@ -1218,7 +1195,7 @@ class ServerBrowser(QMainWindow):
             return (0 if country.casefold() == "japan" else 1, country.casefold())
 
         for country_key in sorted(countries, key=country_sort):
-            country_servers = self._sort_servers(countries[country_key])
+            country_servers = sort_servers(countries[country_key], sort_choice)
             country_name = country_servers[0].country
             code = country_servers[0].country_code
             label = f"{country_name} ({code})" if code else country_name
