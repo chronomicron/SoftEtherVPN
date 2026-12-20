@@ -235,6 +235,55 @@ class ServerBrowser(QMainWindow):
 
         self.content_splitter = QSplitter(Qt.Orientation.Horizontal)
 
+        self.content_splitter.addWidget(self._build_server_browser_panel())
+
+        self.content_splitter.addWidget(self._build_details_panel())
+        self.content_splitter.setStretchFactor(0, 3)
+        self.content_splitter.setStretchFactor(1, 2)
+        self.content_splitter.setSizes(
+            self._splitter_sizes("layout/content_splitter_sizes", [720, 430])
+        )
+        self.content_splitter.splitterMoved.connect(self._schedule_ui_save)
+
+        self.workspace_splitter = QSplitter(Qt.Orientation.Vertical)
+        self.workspace_splitter.addWidget(self.content_splitter)
+        self.workspace_splitter.addWidget(self._build_activity_log_panel())
+        self.workspace_splitter.setStretchFactor(0, 4)
+        self.workspace_splitter.setStretchFactor(1, 1)
+        self.workspace_splitter.setSizes(
+            self._splitter_sizes("layout/workspace_splitter_sizes", [500, 180])
+        )
+        self.workspace_splitter.splitterMoved.connect(self._schedule_ui_save)
+        layout.addWidget(self.workspace_splitter, 1)
+
+        self.setCentralWidget(root)
+        self._append_log("Ready. VPN Gate Connect uses anonymous authentication; firewall protection is not implemented.")
+        self.setStyleSheet(
+            "QFrame#previewSafety { background-color: #172638; border: 1px solid #40556d; border-radius: 10px; }"
+            "QLabel#safetyHeading { color: #ffffff; }"
+            "QLabel#safetyExplanation { color: #e2eaf3; }"
+            "QFrame#safetyCard { background-color: #263a50; border: 1px solid #4a627c; border-radius: 7px; }"
+            "QFrame#safetyCard QPushButton#serviceControlButton { background-color: #39536e; color: #ffffff; border: 1px solid #7790aa; padding: 4px 10px; font-weight: bold; }"
+            "QFrame#safetyCard QPushButton#serviceControlButton:disabled { background-color: #4b5b6b; color: #d8e0e8; }"
+            "QLabel#safetyCardTitle { color: #bdcde0; font-size: 9pt; font-weight: bold; }"
+            "QLabel#safetyCardValue { color: #ffffff; font-size: 11pt; font-weight: bold; }"
+            "QLabel#safetyCardDetail { color: #e2eaf3; font-size: 9pt; }"
+            "QFrame#detailsPanel { background-color: #172638; border: 1px solid #40556d; border-radius: 8px; }"
+            "QLabel#detailsHeading { color: #ffffff; }"
+            "QLabel#detailsFieldLabel { color: #bdcde0; font-weight: bold; }"
+            "QLabel#detailsFieldValue { color: #ffffff; }"
+            "QFrame#detailsDivider { background-color: #4a627c; border: none; }"
+            "QFrame#logPanel { background-color: #151d27; border: 1px solid #3a4654; border-radius: 6px; }"
+            "QFrame#logPanel QLabel { color: #e1e8f0; }"
+            "QPushButton#debugToggle:checked { background-color: #8a5a00; color: #ffffff; font-weight: bold; }"
+            "QPlainTextEdit#activityLog { background-color: #0e151d; color: #d4e4d4; border: 1px solid #384653; font-family: monospace; }"
+            "QPushButton#connectButton { background-color: #246a9b; color: white; font-weight: bold; }"
+            "QPushButton#connectButton:disabled { background-color: #8b98a6; color: #f5f7fa; }"
+            "QLabel#catalogStatus { color: palette(text); }"
+            "QTreeWidget { selection-background-color: #cfe4ff; }"
+        )
+
+    def _build_server_browser_panel(self) -> QWidget:
         server_panel = QWidget()
         server_layout = QVBoxLayout(server_panel)
         server_layout.setContentsMargins(0, 0, 4, 0)
@@ -289,53 +338,7 @@ class ServerBrowser(QMainWindow):
         self.tabs.setCurrentIndex(selected_tab)
         self.tabs.currentChanged.connect(self._on_tab_changed)
         server_layout.addWidget(self.tabs, 1)
-        self.content_splitter.addWidget(server_panel)
-
-        self.content_splitter.addWidget(self._build_details_panel())
-        self.content_splitter.setStretchFactor(0, 3)
-        self.content_splitter.setStretchFactor(1, 2)
-        self.content_splitter.setSizes(
-            self._splitter_sizes("layout/content_splitter_sizes", [720, 430])
-        )
-        self.content_splitter.splitterMoved.connect(self._schedule_ui_save)
-
-        self.workspace_splitter = QSplitter(Qt.Orientation.Vertical)
-        self.workspace_splitter.addWidget(self.content_splitter)
-        self.workspace_splitter.addWidget(self._build_activity_log_panel())
-        self.workspace_splitter.setStretchFactor(0, 4)
-        self.workspace_splitter.setStretchFactor(1, 1)
-        self.workspace_splitter.setSizes(
-            self._splitter_sizes("layout/workspace_splitter_sizes", [500, 180])
-        )
-        self.workspace_splitter.splitterMoved.connect(self._schedule_ui_save)
-        layout.addWidget(self.workspace_splitter, 1)
-
-        self.setCentralWidget(root)
-        self._append_log("Ready. VPN Gate Connect uses anonymous authentication; firewall protection is not implemented.")
-        self.setStyleSheet(
-            "QFrame#previewSafety { background-color: #172638; border: 1px solid #40556d; border-radius: 10px; }"
-            "QLabel#safetyHeading { color: #ffffff; }"
-            "QLabel#safetyExplanation { color: #e2eaf3; }"
-            "QFrame#safetyCard { background-color: #263a50; border: 1px solid #4a627c; border-radius: 7px; }"
-            "QFrame#safetyCard QPushButton#serviceControlButton { background-color: #39536e; color: #ffffff; border: 1px solid #7790aa; padding: 4px 10px; font-weight: bold; }"
-            "QFrame#safetyCard QPushButton#serviceControlButton:disabled { background-color: #4b5b6b; color: #d8e0e8; }"
-            "QLabel#safetyCardTitle { color: #bdcde0; font-size: 9pt; font-weight: bold; }"
-            "QLabel#safetyCardValue { color: #ffffff; font-size: 11pt; font-weight: bold; }"
-            "QLabel#safetyCardDetail { color: #e2eaf3; font-size: 9pt; }"
-            "QFrame#detailsPanel { background-color: #172638; border: 1px solid #40556d; border-radius: 8px; }"
-            "QLabel#detailsHeading { color: #ffffff; }"
-            "QLabel#detailsFieldLabel { color: #bdcde0; font-weight: bold; }"
-            "QLabel#detailsFieldValue { color: #ffffff; }"
-            "QFrame#detailsDivider { background-color: #4a627c; border: none; }"
-            "QFrame#logPanel { background-color: #151d27; border: 1px solid #3a4654; border-radius: 6px; }"
-            "QFrame#logPanel QLabel { color: #e1e8f0; }"
-            "QPushButton#debugToggle:checked { background-color: #8a5a00; color: #ffffff; font-weight: bold; }"
-            "QPlainTextEdit#activityLog { background-color: #0e151d; color: #d4e4d4; border: 1px solid #384653; font-family: monospace; }"
-            "QPushButton#connectButton { background-color: #246a9b; color: white; font-weight: bold; }"
-            "QPushButton#connectButton:disabled { background-color: #8b98a6; color: #f5f7fa; }"
-            "QLabel#catalogStatus { color: palette(text); }"
-            "QTreeWidget { selection-background-color: #cfe4ff; }"
-        )
+        return server_panel
 
     def _build_activity_log_panel(self) -> QFrame:
         log_panel = QFrame()

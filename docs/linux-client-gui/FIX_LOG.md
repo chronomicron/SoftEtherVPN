@@ -11,6 +11,7 @@ This is a user-facing record of notable fixes and behavior changes. It is not a 
 - Split the safety dashboard construction out of the main window's UI builder into `_build_safety_panel`, keeping the same card and button wiring while shortening the main layout method.
 - Split the server actions and labeled details form into `_build_details_panel`, retaining the existing button callbacks and field labels.
 - Split the activity log UI into `_build_activity_log_panel`, preserving the clear/debug controls and persisted log loading.
+- Split the country/favorites tree, search, sort, and refresh controls into `_build_server_browser_panel` with their current callbacks and saved-selection behavior intact.
 - Preserved the selected server's listed SoftEther TCP port when the GUI starts a stopped client service and resumes the queued connection; the resumed attempt no longer silently falls back to common ports.
 - Changed VPN account/profile setup, connect, and disconnect operations to use the unprivileged local SoftEther management interface. Polkit remains for starting and stopping the VPN Client service in this prototype.
 - Serialized state-changing Sentry requests so concurrent service/connect/disconnect requests cannot interleave changes to the shared VPN profile.
