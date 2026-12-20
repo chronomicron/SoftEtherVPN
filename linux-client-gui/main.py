@@ -28,6 +28,7 @@ from sentry_controller import SentryController
 from state import ConnectionStateMachine
 from storage import CatalogStorage
 from widgets.activity_log import ActivityLogPanel
+from widgets.connection_prompts import ConnectionPrompts
 from widgets.details import ServerDetailsPanel
 from widgets.server_browser import ROLE_COUNTRY, ROLE_SERVER_KEY, ServerBrowserPanel
 from widgets.safety_dashboard import SafetyDashboard
@@ -74,6 +75,7 @@ class CatalogFetchThread(QThread):
 class ServerBrowser(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
+        self.connection_prompts = ConnectionPrompts(self)
         self.setWindowTitle("SoftEther VPN — Server Browser Preview")
         self.resize(1180, 760)
         self.setMinimumSize(760, 520)
@@ -470,19 +472,11 @@ class ServerBrowser(QMainWindow):
             return
         self._debug_log(f"GUI button click: Connect selected server {server.hostname} ({server.ip}).")
         if server.key not in self.servers:
-            prompt = QMessageBox(self)
-            prompt.setIcon(QMessageBox.Icon.Warning)
-            prompt.setWindowTitle("Favorite is not in the latest list")
-            prompt.setText(f"{server.hostname} is not listed in the latest VPN Gate catalog.")
-            prompt.setInformativeText("Refresh the list before trying this server.")
-            refresh = prompt.addButton("Refresh list", QMessageBox.ButtonRole.AcceptRole)
-            prompt.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
-            prompt.exec()
-            if prompt.clickedButton() is refresh:
+            if self.connection_prompts.confirm_refresh_unlisted(server):
                 self.refresh_catalog()
             return
         if not server.ip:
-            QMessageBox.warning(self, "Server address unavailable", "This catalog entry has no IP address.")
+            self.connection_prompts.show_missing_address()
             return
         self._request_vpngate_connection(
             server,
@@ -544,14 +538,7 @@ class ServerBrowser(QMainWindow):
 
     def _confirm_stop_softether_service(self) -> None:
         self._debug_log("GUI button click: Stop SoftEther VPN Client; showing confirmation.")
-        answer = QMessageBox.warning(
-            self,
-            "Stop SoftEther VPN Client?",
-            "Stopping the client service will disconnect any active VPN connection.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Cancel,
-        )
-        if answer == QMessageBox.StandardButton.Yes:
+        if self.connection_prompts.confirm_stop_service():
             self._request_client_service("stop_client")
         else:
             self._debug_log("User cancelled stopping the SoftEther VPN Client.")
@@ -666,46 +653,8 @@ class ServerBrowser(QMainWindow):
             "server_certificate_confirmation_required",
             "server_certificate_changed",
         } and server is not None:
-            fingerprint = str(result.get("certificate_sha256", ""))
-            port = int(result.get("port", 0))
-            pretty_fingerprint = ":".join(
-                fingerprint[index:index + 2].upper()
-                for index in range(0, len(fingerprint), 2)
-            )
-            prompt = QMessageBox(self)
-            prompt.setIcon(QMessageBox.Icon.Warning)
-            if code == "server_certificate_changed":
-                prompt.setWindowTitle("VPN Gate certificate changed")
-                prompt.setText(
-                    f"{server.hostname} is presenting a different certificate than the one you previously trusted."
-                )
-                old_fingerprint = str(result.get("previous_certificate_sha256", ""))
-                old_pretty = ":".join(
-                    old_fingerprint[index:index + 2].upper()
-                    for index in range(0, len(old_fingerprint), 2)
-                )
-                prompt.setInformativeText(
-                    "A change may be legitimate after a server update, or may indicate impersonation. "
-                    f"Previously pinned: {old_pretty or 'unknown'}\nNew SHA-256: {pretty_fingerprint}\n\n"
-                    "Assume this relay can observe or log your destinations and traffic that is not "
-                    "protected end-to-end (such as by HTTPS). Trusting this certificate does not change that."
-                )
-            else:
-                prompt.setWindowTitle("Trust this VPN Gate server certificate?")
-                prompt.setText(
-                    f"This is the first connection to {server.hostname}. VPN Gate did not publish a certificate fingerprint to verify against."
-                )
-                prompt.setInformativeText(
-                    f"Server: {server.ip}:{port}\nSHA-256: {pretty_fingerprint}\n\n"
-                    "This first-use check cannot independently prove the server's identity. "
-                    "Treat this free relay as untrusted: assume its operator can observe or log your destinations "
-                    "and traffic that is not protected end-to-end (such as by HTTPS). The certificate will be "
-                    "pinned for later connections."
-                )
-            trust = prompt.addButton("Trust and connect", QMessageBox.ButtonRole.AcceptRole)
-            prompt.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
-            prompt.exec()
-            if prompt.clickedButton() is trust and fingerprint and 1 <= port <= 65535:
+            accepted, fingerprint, port = self.connection_prompts.review_certificate(server, result)
+            if accepted:
                 self._append_log(
                     f"User approved first-use VPN Gate certificate for {server.ip}:{port} (SHA-256 {fingerprint}).",
                     "WARN",
@@ -721,47 +670,23 @@ class ServerBrowser(QMainWindow):
                     "WARN",
                 )
         elif code == "service_not_running" and server is not None:
-            prompt = QMessageBox(self)
-            prompt.setIcon(QMessageBox.Icon.Warning)
-            prompt.setWindowTitle("SoftEther Client is stopped")
-            prompt.setText("Start the SoftEther VPN Client service before connecting.")
-            prompt.setInformativeText("Start the service now and continue connecting to the selected server?")
-            start = prompt.addButton("Start service and connect", QMessageBox.ButtonRole.AcceptRole)
-            prompt.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
-            prompt.exec()
-            if prompt.clickedButton() is start:
+            if self.connection_prompts.confirm_start_service_and_connect(server):
                 self.connection_state.queue_connect(server)
                 self._request_client_service("start_client")
         elif code == "server_unreachable":
-            prompt = QMessageBox(self)
-            prompt.setIcon(QMessageBox.Icon.Warning)
-            prompt.setWindowTitle("VPN Gate connection did not start")
-            prompt.setText(message)
-            prompt.setInformativeText(
-                "Refreshing may update the server's address or SoftEther port. If it still fails, "
-                "choose another listed server; the VPN connection was not established."
-            )
-            refresh = prompt.addButton("Refresh list", QMessageBox.ButtonRole.AcceptRole)
-            prompt.addButton("Close", QMessageBox.ButtonRole.RejectRole)
-            prompt.exec()
-            if prompt.clickedButton() is refresh:
+            if self.connection_prompts.offer_refresh(message):
                 self.refresh_catalog()
         elif code == "server_certificate_untrusted":
-            QMessageBox.warning(
-                self,
-                "Could not verify VPN Gate server",
-                "SoftEther rejected the server certificate, so no VPN connection was established. "
-                "This app does not bypass certificate verification.",
-            )
+            self.connection_prompts.show_untrusted_certificate()
         else:
-            QMessageBox.warning(self, "VPN connection failed", f"{message}\n\n{details}".strip())
+            self.connection_prompts.show_connection_failed(message, details)
 
     def _on_sentry_action_failed(self, message: str) -> None:
         self._debug_log(f"GUI <- Sentry transport error: {message}")
         if self.connection_state.connection_action_pending:
             self._append_log(f"Sentry connection request failed: {message}", "ERROR")
             self._finish_sentry_action()
-            QMessageBox.warning(self, "Could not contact Sentry", message)
+            self.connection_prompts.show_sentry_unavailable(message)
             return
         action = self.connection_state.pending_action or "start_client"
         is_start = action == "start_client"

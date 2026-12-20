@@ -31,33 +31,13 @@ This is a user-facing record of notable fixes and behavior changes. It is not a 
 - Recorded the route diagnosis from a connected user session: `vpn_vpngate` existed without an IPv4 address and the system default route remained on `eno1`.
 - Confirmed with `nmcli device status` that NetworkManager leaves both SoftEther TAP interfaces unmanaged; Sentry will need an explicit DHCP/network backend rather than assuming NetworkManager configures them.
 
-## Refactor progress — Claude recommendation #7
+## Claude recommendation #7 — Complete
 
-**Status: In progress; not complete.** The catalog model/parsers and fetch helpers are in `catalog.py`; display formatters, persistence, and sort/search rules are separated into `formatters.py`, `storage.py`, and `catalog_view.py`. The window's UI builder now delegates safety, server browser, details, and activity-log construction to focused methods. The pure catalog, formatting, sorting, and persistence behavior has unit coverage.
+**Status: Complete.** The GUI now has the explicit connection state machine in `state.py`, Sentry startup/request/response coordination in `sentry_controller.py`, and separate widgets for the safety dashboard, server browser, details, and activity log. Connection confirmation and error dialogs are grouped in `widgets/connection_prompts.py`. Catalog parsing, persistence, sorting, and formatting are also outside the main window.
 
-The enum-based connection state machine is now in `state.py` and replaces the window's scattered pending-operation, queued-server, connection, and last SoftEther status fields. Its service, connection, and queue transitions have focused unit tests.
+The state machine replaces the scattered pending-operation, queued-server, connection, and last SoftEther status fields. The Sentry controller validates and routes service/VPN action results and resumes a queued connection after successful service startup, preserving the selected server's listed TCP port. Widgets emit signals for actions and selection changes; the window connects those signals to the existing behavior.
 
-Sentry monitor startup, heartbeat ownership, action thread ownership, and request dispatch now live in `sentry_controller.py`; the window keeps the user-facing response and certificate/service dialog decisions.
-
-The controller now validates the action-result envelope and routes service versus VPN Gate results to separate GUI handlers. Malformed action results are surfaced through the existing transport-error path.
-
-The controller now also resumes a queued VPN Gate connection after a successful client-service start, or clears that queued request when startup fails. The selected server and its listed TCP port are retained through the handoff.
-
-The activity log is now an independent `ActivityLogPanel` widget that emits clear and debug-toggle signals. The window connects those signals to its existing log persistence and preference handling.
-
-The server actions and detail form now live in `ServerDetailsPanel`, which emits favorite/connect/disconnect signals. The window supplies the existing action handlers and continues to populate the form.
-
-The catalog search, sort, refresh controls, country/favorites tabs, tree setup, and country/server rendering now live in `ServerBrowserPanel`; it emits signals for user actions and selection changes.
-
-The safety cards and SoftEther service buttons now live in `SafetyDashboard`, which emits start/stop requests to the window.
-
-Remaining work from recommendation #7:
-
-- Replace the scattered connection/service flags in `ServerBrowser` with one explicit connection state machine.
-- Move action response interpretation and queued connection flow into `sentry_controller.py` so the window no longer owns Sentry coordination decisions.
-- Move the dashboard, server browser, details, and activity log into dedicated widget modules; leave `main.py` primarily responsible for wiring components together.
-- Move certificate/service prompt presentation and decisions into a focused dialog component if the GUI flow grows; queued start-then-connect orchestration and all four display panels are extracted.
-- Recheck the visible GUI after the remaining structural changes.
+Verification: 33 unit tests pass, including offscreen widget and connection-prompt tests. The full window was constructed, shown, exercised with a search edit, and closed using temporary config/data paths with Sentry startup and catalog auto-refresh suppressed. No VPN, routing, DNS, or firewall behavior was changed by this refactor.
 
 ## Current known limitations
 

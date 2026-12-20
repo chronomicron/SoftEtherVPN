@@ -25,17 +25,19 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/widgets/details.py` — server details form and favorite/connect/disconnect signals.
 - `linux-client-gui/widgets/server_browser.py` — country/favorites trees, refresh/search/sort controls, and their signals.
 - `linux-client-gui/widgets/safety_dashboard.py` — safety status cards and SoftEther service action signals.
+- `linux-client-gui/widgets/connection_prompts.py` — certificate, service, stale-server, and connection-error dialogs.
 - `linux-client-gui/formatters.py` — pure display formatters for counts, speed, uptime, and timestamps.
 - `linux-client-gui/storage.py` — per-user JSON persistence for catalog cache and favorites.
 - `linux-client-gui/tests/test_catalog.py` — focused unit tests for CSV and HTML catalog parsing.
 - `linux-client-gui/tests/test_catalog_view.py` — tests for server sort modes and search matching.
 - `linux-client-gui/tests/test_storage.py` — tests for catalog and favorite persistence and malformed-file fallback.
 - `linux-client-gui/tests/test_state.py` — state-machine phase, operation, and queued-connect transition tests.
-- `linux-client-gui/tests/test_sentry_controller.py` — tests for serialized Sentry action dispatch and thread cleanup.
+- `linux-client-gui/tests/test_sentry_controller.py` — tests for serialized Sentry action dispatch, response routing, and thread cleanup.
 - `linux-client-gui/tests/test_activity_log_widget.py` — offscreen widget smoke test for log panel action signals.
 - `linux-client-gui/tests/test_details_widget.py` — offscreen widget test for the detail fields and action signals.
 - `linux-client-gui/tests/test_server_browser_widget.py` — offscreen widget test for browser controls and tree setup.
 - `linux-client-gui/tests/test_safety_dashboard_widget.py` — offscreen widget test for safety cards and service action signals.
+- `linux-client-gui/tests/test_connection_prompts.py` — certificate prompt approval and validation tests.
 - `linux-client-gui/tests/test_formatters.py` — unit tests for the extracted display formatters.
 - `linux-client-gui/requirements.txt` — Python runtime dependencies for the preview.
 - `linux-client-gui/settings.ini.example` — documented example of supported per-user settings. Runtime settings and data are stored outside the source/install folder using Qt/XDG per-user locations.
