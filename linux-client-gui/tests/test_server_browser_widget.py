@@ -5,6 +5,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication
 
+from catalog import Server
 from widgets.server_browser import ServerBrowserPanel
 
 
@@ -35,6 +36,27 @@ class ServerBrowserPanelTests(unittest.TestCase):
         self.assertIn(("tab", 0), events)
         self.assertEqual(panel.country_tree.columnCount(), 5)
         self.assertEqual(panel.favorite_tree.columnCount(), 5)
+        panel.close()
+
+    def test_populates_country_tree_and_shows_empty_filter_state(self):
+        panel = ServerBrowserPanel(sort_order="speed")
+        servers = [
+            Server("jp-fast", "203.0.113.10", "Japan", "JP", speed_bps=200, sessions=2),
+            Server("us-relay", "203.0.113.20", "United States", "US", speed_bps=100),
+        ]
+
+        panel.populate_tree(panel.country_tree, servers, "Japan", favorites_view=False)
+
+        self.assertEqual(panel.country_tree.topLevelItemCount(), 1)
+        country = panel.country_tree.topLevelItem(0)
+        self.assertIn("Japan (JP)", country.text(0))
+        self.assertEqual(country.childCount(), 1)
+        self.assertEqual(country.child(0).text(0), "jp-fast")
+        self.assertTrue(country.isExpanded())
+
+        panel.populate_tree(panel.country_tree, servers, "unmatched", favorites_view=False)
+        self.assertEqual(panel.country_tree.topLevelItemCount(), 1)
+        self.assertEqual(panel.country_tree.topLevelItem(0).text(0), "No servers match this filter.")
         panel.close()
 
 

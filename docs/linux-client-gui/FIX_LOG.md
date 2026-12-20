@@ -43,7 +43,7 @@ The activity log is now an independent `ActivityLogPanel` widget that emits clea
 
 The server actions and detail form now live in `ServerDetailsPanel`, which emits favorite/connect/disconnect signals. The window supplies the existing action handlers and continues to populate the form.
 
-The catalog search, sort, refresh controls, country/favorites tabs, and tree setup now live in `ServerBrowserPanel`; it emits signals for user actions and selection changes.
+The catalog search, sort, refresh controls, country/favorites tabs, tree setup, and country/server rendering now live in `ServerBrowserPanel`; it emits signals for user actions and selection changes.
 
 The safety cards and SoftEther service buttons now live in `SafetyDashboard`, which emits start/stop requests to the window.
 

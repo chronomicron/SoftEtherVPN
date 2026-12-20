@@ -18,29 +18,23 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QSplitter,
     QTreeWidget,
-    QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
 from catalog import CSV_URL, Server, fetch_catalog, fetch_softether_ports
-from catalog_view import matches_filter, sort_servers
 from formatters import format_number, format_speed, format_timestamp, format_uptime
 from sentry_controller import SentryController
 from state import ConnectionStateMachine
 from storage import CatalogStorage
 from widgets.activity_log import ActivityLogPanel
 from widgets.details import ServerDetailsPanel
-from widgets.server_browser import ServerBrowserPanel
+from widgets.server_browser import ROLE_COUNTRY, ROLE_SERVER_KEY, ServerBrowserPanel
 from widgets.safety_dashboard import SafetyDashboard
 
 
 APP_ORGANIZATION = "SoftEtherVPN"
 APP_NAME = "LinuxClientGuiPreview"
-ROLE_SERVER_KEY = int(Qt.ItemDataRole.UserRole) + 1
-ROLE_COUNTRY = int(Qt.ItemDataRole.UserRole) + 2
-
-
 class CatalogFetchThread(QThread):
     succeeded = Signal(object, str, str)
     failed = Signal(str)
@@ -887,14 +881,18 @@ class ServerBrowser(QMainWindow):
         if selected_items:
             selected_key = selected_items[0].data(0, ROLE_SERVER_KEY)
         query = self.search_box.text().strip() if hasattr(self, "search_box") else ""
-        self._populate_tree(self.country_tree, list(self.servers.values()), query, favorites_view=False)
+        self.server_browser_panel.populate_tree(
+            self.country_tree, list(self.servers.values()), query, favorites_view=False
+        )
         favorite_servers = []
         for key, snapshot in self.favorites.items():
             current = self.servers.get(key)
             saved = current or Server.from_dict(snapshot)
             if saved is not None:
                 favorite_servers.append(saved)
-        self._populate_tree(self.favorite_tree, favorite_servers, query, favorites_view=True)
+        self.server_browser_panel.populate_tree(
+            self.favorite_tree, favorite_servers, query, favorites_view=True
+        )
         self.tabs.setTabText(1, f"Favorites ({len(self.favorites)})")
         if selected_key:
             tree = self._current_tree()
@@ -908,61 +906,8 @@ class ServerBrowser(QMainWindow):
                         break
         self._update_details()
 
-    def _populate_tree(
-        self, tree: QTreeWidget, servers: list[Server], query: str, favorites_view: bool
-    ) -> None:
-        tree.clear()
-        countries: dict[str, list[Server]] = {}
-        sort_choice = self.sort_combo.currentData() if hasattr(self, "sort_combo") else "speed"
-        for server in servers:
-            country_key = server.country_code or server.country
-            if not query or matches_filter(server, query) or query.casefold() in server.country.casefold():
-                countries.setdefault(country_key, []).append(server)
-
-        def country_sort(key: str) -> tuple[int, str]:
-            country = countries[key][0].country
-            return (0 if country.casefold() == "japan" else 1, country.casefold())
-
-        for country_key in sorted(countries, key=country_sort):
-            country_servers = sort_servers(countries[country_key], sort_choice)
-            country_name = country_servers[0].country
-            code = country_servers[0].country_code
-            label = f"{country_name} ({code})" if code else country_name
-            label += f" · {len(country_servers)} server{'s' if len(country_servers) != 1 else ''}"
-            country_item = QTreeWidgetItem([label, "", "", "", ""])
-            country_item.setData(0, ROLE_COUNTRY, country_key)
-            country_item.setToolTip(0, f"{country_name}: {len(country_servers)} server entries")
-            font = country_item.font(0)
-            font.setBold(True)
-            country_item.setFont(0, font)
-            tree.addTopLevelItem(country_item)
-
-            for server in country_servers:
-                row = QTreeWidgetItem(
-                    [
-                        server.hostname,
-                        format_number(server.sessions),
-                        format_uptime(server.uptime_ms),
-                        format_speed(server.speed_bps),
-                        f"{server.ping_ms} ms" if server.ping_ms > 0 else "—",
-                    ]
-                )
-                row.setData(0, ROLE_SERVER_KEY, server.key)
-                row.setToolTip(0, f"{server.hostname} · {server.country}")
-                for column in (1, 2, 3, 4):
-                    row.setTextAlignment(column, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                country_item.addChild(row)
-
-            if query or (country_name.casefold() == "japan" and not favorites_view):
-                country_item.setExpanded(True)
-
-        if tree.topLevelItemCount() == 0:
-            empty = QTreeWidgetItem(["No servers match this filter."])
-            empty.setDisabled(True)
-            tree.addTopLevelItem(empty)
-
     def _current_tree(self) -> QTreeWidget:
-        return self.favorite_tree if self.tabs.currentIndex() == 1 else self.country_tree
+        return self.server_browser_panel.current_tree()
 
     def _selected_server(self) -> Server | None:
         tree = self._current_tree()
