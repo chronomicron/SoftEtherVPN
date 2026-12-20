@@ -31,6 +31,17 @@ This is a user-facing record of notable fixes and behavior changes. It is not a 
 - Recorded the route diagnosis from a connected user session: `vpn_vpngate` existed without an IPv4 address and the system default route remained on `eno1`.
 - Confirmed with `nmcli device status` that NetworkManager leaves both SoftEther TAP interfaces unmanaged; Sentry will need an explicit DHCP/network backend rather than assuming NetworkManager configures them.
 
+## Refactor progress — Claude recommendation #7
+
+**Status: In progress; not complete.** The catalog model/parsers and fetch helpers are in `catalog.py`; display formatters, persistence, and sort/search rules are separated into `formatters.py`, `storage.py`, and `catalog_view.py`. The window's UI builder now delegates safety, server browser, details, and activity-log construction to focused methods. The pure catalog, formatting, sorting, and persistence behavior has unit coverage.
+
+Remaining work from recommendation #7:
+
+- Replace the scattered connection/service flags in `ServerBrowser` with one explicit connection state machine.
+- Move Sentry thread ownership, request/response handling, and queued connection flow into a `sentry_controller.py` component.
+- Move the dashboard, server browser, details, and activity log into dedicated widget modules; leave `main.py` primarily responsible for wiring components together.
+- Recheck the visible GUI after the remaining structural changes.
+
 ## Current known limitations
 
 - Status interpretation still reads SoftEther text output. Locale is fixed and batch results are counted, but saved real-world output fixtures and broader parser coverage remain useful follow-up work.
