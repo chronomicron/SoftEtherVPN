@@ -15,13 +15,14 @@ This roadmap tracks the Linux-first GUI and Sentry prototype. It has no target d
 - **Done:** run SoftEther command output with a fixed locale and check batch command success markers.
 - **Done:** report the VPN adapter's IPv4 state and current system default-route interface as read-only status when connected.
 - **Done:** optional verbose debug logging for GUI actions, Sentry messages, SoftEther command output, and connection probes.
+- **Done:** fixture-based tests for SoftEther `vpncmd` status/table parsing and VPN Gate HTML port extraction, with pytest, Ruff, and mypy checks in GitHub Actions.
 - **Not implemented:** verified system routes, DNS, egress path, firewall lockdown, installed system Sentry, or kill-switch behavior.
 
 ## Next: validate connection behavior across Linux installations
 
 - Keep CSV catalog freshness distinct from endpoint reachability and successful session establishment.
 - Preserve useful Sentry and SoftEther failure details in the UI without flooding normal mode with debug output.
-- Verify the catalog parser and HTML port enrichment against representative VPN Gate responses; handle absent or changed markup without silently implying that a port was found.
+- Extend parser fixtures across more SoftEther versions and VPN Gate page variants; handle absent or changed markup without silently implying that a port was found.
 - Make server selection and saved favorite behavior clear when a server is no longer listed.
 
 ## Then: verify traffic path before claiming protection
