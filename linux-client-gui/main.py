@@ -231,71 +231,7 @@ class ServerBrowser(QMainWindow):
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(10)
 
-        safety = QFrame()
-        safety.setObjectName("previewSafety")
-        safety_layout = QVBoxLayout(safety)
-        safety_layout.setContentsMargins(18, 16, 18, 16)
-        safety_layout.setSpacing(10)
-        heading = QLabel("Safety status")
-        heading.setObjectName("safetyHeading")
-        heading.setFont(QFont(heading.font().family(), heading.font().pointSize() + 3, QFont.Weight.Bold))
-        explanation = QLabel(
-            "VPN Gate connection is available. System-wide traffic routing and firewall protection "
-            "are not verified or managed in this preview."
-        )
-        explanation.setObjectName("safetyExplanation")
-        explanation.setWordWrap(True)
-        safety_layout.addWidget(heading)
-        safety_layout.addWidget(explanation)
-
-        status_cards = QHBoxLayout()
-        status_cards.setSpacing(10)
-        self.protection_value, self.protection_detail, self.protection_dot, _ = self._add_safety_card(
-            status_cards,
-            "VPN PROTECTION",
-            "Unavailable",
-            "No VPN connection is monitored.",
-            "#ffd166",
-        )
-        self.sentry_value, self.sentry_detail, self.sentry_dot, _ = self._add_safety_card(
-            status_cards,
-            "SENTRY SERVICE",
-            "Starting…",
-            "Waiting for the GUI heartbeat.",
-            "#b2c2d1",
-        )
-        self.vpn_value, self.vpn_detail, self.vpn_dot, vpn_card_layout = self._add_safety_card(
-            status_cards,
-            "SOFTETHER VPN CLIENT",
-            "Service state unknown",
-            "Starting or stopping the service does not connect a VPN account.",
-            "#b2c2d1",
-        )
-        service_actions = QHBoxLayout()
-        service_actions.setSpacing(6)
-        self.start_service_button = QPushButton("Start")
-        self.start_service_button.setObjectName("serviceControlButton")
-        self.start_service_button.clicked.connect(
-            lambda _checked=False: self._request_client_service("start_client")
-        )
-        self.stop_service_button = QPushButton("Stop")
-        self.stop_service_button.setObjectName("serviceControlButton")
-        self.stop_service_button.clicked.connect(
-            lambda _checked=False: self._confirm_stop_softether_service()
-        )
-        service_actions.addWidget(self.start_service_button)
-        service_actions.addWidget(self.stop_service_button)
-        vpn_card_layout.addLayout(service_actions)
-
-        self.firewall_value, self.firewall_detail, self.firewall_dot, _ = self._add_safety_card(
-            status_cards,
-            "FIREWALL",
-            "Not managed",
-            "No firewall rules are changed.",
-            "#b2c2d1",
-        )
-        safety_layout.addLayout(status_cards)
-        layout.addWidget(safety)
+        layout.addWidget(self._build_safety_panel())
 
         self.content_splitter = QSplitter(Qt.Orientation.Horizontal)
 
@@ -499,6 +435,73 @@ class ServerBrowser(QMainWindow):
             "QLabel#catalogStatus { color: palette(text); }"
             "QTreeWidget { selection-background-color: #cfe4ff; }"
         )
+
+    def _build_safety_panel(self) -> QFrame:
+        safety = QFrame()
+        safety.setObjectName("previewSafety")
+        safety_layout = QVBoxLayout(safety)
+        safety_layout.setContentsMargins(18, 16, 18, 16)
+        safety_layout.setSpacing(10)
+        heading = QLabel("Safety status")
+        heading.setObjectName("safetyHeading")
+        heading.setFont(QFont(heading.font().family(), heading.font().pointSize() + 3, QFont.Weight.Bold))
+        explanation = QLabel(
+            "VPN Gate connection is available. System-wide traffic routing and firewall protection "
+            "are not verified or managed in this preview."
+        )
+        explanation.setObjectName("safetyExplanation")
+        explanation.setWordWrap(True)
+        safety_layout.addWidget(heading)
+        safety_layout.addWidget(explanation)
+
+        status_cards = QHBoxLayout()
+        status_cards.setSpacing(10)
+        self.protection_value, self.protection_detail, self.protection_dot, _ = self._add_safety_card(
+            status_cards,
+            "VPN PROTECTION",
+            "Unavailable",
+            "No VPN connection is monitored.",
+            "#ffd166",
+        )
+        self.sentry_value, self.sentry_detail, self.sentry_dot, _ = self._add_safety_card(
+            status_cards,
+            "SENTRY SERVICE",
+            "Starting…",
+            "Waiting for the GUI heartbeat.",
+            "#b2c2d1",
+        )
+        self.vpn_value, self.vpn_detail, self.vpn_dot, vpn_card_layout = self._add_safety_card(
+            status_cards,
+            "SOFTETHER VPN CLIENT",
+            "Service state unknown",
+            "Starting or stopping the service does not connect a VPN account.",
+            "#b2c2d1",
+        )
+        service_actions = QHBoxLayout()
+        service_actions.setSpacing(6)
+        self.start_service_button = QPushButton("Start")
+        self.start_service_button.setObjectName("serviceControlButton")
+        self.start_service_button.clicked.connect(
+            lambda _checked=False: self._request_client_service("start_client")
+        )
+        self.stop_service_button = QPushButton("Stop")
+        self.stop_service_button.setObjectName("serviceControlButton")
+        self.stop_service_button.clicked.connect(
+            lambda _checked=False: self._confirm_stop_softether_service()
+        )
+        service_actions.addWidget(self.start_service_button)
+        service_actions.addWidget(self.stop_service_button)
+        vpn_card_layout.addLayout(service_actions)
+
+        self.firewall_value, self.firewall_detail, self.firewall_dot, _ = self._add_safety_card(
+            status_cards,
+            "FIREWALL",
+            "Not managed",
+            "No firewall rules are changed.",
+            "#b2c2d1",
+        )
+        safety_layout.addLayout(status_cards)
+        return safety
 
     def _add_safety_card(
         self,
