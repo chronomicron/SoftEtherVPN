@@ -25,8 +25,20 @@ from pathlib import Path
 
 if __package__:
     from .protocol import PROTOCOL_VERSION, socket_path as default_socket_path
+    from .vpncmd_parsers import (
+        certificate_was_rejected,
+        connection_is_established,
+        connection_text_state,
+        vpncmd_has_table_value,
+    )
 else:
     from protocol import PROTOCOL_VERSION, socket_path as default_socket_path
+    from vpncmd_parsers import (
+        certificate_was_rejected,
+        connection_is_established,
+        connection_text_state,
+        vpncmd_has_table_value,
+    )
 
 MAX_MESSAGE_BYTES = 4096
 MAX_RESPONSE_BYTES = 32768
@@ -148,27 +160,12 @@ class MonitorState:
                         ["AccountStatusGet", VPNGATE_PROFILE], privileged=False, timeout=3.0
                     )
                     detail = str(account_status.get("message", ""))
-                    lowered = detail.casefold()
-                    if self._connection_is_established(lowered):
-                        vpn_state = "connected"
+                    vpn_state = connection_text_state(detail)
+                    if vpn_state == "connected":
                         vpn_detail = "SoftEther Client is running; the app-managed VPN Gate profile is connected."
-                    elif any(
-                        marker in lowered
-                        for marker in (
-                            "trying to connect",
-                            "connection to vpn server started",
-                            "negotiating",
-                            "authenticating user",
-                            "retrying",
-                        )
-                    ):
-                        vpn_state = "connecting"
+                    elif vpn_state == "connecting":
                         vpn_detail = "SoftEther Client is running; the app-managed VPN Gate profile is connecting."
-                    elif any(
-                        marker in lowered
-                        for marker in ("not connected", "not established", "disconnected")
-                    ):
-                        vpn_state = "disconnected"
+                    elif vpn_state == "disconnected":
                         vpn_detail = "SoftEther Client is running; the app-managed VPN Gate profile is disconnected."
                     else:
                         vpn_state = "unknown"
@@ -514,7 +511,9 @@ class MonitorState:
                 "details": detail,
             }
 
-        create_nic = VPNGATE_NIC.casefold() not in str(nic_list["message"]).casefold()
+        create_nic = not vpncmd_has_table_value(
+            str(nic_list["message"]), "Virtual Network Adapter Name", VPNGATE_NIC
+        )
         if create_nic:
             self.log(f"Will create the {VPNGATE_NIC} virtual network adapter during connection setup.")
 
@@ -601,7 +600,9 @@ class MonitorState:
                 "message": "Could not read the SoftEther connection profiles.",
                 "details": detail,
             }
-        profile_exists = VPNGATE_PROFILE.casefold() in str(account_list["message"]).casefold()
+        profile_exists = vpncmd_has_table_value(
+            str(account_list["message"]), "VPN Connection Setting Name", VPNGATE_PROFILE
+        )
 
         self.log(
             f"Configuring VPN Gate connection to {server_ip}:{selected_port} "
@@ -614,20 +615,11 @@ class MonitorState:
             profile_status = self._run_vpncmd(
                 ["AccountStatusGet", VPNGATE_PROFILE], privileged=False, timeout=5.0
             )
-            profile_status_text = str(profile_status.get("message", "")).casefold()
-            if profile_status["ok"] and (
-                self._connection_is_established(profile_status_text)
-                or any(
-                    state in profile_status_text
-                    for state in (
-                        "trying to connect",
-                        "connection to vpn server started",
-                        "negotiating",
-                        "authenticating user",
-                        "retrying",
-                    )
-                )
-            ):
+            profile_status_text = str(profile_status.get("message", ""))
+            if profile_status["ok"] and connection_text_state(profile_status_text) in {
+                "connected",
+                "connecting",
+            }:
                 commands.append(["AccountDisconnect", VPNGATE_PROFILE])
             commands.extend([
                 ["AccountSet", VPNGATE_PROFILE, f"/SERVER:{server_ip}:{selected_port}", "/HUB:VPNGATE"],
@@ -684,7 +676,7 @@ class MonitorState:
             status_text = str(status.get("message", ""))
             if status_text:
                 last_status_text = status_text
-            if not status["ok"] and self._certificate_rejected(status_text):
+            if not status["ok"] and certificate_was_rejected(status_text):
                 self._run_vpncmd(["AccountDisconnect", VPNGATE_PROFILE], privileged=False)
                 self.log(f"VPN Gate certificate verification failed: {status_text}", "ERROR")
                 return {
@@ -694,7 +686,7 @@ class MonitorState:
                     "message": "SoftEther could not verify the pinned VPN Gate server certificate.",
                     "details": status_text,
                 }
-            if status["ok"] and self._connection_is_established(status_text):
+            if status["ok"] and connection_is_established(status_text):
                 self.log(f"VPN Gate connection established to {server_ip}:{selected_port}.")
                 return {
                     "ok": True,
@@ -735,24 +727,6 @@ class MonitorState:
             "message": "Could not disconnect the GUI-managed VPN Gate account.",
             "details": detail,
         }
-
-    @staticmethod
-    def _connection_is_established(message: str) -> bool:
-        text = message.casefold()
-        return any(
-            phrase in text
-            for phrase in (
-                "connection established",
-                "connection is established",
-                "connection completed (session established)",
-            )
-        )
-
-    @staticmethod
-    def _certificate_rejected(message: str) -> bool:
-        text = message.casefold()
-        return "cert" in text and any(word in text for word in ("trust", "verif", "valid"))
-
 
 class SentryRequestHandler(socketserver.StreamRequestHandler):
     def handle(self) -> None:

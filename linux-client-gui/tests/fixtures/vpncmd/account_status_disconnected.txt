@@ -1,0 +1,4 @@
+VPN Client>AccountStatusGet SoftEtherGUI
+AccountStatusGet command - Get Current VPN Connection Setting Status
+Error occurred. (Error code: 37)
+The specified VPN Connection Setting is not connected.

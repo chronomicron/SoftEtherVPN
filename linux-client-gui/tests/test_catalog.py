@@ -1,6 +1,9 @@
 import unittest
+from pathlib import Path
 
 from catalog import Server, parse_vpngate_csv, parse_vpngate_softether_ports
+
+FIXTURE_DIR = Path(__file__).parent / "fixtures"
 
 
 class CatalogParserTests(unittest.TestCase):
@@ -41,6 +44,13 @@ class CatalogParserTests(unittest.TestCase):
         </table>"""
 
         self.assertEqual(parse_vpngate_softether_ports(html), {})
+
+    def test_parses_captured_vpngate_table_excerpt(self):
+        html = (FIXTURE_DIR / "vpngate" / "servers_table_excerpt.html").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertEqual(parse_vpngate_softether_ports(html), {"219.100.37.224": 443})
 
 
 if __name__ == "__main__":

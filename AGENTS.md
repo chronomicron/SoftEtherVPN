@@ -21,6 +21,7 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/catalog_view.py` — data-only server sorting and search matching rules used by the browser tree.
 - `linux-client-gui/state.py` — explicit SoftEther service and VPN connection state machine used by the GUI.
 - `linux-client-gui/sentry_controller.py` — GUI-side Sentry startup, heartbeat and serialized action thread ownership.
+- `linux-client-gui/sentry/vpncmd_parsers.py` — pure parsers for connection state and SoftEther table output.
 - `linux-client-gui/widgets/activity_log.py` — activity log panel with clear and debug signals.
 - `linux-client-gui/widgets/details.py` — server details form and favorite/connect/disconnect signals.
 - `linux-client-gui/widgets/server_browser.py` — country/favorites trees, refresh/search/sort controls, and their signals.
@@ -33,6 +34,9 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/tests/test_storage.py` — tests for catalog and favorite persistence and malformed-file fallback.
 - `linux-client-gui/tests/test_state.py` — state-machine phase, operation, and queued-connect transition tests.
 - `linux-client-gui/tests/test_sentry_controller.py` — tests for serialized Sentry action dispatch, response routing, and thread cleanup.
+- `linux-client-gui/tests/test_vpncmd_parsers.py` — tests for SoftEther output parsing using redacted user-provided fixtures.
+- `linux-client-gui/tests/fixtures/` — small SoftEther output excerpts used by parser tests; provenance and omissions are documented in its README.
+- `linux-client-gui/requirements-dev.txt` and `linux-client-gui/pyproject.toml` — GUI test/lint/type-check dependencies and tool configuration.
 - `linux-client-gui/tests/test_activity_log_widget.py` — offscreen widget smoke test for log panel action signals.
 - `linux-client-gui/tests/test_details_widget.py` — offscreen widget test for the detail fields and action signals.
 - `linux-client-gui/tests/test_server_browser_widget.py` — offscreen widget test for browser controls and tree setup.

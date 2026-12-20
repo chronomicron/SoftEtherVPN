@@ -13,6 +13,19 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
+## Run checks
+
+Install the GUI and development dependencies, then run the same checks used by the GUI workflow:
+
+```bash
+python -m pip install -r requirements-dev.txt
+QT_QPA_PLATFORM=offscreen python -m pytest -q
+python -m ruff check .
+python -m mypy
+```
+
+The `tests/fixtures/` directory contains small SoftEther `vpncmd` output excerpts used by parser tests. The GUI workflow runs the tests and static checks on pushes and pull requests that touch this directory.
+
 The window refreshes the catalog when it opens. Use **Refresh list** to fetch it again. The last valid catalog is cached locally. Favorites are stored locally as well.
 
 The tree shows VPN Gate's reported metrics. A server marked **Listed** is present in the latest catalog; that does not mean the VPN endpoint has been tested or that a connection will succeed.

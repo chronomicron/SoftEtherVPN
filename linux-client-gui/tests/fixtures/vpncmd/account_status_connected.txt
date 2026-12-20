@@ -1,0 +1,10 @@
+VPN Client>AccountStatusGet SoftEtherGUI
+AccountStatusGet command - Get Current VPN Connection Setting Status
+Item                                      |Value
+------------------------------------------+--------------------------------------------------------
+VPN Connection Setting Name               |SoftEtherGUI
+Session Status                            |Connection Completed (Session Established)
+VLAN ID                                   |-
+Port Number                               |TCP Port 1528
+Encryption                                |Enabled (Algorithm: TLS_AES_256_GCM_SHA384)
+The command completed successfully.

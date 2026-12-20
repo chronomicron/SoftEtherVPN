@@ -1,0 +1,38 @@
+name: Linux Client GUI checks
+
+on:
+  push:
+    paths:
+      - "linux-client-gui/**"
+      - ".github/workflows/linux-client-gui-checks.yml"
+  pull_request:
+    paths:
+      - "linux-client-gui/**"
+      - ".github/workflows/linux-client-gui-checks.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  gui-checks:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: linux-client-gui
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: linux-client-gui/requirements-dev.txt
+      - name: Install GUI and development dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Run unit tests
+        run: python -m pytest -q
+      - name: Run Ruff
+        run: python -m ruff check .
+      - name: Run mypy
+        run: python -m mypy

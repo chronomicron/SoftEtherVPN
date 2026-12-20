@@ -1,0 +1,7 @@
+VPN Client>NicList
+NicList command - Get List of Virtual Network Adapters
+Item                        |Value
+----------------------------+-----------------------------------
+Virtual Network Adapter Name|jp_adapter
+Status                      |Enabled
+Version

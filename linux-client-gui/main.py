@@ -13,7 +13,6 @@ from PySide6.QtCore import QSettings, QThread, Qt, QStandardPaths, QTimer, Signa
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
-    QLabel,
     QMainWindow,
     QMessageBox,
     QSplitter,

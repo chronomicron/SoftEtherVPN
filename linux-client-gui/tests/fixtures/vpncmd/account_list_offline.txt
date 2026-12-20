@@ -1,0 +1,6 @@
+VPN Client>AccountList
+AccountList command - Get List of VPN Connection Settings
+Item                        |Value
+----------------------------+----------------------------------------------
+VPN Connection Setting Name |jp_laund
+Status                      |Offline

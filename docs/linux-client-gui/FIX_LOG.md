@@ -39,6 +39,14 @@ The state machine replaces the scattered pending-operation, queued-server, conne
 
 Verification: 33 unit tests pass, including offscreen widget and connection-prompt tests. The full window was constructed, shown, exercised with a search edit, and closed using temporary config/data paths with Sentry startup and catalog auto-refresh suppressed. No VPN, routing, DNS, or firewall behavior was changed by this refactor.
 
+## Claude recommendation #8 — In progress
+
+- Added fixture-based SoftEther `vpncmd` parser tests using minimal excerpts from the user's real connected, disconnected, adapter-list, and account-list output.
+- Added a captured, trimmed VPN Gate server-table HTML excerpt and a parser test for its listed SoftEther TCP port.
+- Extracted status/table parsing into `sentry/vpncmd_parsers.py`; Sentry now uses exact table-field matching for adapter and profile names.
+- Added pytest, Ruff, and mypy configuration, development dependencies, and a GitHub Actions workflow scoped to Linux GUI changes.
+- The 38-test suite passes under pytest; Ruff and mypy also pass locally. The full raw page is not stored; the fixture keeps only a minimal captured table-row excerpt.
+
 ## Current known limitations
 
 - Status interpretation still reads SoftEther text output. Locale is fixed and batch results are counted, but saved real-world output fixtures and broader parser coverage remain useful follow-up work.
