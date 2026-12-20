@@ -23,7 +23,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QMessageBox,
-    QPlainTextEdit,
     QPushButton,
     QSizePolicy,
     QSplitter,
@@ -40,6 +39,7 @@ from formatters import format_number, format_speed, format_timestamp, format_upt
 from sentry_controller import SentryController
 from state import ConnectionStateMachine
 from storage import CatalogStorage
+from widgets.activity_log import ActivityLogPanel
 
 
 APP_ORGANIZATION = "SoftEtherVPN"
@@ -335,35 +335,14 @@ class ServerBrowser(QMainWindow):
         return server_panel
 
     def _build_activity_log_panel(self) -> QFrame:
-        log_panel = QFrame()
-        log_panel.setObjectName("logPanel")
-        log_layout = QVBoxLayout(log_panel)
-        log_layout.setContentsMargins(10, 8, 10, 8)
-        log_heading_row = QHBoxLayout()
-        log_heading = QLabel("Activity log")
-        log_heading.setFont(QFont(log_heading.font().family(), 10, QFont.Weight.Bold))
-        log_heading_row.addWidget(log_heading)
-        log_heading_row.addStretch(1)
-        clear_log_button = QPushButton("Clear")
-        clear_log_button.clicked.connect(self._clear_log)
-        log_heading_row.addWidget(clear_log_button)
-        self.debug_button = QPushButton()
-        self.debug_button.setObjectName("debugToggle")
-        self.debug_button.setCheckable(True)
-        self.debug_button.setChecked(self.debug_mode)
+        panel = ActivityLogPanel(self.debug_mode, self)
+        panel.clear_requested.connect(self._clear_log)
+        panel.debug_toggled.connect(self._set_debug_mode)
+        self.debug_button = panel.debug_button
+        self.log_output = panel.log_output
         self._update_debug_button_text()
-        self.debug_button.toggled.connect(self._set_debug_mode)
-        log_heading_row.addWidget(self.debug_button)
-        log_layout.addLayout(log_heading_row)
-        self.log_output = QPlainTextEdit()
-        self.log_output.setObjectName("activityLog")
-        self.log_output.setReadOnly(True)
-        self.log_output.setMaximumBlockCount(500)
-        self.log_output.setPlaceholderText("Application and connection messages will appear here.")
         self._load_activity_log()
-        log_layout.addWidget(self.log_output)
-        log_panel.setMinimumHeight(125)
-        return log_panel
+        return panel
 
     def _build_details_panel(self) -> QFrame:
         details_frame = QFrame()
