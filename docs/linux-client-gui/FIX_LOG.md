@@ -41,12 +41,14 @@ Sentry monitor startup, heartbeat ownership, action thread ownership, and reques
 
 The activity log is now an independent `ActivityLogPanel` widget that emits clear and debug-toggle signals. The window connects those signals to its existing log persistence and preference handling.
 
+The server actions and detail form now live in `ServerDetailsPanel`, which emits favorite/connect/disconnect signals. The window supplies the existing action handlers and continues to populate the form.
+
 Remaining work from recommendation #7:
 
 - Replace the scattered connection/service flags in `ServerBrowser` with one explicit connection state machine.
 - Move action response interpretation and queued connection flow into `sentry_controller.py` so the window no longer owns Sentry coordination decisions.
 - Move the dashboard, server browser, details, and activity log into dedicated widget modules; leave `main.py` primarily responsible for wiring components together.
-- Move the safety dashboard, server browser, and details form into dedicated widget modules; the activity log module is already extracted.
+- Move the safety dashboard and server browser into dedicated widget modules; the activity log and details panels are extracted.
 - Recheck the visible GUI after the remaining structural changes.
 
 ## Current known limitations

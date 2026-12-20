@@ -22,6 +22,7 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/state.py` — explicit SoftEther service and VPN connection state machine used by the GUI.
 - `linux-client-gui/sentry_controller.py` — GUI-side Sentry startup, heartbeat and serialized action thread ownership.
 - `linux-client-gui/widgets/activity_log.py` — activity log panel with clear and debug signals.
+- `linux-client-gui/widgets/details.py` — server details form and favorite/connect/disconnect signals.
 - `linux-client-gui/formatters.py` — pure display formatters for counts, speed, uptime, and timestamps.
 - `linux-client-gui/storage.py` — per-user JSON persistence for catalog cache and favorites.
 - `linux-client-gui/tests/test_catalog.py` — focused unit tests for CSV and HTML catalog parsing.
@@ -30,6 +31,7 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/tests/test_state.py` — state-machine phase, operation, and queued-connect transition tests.
 - `linux-client-gui/tests/test_sentry_controller.py` — tests for serialized Sentry action dispatch and thread cleanup.
 - `linux-client-gui/tests/test_activity_log_widget.py` — offscreen widget smoke test for log panel action signals.
+- `linux-client-gui/tests/test_details_widget.py` — offscreen widget test for the detail fields and action signals.
 - `linux-client-gui/tests/test_formatters.py` — unit tests for the extracted display formatters.
 - `linux-client-gui/requirements.txt` — Python runtime dependencies for the preview.
 - `linux-client-gui/settings.ini.example` — documented example of supported per-user settings. Runtime settings and data are stored outside the source/install folder using Qt/XDG per-user locations.
