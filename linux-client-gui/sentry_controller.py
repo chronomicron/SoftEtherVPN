@@ -49,15 +49,22 @@ class SentryController(QObject):
         except (OSError, ValueError):
             monitor = Path(__file__).resolve().parent / "sentry" / "monitor.py"
             try:
-                with (self.data_dir / "sentry-process.log").open("ab") as monitor_log:
-                    self._process = subprocess.Popen(
-                        [sys.executable, str(monitor), "--socket", str(self.socket_file)],
-                        stdin=subprocess.DEVNULL,
-                        stdout=monitor_log,
-                        stderr=subprocess.STDOUT,
-                        start_new_session=True,
-                        close_fds=True,
-                    )
+                log_path = self.data_dir / "sentry-process.log"
+                self._process = subprocess.Popen(
+                    [
+                        sys.executable,
+                        str(monitor),
+                        "--socket",
+                        str(self.socket_file),
+                        "--log-file",
+                        str(log_path),
+                    ],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                    close_fds=True,
+                )
             except OSError as error:
                 self.unavailable.emit(f"Could not start monitor: {error}")
         if self._heartbeat_thread is not None and self._heartbeat_thread.isRunning():

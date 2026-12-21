@@ -1,3 +1,4 @@
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -37,6 +38,19 @@ class StubActionThread:
         self.deleted = True
 
 
+class StubHeartbeatThread:
+    def __init__(self, _socket_file):
+        self.status_received = StubSignal()
+        self.unavailable = StubSignal()
+        self.running = False
+
+    def start(self):
+        self.running = True
+
+    def isRunning(self):
+        return self.running
+
+
 class SentryControllerTests(unittest.TestCase):
     def setUp(self):
         StubActionThread.instances = []
@@ -58,6 +72,22 @@ class SentryControllerTests(unittest.TestCase):
             self.assertEqual(thread.payload, payload)
             self.assertEqual(thread.timeout_seconds, 130.0)
             self.assertEqual(len(StubActionThread.instances), 1)
+
+    def test_monitor_owns_rotating_process_log(self):
+        with tempfile.TemporaryDirectory() as directory:
+            controller = SentryController(Path(directory))
+            with (
+                patch("sentry_controller.exchange", side_effect=OSError("missing socket")),
+                patch("sentry_controller.subprocess.Popen") as popen,
+                patch("sentry_controller.SentryHeartbeatThread", StubHeartbeatThread),
+            ):
+                controller.start()
+
+            command = popen.call_args.args[0]
+            self.assertIn("--log-file", command)
+            self.assertEqual(command[command.index("--log-file") + 1], str(Path(directory) / "sentry-process.log"))
+            self.assertEqual(popen.call_args.kwargs["stdout"], subprocess.DEVNULL)
+            self.assertEqual(popen.call_args.kwargs["stderr"], subprocess.DEVNULL)
 
     def test_releases_completed_action_thread(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -70,6 +70,13 @@ This is a user-facing record of notable fixes and behavior changes. It is not a 
 - Added state and offscreen dashboard tests for service-start reconciliation, observed connection state, phase text, detail, and indicator color.
 - This is still UI state reporting only. It does not verify routes, DNS, traffic egress, or firewall protection.
 
+## 2026-12-21 — Bounded Sentry process log
+
+- Moved process-output ownership into the GUI-launched Sentry monitor so the open log can rotate while the process is running.
+- `sentry-process.log` now caps each file at 1 MiB and keeps one rotated backup. Stdout and stderr, including Python tracebacks, go through the rotating logger; the existing per-user data location is unchanged.
+- Added rotation tests for recent-output retention, bounded active/backup sizes, stdout/stderr capture, invalid configuration, and controller launch arguments. The full GUI test suite passes: 74 tests.
+- Added stale/duplicate per-user monitor cleanup to the roadmap as a separate follow-up. It will reuse a healthy current monitor and only retire obsolete same-user monitors after dedicated safety tests.
+
 ## Claude recommendation #7 — Complete
 
 **Status: Complete.** The GUI now has the explicit connection state machine in `state.py`, Sentry startup/request/response coordination in `sentry_controller.py`, and separate widgets for the safety dashboard, server browser, details, and activity log. Connection confirmation and error dialogs are grouped in `widgets/connection_prompts.py`. Catalog parsing, persistence, sorting, and formatting are also outside the main window.

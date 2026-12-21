@@ -25,6 +25,7 @@ from pathlib import Path
 
 if __package__:
     from .protocol import PROTOCOL_VERSION, socket_path as default_socket_path
+    from .process_logging import create_rotating_logger, redirect_process_output
     from .vpncmd_parsers import (
         certificate_was_rejected,
         connection_is_established,
@@ -33,6 +34,7 @@ if __package__:
     )
 else:
     from protocol import PROTOCOL_VERSION, socket_path as default_socket_path
+    from process_logging import create_rotating_logger, redirect_process_output
     from vpncmd_parsers import (
         certificate_was_rejected,
         connection_is_established,
@@ -869,7 +871,10 @@ def _existing_server_responds(path: Path) -> bool:
 def main() -> int:
     parser = argparse.ArgumentParser(description="SoftEther VPN Sentry local development preview")
     parser.add_argument("--socket", type=Path, default=default_socket_path())
+    parser.add_argument("--log-file", type=Path)
     args = parser.parse_args()
+    if args.log_file is not None:
+        redirect_process_output(create_rotating_logger(args.log_file))
     path: Path = args.socket
     path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
 

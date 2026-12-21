@@ -23,6 +23,7 @@ The planned installed Sentry privilege and lifecycle design is documented in [SE
 - **Done:** initial Sentry request, connection, service-control, action-lock, and disconnect tests; peer-credential checks now fail closed when unavailable.
 - **Done (WP5 dashboard phase rendering):** the safety protection card renders from `ConnectionPhase`; phase changes are logged once in the terminal-style activity log, with source and state details added in Debug mode. The state machine derives connected state from the observed VPN status, uses a `ConnectionAction` enum, and rejects overlapping or phase-invalid operations. All dashboard phases have offscreen presentation coverage.
 - **Done:** VPN Gate certificate probing can read legacy relay certificates for fingerprint display; SoftEther still performs certificate verification against the approved pin during connection.
+- **Done (WP2 log rotation):** the GUI-launched Sentry monitor rotates `sentry-process.log` at 1 MiB and keeps one backup, bounding the per-user process output to about 2 MiB.
 - **Not implemented:** verified system routes, DNS, egress path, firewall lockdown, installed system Sentry, or kill-switch behavior.
 - **Done (design only):** [Sentry installed-service design](SENTRY_DESIGN.md), including the one-time installation authorization goal and the unresolved SoftEther management-password boundary. No system service has been installed by this design work.
 
@@ -32,6 +33,10 @@ The planned installed Sentry privilege and lifecycle design is documented in [SE
 - Preserve useful Sentry and SoftEther failure details in the UI without flooding normal mode with debug output.
 - Extend parser fixtures across more SoftEther versions and VPN Gate page variants; handle absent or changed markup without silently implying that a port was found.
 - Make server selection and saved favorite behavior clear when a server is no longer listed.
+
+## Offline robustness follow-up
+
+- **Planned (WP2 stale-monitor cleanup):** on GUI startup, identify obsolete or duplicate per-user Sentry monitor instances and stale versioned sockets. Reuse one healthy current monitor; request a fixed, same-user shutdown for obsolete monitors and remove only a socket proven stale. Do not terminate unrelated SoftEther services or another user's process. Add tests for live, stale, old-version, and duplicate monitor cases before implementing cleanup.
 
 ## Then: verify traffic path before claiming protection
 
