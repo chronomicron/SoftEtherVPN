@@ -14,6 +14,7 @@ This roadmap tracks the Linux-first GUI and Sentry prototype. It has no target d
 - **Done:** serialize Sentry service/connect/disconnect actions so they cannot interleave changes to the shared profile.
 - **Done:** run SoftEther command output with a fixed locale and check batch command success markers.
 - **Done:** report the VPN adapter's IPv4 state and current system default-route interface as read-only status when connected.
+- **Verified on one VPN Gate relay:** `vpn_vpngate` received a DHCP ACK for `10.211.1.152/16`, gateway `10.211.254.254`, DNS `10.211.254.254` and `8.8.8.8`, with a 3600-second lease. The diagnostic used `/bin/true`, so it observed the lease without applying address, route, or DNS configuration; other relays may differ.
 - **Done:** optional verbose debug logging for GUI actions, Sentry messages, SoftEther command output, and connection probes.
 - **Done:** fixture-based tests for SoftEther `vpncmd` status/table parsing and VPN Gate HTML port extraction, with pytest, Ruff, and mypy checks in GitHub Actions.
 - **Not implemented:** verified system routes, DNS, egress path, firewall lockdown, installed system Sentry, or kill-switch behavior.
@@ -28,14 +29,13 @@ This roadmap tracks the Linux-first GUI and Sentry prototype. It has no target d
 ## Then: verify traffic path before claiming protection
 
 - **Resolve VPN adapter IPv4 assignment before changing routes:**
-  1. After SoftEther reports an established session, identify which OS TAP interface belongs to the app-managed SoftEther adapter. Correlate `vpncmd` adapter output with Linux link data; do not assume a fixed `vpn_*` name.
+  1. Identify which OS TAP interface belongs to the app-managed SoftEther adapter. This was `vpn_vpngate` for the current `VPNGate` adapter; keep correlating `vpncmd` adapter output with Linux link data instead of assuming the name on other installations.
   2. Use the Windows Client Manager in `src/Cedar/CM.c` and its `src/vpncmgr/` launcher as a comparison for account, server, and virtual-adapter selection. On a connected Windows client, compare those settings with the adapter's `ipconfig /all` output, DHCP state, and routes (or a packet trace) to learn whether Windows networking performs address acquisition automatically. Do not assume the Windows GUI itself sends a DHCP command.
   3. Follow SoftEther's [Linux client guidance](https://www.softether.org/%40api/deki/pages/252/pdf#page=2): the Linux client does not automatically rewrite routes, and its TAP device needs a properly configured DHCP client daemon. Confirm the remote hub actually offers DHCP; a client-side daemon cannot obtain a lease from a hub with no DHCP server.
-  4. Determine whether VPN Gate assigns an address through DHCP on the Linux TAP interface or through another SoftEther mechanism. Inspect client status and observe the interface for a DHCP exchange and reply. Treat the remembered `10.10.10.10` address as a hypothesis, not a value to configure manually.
-  5. If the remote hub offers DHCP, test a DHCP client bound only to the identified TAP interface and record the lease address/prefix, gateway, DNS servers, and lease result. If no reply arrives, distinguish a missing remote DHCP service from a local client/backend problem before trying another method.
-  6. Compare the available Linux network backends and choose one that can configure only this adapter with scoped Sentry privileges. The current test machine reports the SoftEther TAP interfaces as NetworkManager-unmanaged, so do not assume NetworkManager will configure them.
-  7. Add read-only status first. Then implement address acquisition and release for the selected backend, with timeouts and cleanup on disconnect, failed connection, and Sentry restart.
-  8. Verify the acquired address and tunnel reachability while leaving the system default route unchanged in this milestone. Route and DNS changes require their own design and rollback plan.
+  4. DHCP was confirmed on the tested relay: `10.211.254.254` ACKed `10.211.1.152/16` and supplied gateway/DNS options. Treat the remembered `10.10.10.10` address as a hypothesis; do not configure a fixed address manually.
+  5. Compare the available Linux network backends and choose one that can manage only this adapter with scoped Sentry privileges. The current test machine reports the SoftEther TAP interfaces as NetworkManager-unmanaged, so do not assume NetworkManager will configure them.
+  6. Implement address acquisition, renewal, and release for the selected backend. The first address-assignment milestone must apply the lease to the VPN adapter while ignoring DHCP route and DNS options; handle timeouts and cleanup on disconnect, failed connection, and Sentry restart.
+  7. Verify the acquired address and tunnel reachability while leaving the system default route unchanged in this milestone. Route and DNS changes require their own design and rollback plan.
 - **Acceptance:** the connected adapter is identified without a hard-coded interface name; the app can report whether an address came from the remote DHCP service; lease/address details are visible; a failed DHCP attempt is clearly distinguished from a failed VPN session; disconnect cleans up any address state created by the app; no global routes or DNS settings are changed.
 - After address assignment is understood, inspect DNS behavior and define how the tunnel route should be installed.
 - Preserve a physical route to the VPN endpoint before changing a default route, and define rollback behavior for disconnect or failure.

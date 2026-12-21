@@ -31,6 +31,12 @@ This is a user-facing record of notable fixes and behavior changes. It is not a 
 - Recorded the route diagnosis from a connected user session: `vpn_vpngate` existed without an IPv4 address and the system default route remained on `eno1`.
 - Confirmed with `nmcli device status` that NetworkManager leaves both SoftEther TAP interfaces unmanaged; Sentry will need an explicit DHCP/network backend rather than assuming NetworkManager configures them.
 
+## 2026-12-20 — VPN Gate DHCP diagnostic
+
+- Captured the DHCP exchange on the app-managed `vpn_vpngate` interface for one VPN Gate relay. The relay at `10.211.254.254` acknowledged client address `10.211.1.152`, subnet mask `255.255.0.0`, gateway `10.211.254.254`, DNS servers `10.211.254.254` and `8.8.8.8`, and a 3600-second lease.
+- Used `dhclient -sf /bin/true` to observe the lease without applying its address, route, or DNS options. The normal system default route remains a separate concern; DHCP setup still needs to be implemented with a scoped backend and verified before route changes.
+- This confirms DHCP on the tested relay only; VPN Gate relay behavior can vary.
+
 ## Claude recommendation #7 — Complete
 
 **Status: Complete.** The GUI now has the explicit connection state machine in `state.py`, Sentry startup/request/response coordination in `sentry_controller.py`, and separate widgets for the safety dashboard, server browser, details, and activity log. Connection confirmation and error dialogs are grouped in `widgets/connection_prompts.py`. Catalog parsing, persistence, sorting, and formatting are also outside the main window.
