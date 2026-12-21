@@ -17,7 +17,7 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 
 ## GUI file map
 
-- `linux-client-gui/main.py` — PySide6 application wiring, catalog refresh, favorites, settings, dashboard, connection flow, and activity/debug log.
+- `linux-client-gui/main.py` — PySide6 application wiring, catalog refresh, dashboard, connection flow, and activity/debug log.
 - `linux-client-gui/catalog.py` — server model, VPN Gate CSV and webpage-port parsing, and catalog fetch helpers.
 - `linux-client-gui/catalog_view.py` — data-only server sorting and search matching rules used by the browser tree.
 - `linux-client-gui/state.py` — explicit SoftEther service and VPN connection state machine used by the GUI.
@@ -31,10 +31,12 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/formatters.py` — pure display formatters for counts, speed, uptime, and timestamps.
 - `linux-client-gui/storage.py` — per-user JSON persistence for catalog cache and favorites.
 - `linux-client-gui/settings_store.py` — typed access to the per-user INI settings file.
+- `linux-client-gui/favorites.py` — per-user favorite snapshots, toggle behavior, and reconciliation with refreshed catalog entries.
 - `linux-client-gui/tests/test_catalog.py` — focused unit tests for CSV and HTML catalog parsing.
 - `linux-client-gui/tests/test_catalog_view.py` — tests for server sort modes and search matching.
 - `linux-client-gui/tests/test_storage.py` — tests for catalog and favorite persistence and malformed-file fallback.
 - `linux-client-gui/tests/test_settings_store.py` — tests for per-user INI defaults, type conversion, and persistence.
+- `linux-client-gui/tests/test_favorites.py` — tests for favorite toggles, persistence, and retention when catalog refresh omits a server.
 - `linux-client-gui/tests/test_state.py` — state-machine phase, operation, and queued-connect transition tests.
 - `linux-client-gui/tests/test_sentry_controller.py` — tests for serialized Sentry action dispatch, response routing, and thread cleanup.
 - `linux-client-gui/tests/test_process_logging.py` — tests for bounded Sentry process-log rotation and recent-output retention.

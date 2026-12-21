@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QFont
-from PySide6.QtWidgets import QFormLayout, QFrame, QGridLayout, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import (
+    QFormLayout,
+    QFrame,
+    QGridLayout,
+    QLabel,
+    QPushButton,
+    QPlainTextEdit,
+    QVBoxLayout,
+)
 
 
 class ServerDetailsPanel(QFrame):
     favorite_requested = Signal()
     connect_requested = Signal()
     disconnect_requested = Signal()
+    note_edited = Signal(str)
 
     FIELDS = (
         ("country", "Country"),
@@ -85,7 +94,38 @@ class ServerDetailsPanel(QFrame):
             form.addRow(label, value)
             self.detail_values[key] = value
         layout.addLayout(form)
+        note_heading = QLabel("Your note")
+        note_heading.setObjectName("detailsHeading")
+        note_heading.setFont(QFont(note_heading.font().family(), 10, QFont.Weight.Bold))
+        layout.addWidget(note_heading)
+        self.note_editor = QPlainTextEdit()
+        self.note_editor.setObjectName("favoriteNoteEditor")
+        self.note_editor.setPlaceholderText("Add a nickname, reminder, or other note for this favorite")
+        self.note_editor.setFixedHeight(72)
+        self.note_editor.setEnabled(False)
+        self.note_editor.textChanged.connect(
+            lambda: self.note_edited.emit(self.note_editor.toPlainText())
+        )
+        layout.addWidget(self.note_editor)
+        self.note_status = QLabel("Save this server as a favorite to add a note.")
+        self.note_status.setObjectName("favoriteNoteStatus")
+        self.note_status.setWordWrap(True)
+        layout.addWidget(self.note_status)
         layout.addStretch(1)
+
+    def set_favorite_note(self, note: str, enabled: bool) -> None:
+        blocker = QSignalBlocker(self.note_editor)
+        self.note_editor.setPlainText(note)
+        self.note_editor.setEnabled(enabled)
+        del blocker
+        self.note_status.setText(
+            "Saved automatically as you edit."
+            if enabled
+            else "Save this server as a favorite to add a note."
+        )
+
+    def set_note_status(self, text: str) -> None:
+        self.note_status.setText(text)
 
 
 __all__ = ["ServerDetailsPanel"]

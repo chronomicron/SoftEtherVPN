@@ -28,7 +28,7 @@ The `tests/fixtures/` directory contains small SoftEther `vpncmd` output excerpt
 
 The window refreshes the catalog when it opens. Use **Refresh list** to fetch it again. The last valid catalog is cached locally. Favorites are stored locally as well.
 
-The tree shows VPN Gate's reported metrics. A server marked **Listed** is present in the latest catalog; that does not mean the VPN endpoint has been tested or that a connection will succeed.
+The tree shows VPN Gate's reported metrics. A server marked **Listed** is present in the latest catalog; that does not mean the VPN endpoint has been tested or that a connection will succeed. In Favorites, a green check means the server is in the latest catalog, and a gray circle means its saved favorite is not currently listed. The gray state does not mean the endpoint was tested and found down.
 
 ## Interface layout
 
@@ -53,6 +53,6 @@ When the GUI starts, it connects to a per-user Unix socket and starts the Sentry
 
 ## Per-user settings and data
 
-On Linux, the preview writes `settings.ini` through `settings_store.py` under Qt's per-user application config directory (normally `~/.config/SoftEtherVPN/LinuxClientGuiPreview/`). It saves the sort order, search text, selected tab and server, window geometry, and splitter positions there so the view is restored on startup. Favorites, the catalog cache, the last 500 activity log entries, and Sentry process output are stored as separate per-user data files under the app data directory (normally `~/.local/share/SoftEtherVPN/LinuxClientGuiPreview/`). Each login therefore has separate settings, favorites, cache, and logs.
+On Linux, the preview writes `settings.ini` through `settings_store.py` under Qt's per-user application config directory (normally `~/.config/SoftEtherVPN/LinuxClientGuiPreview/`). It saves the sort order, search text, selected tab and server, window geometry, and splitter positions there so the view is restored on startup. Favorites, the catalog cache, the last 500 activity log entries, and Sentry process output are stored as separate per-user data files under the app data directory (normally `~/.local/share/SoftEtherVPN/LinuxClientGuiPreview/`). Favorites keep their last saved server details and personal note when a refresh no longer lists them; the details panel then reports **Not in latest list**. Notes are editable for saved favorites and save automatically. Each login therefore has separate settings, favorites, notes, cache, and logs.
 
 `settings.ini.example` shows the supported settings. `paths/data_directory` can override where the catalog cache and favorites are stored; paths beginning with `~` are expanded. The application never stores user data in its install folder.

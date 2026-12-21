@@ -59,6 +59,30 @@ class ServerBrowserPanelTests(unittest.TestCase):
         self.assertEqual(panel.country_tree.topLevelItem(0).text(0), "No servers match this filter.")
         panel.close()
 
+    def test_favorites_tree_marks_catalog_presence_and_saved_missing_entries(self):
+        panel = ServerBrowserPanel()
+        listed = Server("listed", "203.0.113.10", "Japan", "JP")
+        missing = Server("missing", "203.0.113.20", "Japan", "JP")
+
+        panel.populate_tree(
+            panel.favorite_tree,
+            [listed, missing],
+            "",
+            favorites_view=True,
+            listed_server_keys={listed.key},
+        )
+
+        country = panel.favorite_tree.topLevelItem(0)
+        listed_row = country.child(0)
+        missing_row = country.child(1)
+        self.assertEqual(listed_row.text(0), "✓  listed")
+        self.assertEqual(missing_row.text(0), "○  missing")
+        self.assertEqual(listed_row.foreground(0).color().name(), "#62d98c")
+        self.assertEqual(missing_row.foreground(0).color().name(), "#aab4c3")
+        self.assertIn("Found in the latest server list", listed_row.toolTip(0))
+        self.assertIn("Not in the latest server list", missing_row.toolTip(0))
+        panel.close()
+
 
 if __name__ == "__main__":
     unittest.main()

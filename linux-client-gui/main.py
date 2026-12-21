@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import sys
-from dataclasses import asdict, replace
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from catalog import CSV_URL, Server, fetch_catalog, fetch_softether_ports
+from favorites import FavoritesModel
 from formatters import format_number, format_speed, format_timestamp, format_uptime
 from sentry_controller import SentryController
 from settings_store import SettingsStore
@@ -118,7 +119,11 @@ class ServerBrowser(QMainWindow):
         self._save_settings()
 
         self.servers: dict[str, Server] = {}
-        self.favorites: dict[str, dict[str, Any]] = {}
+        self.favorites = FavoritesModel(self.storage)
+        self._pending_favorite_notes: dict[str, str] = {}
+        self._favorite_note_save_timer = QTimer(self)
+        self._favorite_note_save_timer.setSingleShot(True)
+        self._favorite_note_save_timer.timeout.connect(self._flush_pending_favorite_notes)
         self.fetched_at: str | None = None
         self.fetch_thread: CatalogFetchThread | None = None
         self._close_after_fetch = False
@@ -135,7 +140,6 @@ class ServerBrowser(QMainWindow):
         self._seen_sentry_event_ids: set[str] = set()
         self._last_logged_phase: ConnectionPhase | None = None
 
-        self._load_favorites()
         self._load_cache()
         self._build_ui()
         self._sync_connection_phase(log_transition=False)
@@ -301,6 +305,7 @@ class ServerBrowser(QMainWindow):
         panel.favorite_requested.connect(self._toggle_favorite)
         panel.connect_requested.connect(self._connect_selected_server)
         panel.disconnect_requested.connect(self._disconnect_vpngate)
+        panel.note_edited.connect(self._on_favorite_note_edited)
         self.favorite_button = panel.favorite_button
         self.connect_button = panel.connect_button
         self.disconnect_button = panel.disconnect_button
@@ -727,11 +732,8 @@ class ServerBrowser(QMainWindow):
         )
         self._finish_sentry_action()
 
-    def _load_favorites(self) -> None:
-        self.favorites = self.storage.load_favorites()
-
     def _save_favorites(self) -> None:
-        self.storage.save_favorites(self.favorites)
+        self.favorites.save()
 
     def _load_cache(self) -> None:
         self.servers, self.fetched_at = self.storage.load_catalog()
@@ -816,9 +818,7 @@ class ServerBrowser(QMainWindow):
         )
 
     def _refresh_favorite_snapshots(self) -> None:
-        for key, server in self.servers.items():
-            if key in self.favorites:
-                self.favorites[key] = asdict(server)
+        self.favorites.refresh_snapshots(self.servers.values())
 
     def _populate_trees(self, *_args: object) -> None:
         if not hasattr(self, "country_tree"):
@@ -831,14 +831,13 @@ class ServerBrowser(QMainWindow):
         self.server_browser_panel.populate_tree(
             self.country_tree, list(self.servers.values()), query, favorites_view=False
         )
-        favorite_servers = []
-        for key, snapshot in self.favorites.items():
-            current = self.servers.get(key)
-            saved = current or Server.from_dict(snapshot)
-            if saved is not None:
-                favorite_servers.append(saved)
+        favorite_servers = self.favorites.servers(self.servers)
         self.server_browser_panel.populate_tree(
-            self.favorite_tree, favorite_servers, query, favorites_view=True
+            self.favorite_tree,
+            favorite_servers,
+            query,
+            favorites_view=True,
+            listed_server_keys=set(self.servers),
         )
         self.tabs.setTabText(1, f"Favorites ({len(self.favorites)})")
         if selected_key:
@@ -866,12 +865,12 @@ class ServerBrowser(QMainWindow):
             return None
         if key in self.servers:
             return self.servers[key]
-        snapshot = self.favorites.get(str(key))
-        return Server.from_dict(snapshot) if snapshot else None
+        return self.favorites.resolve(str(key), self.servers)
 
     def _update_details(self, *_args: object) -> None:
         if not hasattr(self, "detail_values"):
             return
+        self._flush_pending_favorite_notes()
         self._schedule_ui_save()
         selected = self._current_tree().selectedItems()
         if selected and selected[0].data(0, ROLE_COUNTRY):
@@ -906,28 +905,56 @@ class ServerBrowser(QMainWindow):
         }
         for key, value in values.items():
             self.detail_values[key].setText(value)
+        is_favorite = self.favorites.contains(server.key)
+        self.details_panel.set_favorite_note(
+            self.favorites.note(server.key) if is_favorite else "", is_favorite
+        )
         self.favorite_button.setEnabled(True)
         self.connect_button.setEnabled(True)
         self.disconnect_button.setEnabled(self.connection_state.connected)
         self.favorite_button.setText(
-            "Remove from favorites" if server.key in self.favorites else "Add to favorites"
+            "Remove from favorites" if is_favorite else "Add to favorites"
         )
 
     def _clear_server_details(self, prompt: str) -> None:
         for value in self.detail_values.values():
             value.setText("—")
         self.detail_values["server"].setText(prompt)
+        self.details_panel.set_favorite_note("", False)
+
+    def _on_favorite_note_edited(self, note: str) -> None:
+        server = self._selected_server()
+        if server is None or not self.favorites.contains(server.key):
+            return
+        self._pending_favorite_notes[server.key] = note
+        self.details_panel.set_note_status("Saving note…")
+        self._favorite_note_save_timer.start(450)
+
+    def _flush_pending_favorite_notes(self) -> None:
+        if not self._pending_favorite_notes:
+            return
+        self._favorite_note_save_timer.stop()
+        for key, note in self._pending_favorite_notes.items():
+            self.favorites.set_note(key, note)
+        try:
+            self.favorites.save()
+        except OSError as error:
+            self._append_log(f"Could not save favorite note: {error}", "ERROR")
+            self.details_panel.set_note_status(f"Could not save note: {error}")
+            return
+        self._pending_favorite_notes.clear()
+        self.details_panel.set_note_status("Note saved.")
 
     def _toggle_favorite(self) -> None:
+        self._flush_pending_favorite_notes()
         server = self._selected_server()
         if server is None:
             return
         self._debug_log(f"GUI button click: Toggle favorite for {server.hostname} ({server.ip}).")
-        if server.key in self.favorites:
-            del self.favorites[server.key]
+        is_favorite = self.favorites.toggle(server)
+        if not is_favorite:
             self._append_log(f"Removed {server.hostname} from favorites.")
         else:
-            self.favorites[server.key] = asdict(server)
             self._append_log(f"Added {server.hostname} to favorites.")
         try:
             self._save_favorites()
@@ -945,6 +972,7 @@ class ServerBrowser(QMainWindow):
                 self.fetch_thread.finished.connect(self.close)
             return
         self.sentry_controller.stop_heartbeat()
+        self._flush_pending_favorite_notes()
         self._save_ui_state()
         super().closeEvent(event)
 

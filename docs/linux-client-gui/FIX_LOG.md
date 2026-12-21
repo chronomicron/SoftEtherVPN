@@ -102,6 +102,26 @@ This is a user-facing record of notable fixes and behavior changes. It is not a 
 - Ruff also found a stale-monitor path-resolution error case that could return an undefined local; it now returns an empty match list and has a regression test. Removed one unused test import.
 - Verification: 3 settings-store tests and all 94 GUI tests pass. Ruff and mypy pass in the project `.venv`. No VPN, service, route, DNS, or firewall behavior changed.
 
+## 2026-12-21 — Extract favorites model
+
+- Moved favorite snapshot loading, add/remove behavior, catalog refresh reconciliation, and current-or-saved server resolution into `linux-client-gui/favorites.py`.
+- Refreshing the catalog updates a favorite's saved details when it is listed, while an omitted server stays in Favorites with its last saved details. The details panel continues to label it **Not in latest list**.
+- Added tests for persistent add/remove, retention after an empty refresh, and updating listed details while keeping unlisted favorites.
+- Verification: all 97 GUI tests pass; Ruff and mypy pass in the project `.venv`. No VPN, service, route, DNS, or firewall behavior changed.
+
+## 2026-12-21 — Show favorite catalog presence
+
+- Added an explicit marker to each row in the Favorites tree: a green check when the favorite is in the latest catalog, and a gray circle when its saved snapshot is absent from that catalog.
+- Added tooltip wording to explain the two states. The gray marker means “not listed”; it does not claim that a server is down. Saved missing favorites remain available in the tree.
+- Verification: all 98 GUI tests pass; Ruff and mypy pass in the project `.venv`.
+
+## 2026-12-21 — Add personal notes to favorites
+
+- Added a multiline note field to the server details panel. It is enabled for saved favorites and debounced auto-save writes the note into that favorite's per-user snapshot.
+- Favorite notes survive catalog refreshes, including when the server is absent; refreshing a listed server's details preserves its note. Existing favorites without a note load with an empty field.
+- Added model persistence and widget tests for note retention and editing behavior.
+- Verification: all 99 GUI tests pass; Ruff and mypy pass in the project `.venv`.
+
 ## Claude recommendation #7 — Complete
 
 **Status: Complete.** The GUI now has the explicit connection state machine in `state.py`, Sentry startup/request/response coordination in `sentry_controller.py`, and separate widgets for the safety dashboard, server browser, details, and activity log. Connection confirmation and error dialogs are grouped in `widgets/connection_prompts.py`. Catalog parsing, persistence, sorting, and formatting are also outside the main window.

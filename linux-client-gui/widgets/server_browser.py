@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QFont
+from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QComboBox,
     QHeaderView,
@@ -110,7 +110,12 @@ class ServerBrowserPanel(QWidget):
         return self.favorite_tree if self.tabs.currentIndex() == 1 else self.country_tree
 
     def populate_tree(
-        self, tree: QTreeWidget, servers: list[Server], query: str, favorites_view: bool
+        self,
+        tree: QTreeWidget,
+        servers: list[Server],
+        query: str,
+        favorites_view: bool,
+        listed_server_keys: set[str] | None = None,
     ) -> None:
         tree.clear()
         countries: dict[str, list[Server]] = {}
@@ -139,9 +144,19 @@ class ServerBrowserPanel(QWidget):
             tree.addTopLevelItem(country_item)
 
             for server in country_servers:
+                listed = listed_server_keys is None or server.key in listed_server_keys
+                name = server.hostname
+                tooltip = f"{server.hostname} · {server.country}"
+                if favorites_view:
+                    if listed:
+                        name = f"✓  {name}"
+                        tooltip += " · Found in the latest server list"
+                    else:
+                        name = f"○  {name}"
+                        tooltip += " · Not in the latest server list; saved favorite retained"
                 row = QTreeWidgetItem(
                     [
-                        server.hostname,
+                        name,
                         format_number(server.sessions),
                         format_uptime(server.uptime_ms),
                         format_speed(server.speed_bps),
@@ -149,7 +164,10 @@ class ServerBrowserPanel(QWidget):
                     ]
                 )
                 row.setData(0, ROLE_SERVER_KEY, server.key)
-                row.setToolTip(0, f"{server.hostname} · {server.country}")
+                row.setToolTip(0, tooltip)
+                if favorites_view:
+                    color = "#62d98c" if listed else "#aab4c3"
+                    row.setForeground(0, QColor(color))
                 for column in (1, 2, 3, 4):
                     row.setTextAlignment(
                         column,
