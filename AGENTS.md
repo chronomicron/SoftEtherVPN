@@ -21,7 +21,7 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/catalog.py` — server model, VPN Gate CSV and webpage-port parsing, and catalog fetch helpers.
 - `linux-client-gui/catalog_view.py` — data-only server sorting and search matching rules used by the browser tree.
 - `linux-client-gui/state.py` — explicit SoftEther service and VPN connection state machine used by the GUI.
-- `linux-client-gui/sentry_controller.py` — GUI-side Sentry startup, heartbeat and serialized action thread ownership.
+- `linux-client-gui/sentry_controller.py` — GUI-side Sentry startup, heartbeat and serialized action ownership, plus typed VPN action-result classification and connection-state reconciliation.
 - `linux-client-gui/sentry/vpncmd_parsers.py` — pure parsers for connection state and SoftEther table output.
 - `linux-client-gui/widgets/activity_log.py` — activity log panel with clear and debug signals.
 - `linux-client-gui/widgets/details.py` — server details form and favorite/connect/disconnect signals.

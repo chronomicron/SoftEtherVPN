@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 from catalog import CSV_URL, Server, fetch_catalog, fetch_softether_ports
 from favorites import FavoritesModel
 from formatters import format_number, format_speed, format_timestamp, format_uptime
-from sentry_controller import SentryController
+from sentry_controller import SentryController, VpnGateActionResult, VpnGateOutcome
 from settings_store import SettingsStore
 from state import ConnectionPhase, ConnectionStateMachine
 from storage import CatalogStorage
@@ -593,6 +593,16 @@ class ServerBrowser(QMainWindow):
         self.sentry_controller.request(action)
 
     def _finish_sentry_action(self) -> None:
+        self._restore_sentry_action_controls()
+        self.connection_state.finish()
+        self._sync_connection_phase("Sentry action completed")
+
+    def _finish_vpngate_action_ui(self) -> None:
+        """Restore controls after the controller has already reconciled VPN state."""
+        self._restore_sentry_action_controls()
+        self._sync_connection_phase("Sentry VPN action completed")
+
+    def _restore_sentry_action_controls(self) -> None:
         self.start_service_button.setEnabled(True)
         self.stop_service_button.setEnabled(True)
         self.start_service_button.setText("Start")
@@ -602,8 +612,6 @@ class ServerBrowser(QMainWindow):
         self.connect_button.setText("Connect")
         self.disconnect_button.setEnabled(self.connection_state.connected)
         self.disconnect_button.setText("Disconnect")
-        self.connection_state.finish()
-        self._sync_connection_phase("Sentry action completed")
 
     def _on_service_action_result(self, result: dict[str, object]) -> None:
         self._debug_log(f"GUI <- Sentry service action result: {result!r}")
@@ -644,49 +652,41 @@ class ServerBrowser(QMainWindow):
             port=server.softether_tcp_port or None,
         )
 
-    def _on_vpngate_action_result(self, result: dict[str, object]) -> None:
-        self._debug_log(f"GUI <- Sentry VPN Gate action result: {result!r}")
-        action = str(result.get("action", self.connection_state.pending_action or "connect_vpngate"))
-        message = str(result.get("message", "No details returned."))
-        code = str(result.get("code", ""))
-        if code == "action_in_progress":
+    def _on_vpngate_action_result(self, result: VpnGateActionResult) -> None:
+        self._debug_log(f"GUI <- Sentry VPN Gate action result: {result.raw!r}")
+        server = result.server
+        message = result.message
+        details = result.details
+        if result.outcome is VpnGateOutcome.BUSY:
             self._append_log(f"Sentry is busy: {message}", "WARN")
-            self._finish_sentry_action()
+            self._finish_vpngate_action_ui()
             self.connection_prompts.show_action_in_progress(message)
             return
-        if result.get("ok") is True and action == "connect_vpngate":
-            server = self.connection_state.pending_server
-            endpoint = f"{result.get('server_ip', server.ip if server else '')}:{result.get('port', '')}"
-            self.connection_state.complete_connect()
+        if result.outcome is VpnGateOutcome.CONNECTED:
             self._sync_connection_phase("VPN connection result")
-            certificate_fingerprint = str(result.get("certificate_sha256", ""))
-            if server is not None and certificate_fingerprint:
+            if server is not None and result.certificate_fingerprint:
                 self.settings_store.set_value(
-                    f"trust/vpngate/{server.ip}", certificate_fingerprint
+                    f"trust/vpngate/{server.ip}", result.certificate_fingerprint
                 )
                 self.settings_store.sync()
             self.vpn_value.setText("Running")
-            self.vpn_detail.setText(f"VPN Gate session connected: {endpoint}")
+            self.vpn_detail.setText(f"VPN Gate session connected: {result.endpoint}")
             self.vpn_dot.setStyleSheet("color: #62d98c; font-size: 13pt;")
             self._append_log(f"Sentry connected to VPN Gate: {message}")
-            self._finish_sentry_action()
+            self._finish_vpngate_action_ui()
             return
-        if result.get("ok") is True and action == "disconnect_vpngate":
-            self.connection_state.complete_disconnect()
+        if result.outcome is VpnGateOutcome.DISCONNECTED:
             self._sync_connection_phase("VPN disconnection result")
             self._append_log(f"Sentry disconnected VPN Gate: {message}")
-            self._finish_sentry_action()
+            self._finish_vpngate_action_ui()
             return
 
-        server = self.connection_state.pending_server
-        details = str(result.get("details", ""))
         self._append_log(f"VPN Gate connection failed: {message} {details}".strip(), "ERROR")
-        self._finish_sentry_action()
-        if code in {
-            "server_certificate_confirmation_required",
-            "server_certificate_changed",
-        } and server is not None:
-            accepted, fingerprint, port = self.connection_prompts.review_certificate(server, result)
+        self._finish_vpngate_action_ui()
+        if result.outcome is VpnGateOutcome.CERTIFICATE_REVIEW and server is not None:
+            accepted, fingerprint, port = self.connection_prompts.review_certificate(
+                server, result.raw
+            )
             if accepted:
                 self._append_log(
                     f"User approved first-use VPN Gate certificate for {server.ip}:{port} (SHA-256 {fingerprint}).",
@@ -702,14 +702,14 @@ class ServerBrowser(QMainWindow):
                     f"Cancelled connection to {server.hostname}; its certificate was not trusted.",
                     "WARN",
                 )
-        elif code == "service_not_running" and server is not None:
+        elif result.outcome is VpnGateOutcome.SERVICE_NOT_RUNNING and server is not None:
             if self.connection_prompts.confirm_start_service_and_connect(server):
                 self.connection_state.queue_connect(server)
                 self._request_client_service("start_client")
-        elif code == "server_unreachable":
+        elif result.outcome is VpnGateOutcome.SERVER_UNREACHABLE:
             if self.connection_prompts.offer_refresh(message):
                 self.refresh_catalog()
-        elif code == "server_certificate_untrusted":
+        elif result.outcome is VpnGateOutcome.CERTIFICATE_UNTRUSTED:
             self.connection_prompts.show_untrusted_certificate()
         else:
             self.connection_prompts.show_connection_failed(message, details)

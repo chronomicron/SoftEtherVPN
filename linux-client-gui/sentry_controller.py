@@ -5,14 +5,42 @@ from __future__ import annotations
 import subprocess
 import sys
 import uuid
+from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
 
+from catalog import Server
 from sentry.client import SentryActionThread, SentryHeartbeatThread, exchange
 from sentry.lifecycle import cleanup_obsolete_monitors
 from sentry.protocol import socket_path
 from state import ConnectionStateMachine
+
+
+class VpnGateOutcome(StrEnum):
+    CONNECTED = "connected"
+    DISCONNECTED = "disconnected"
+    BUSY = "busy"
+    CERTIFICATE_REVIEW = "certificate_review"
+    SERVICE_NOT_RUNNING = "service_not_running"
+    SERVER_UNREACHABLE = "server_unreachable"
+    CERTIFICATE_UNTRUSTED = "certificate_untrusted"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class VpnGateActionResult:
+    """Controller interpretation of a Sentry VPN Gate action response."""
+
+    outcome: VpnGateOutcome
+    action: str
+    server: Server | None
+    message: str
+    details: str
+    endpoint: str
+    certificate_fingerprint: str
+    raw: dict[str, object]
 
 
 class SentryController(QObject):
@@ -132,7 +160,7 @@ class SentryController(QObject):
         action = str(result.get("action", self._requested_action or "start_client"))
         self._release_action()
         if action in {"connect_vpngate", "disconnect_vpngate"}:
-            self.vpngate_action_result.emit(result)
+            self.vpngate_action_result.emit(self._process_vpngate_result(result, action))
         else:
             queued_server = None
             if action == "start_client":
@@ -145,6 +173,45 @@ class SentryController(QObject):
             self.service_action_result.emit(result)
             if queued_server is not None:
                 self.queued_connect_ready.emit(queued_server)
+
+    def _process_vpngate_result(
+        self, result: dict[str, object], action: str
+    ) -> VpnGateActionResult:
+        server = self.connection_state.pending_server
+        message = str(result.get("message", "No details returned."))
+        details = str(result.get("details", ""))
+        code = str(result.get("code", ""))
+        if code == "action_in_progress":
+            outcome = VpnGateOutcome.BUSY
+            self.connection_state.finish()
+        elif result.get("ok") is True and action == "connect_vpngate":
+            outcome = VpnGateOutcome.CONNECTED
+            self.connection_state.complete_connect()
+        elif result.get("ok") is True and action == "disconnect_vpngate":
+            outcome = VpnGateOutcome.DISCONNECTED
+            self.connection_state.complete_disconnect()
+        else:
+            outcome = {
+                "server_certificate_confirmation_required": VpnGateOutcome.CERTIFICATE_REVIEW,
+                "server_certificate_changed": VpnGateOutcome.CERTIFICATE_REVIEW,
+                "service_not_running": VpnGateOutcome.SERVICE_NOT_RUNNING,
+                "server_unreachable": VpnGateOutcome.SERVER_UNREACHABLE,
+                "server_certificate_untrusted": VpnGateOutcome.CERTIFICATE_UNTRUSTED,
+            }.get(code, VpnGateOutcome.FAILED)
+            self.connection_state.finish()
+
+        server_ip = str(result.get("server_ip", getattr(server, "ip", "")))
+        port = str(result.get("port", ""))
+        return VpnGateActionResult(
+            outcome=outcome,
+            action=action,
+            server=server,
+            message=message,
+            details=details,
+            endpoint=f"{server_ip}:{port}",
+            certificate_fingerprint=str(result.get("certificate_sha256", "")),
+            raw=result,
+        )
 
     def _on_action_failed(self, message: str) -> None:
         if self._requested_action == "start_client":

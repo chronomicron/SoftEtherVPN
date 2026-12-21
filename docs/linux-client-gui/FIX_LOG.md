@@ -122,6 +122,13 @@ This is a user-facing record of notable fixes and behavior changes. It is not a 
 - Added model persistence and widget tests for note retention and editing behavior.
 - Verification: all 99 GUI tests pass; Ruff and mypy pass in the project `.venv`.
 
+## 2026-12-21 — Move VPN action-result decisions into controller
+
+- Added typed VPN Gate outcomes for success, busy, certificate review, stopped service, unreachable server, untrusted certificate, and general failure.
+- SentryController now captures the pending server, classifies the raw response, and reconciles connection state before notifying the window. The window keeps the existing UI responsibilities: log output, certificate/service/refresh prompts, and status rendering.
+- Added tests for typed connect-result classification and disconnect state completion.
+- Verification: all 101 GUI tests pass; Ruff and mypy pass in the project `.venv`.
+
 ## Claude recommendation #7 — Complete
 
 **Status: Complete.** The GUI now has the explicit connection state machine in `state.py`, Sentry startup/request/response coordination in `sentry_controller.py`, and separate widgets for the safety dashboard, server browser, details, and activity log. Connection confirmation and error dialogs are grouped in `widgets/connection_prompts.py`. Catalog parsing, persistence, sorting, and formatting are also outside the main window.

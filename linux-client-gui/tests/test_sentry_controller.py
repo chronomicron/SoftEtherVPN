@@ -4,8 +4,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from sentry_controller import SentryController
 from catalog import Server
+from sentry_controller import SentryController, VpnGateOutcome
 from sentry.protocol import PROTOCOL_VERSION
 from state import ConnectionStateMachine
 
@@ -142,8 +142,69 @@ class SentryControllerTests(unittest.TestCase):
                 controller.request("stop_client")
                 controller._on_action_succeeded({"action_result": {"ok": True}})
 
-            self.assertEqual(vpngate_results, [{"ok": True, "action": "connect_vpngate"}])
+            self.assertEqual(len(vpngate_results), 1)
+            self.assertIs(vpngate_results[0].outcome, VpnGateOutcome.CONNECTED)
+            self.assertEqual(
+                vpngate_results[0].raw,
+                {"ok": True, "action": "connect_vpngate"},
+            )
             self.assertEqual(service_results, [{"ok": True}])
+
+    def test_connection_result_is_classified_and_reconciles_state_before_gui_signal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = ConnectionStateMachine()
+            state.observe("running", "disconnected")
+            selected = Server("relay", "203.0.113.10", "Japan", "JP")
+            state.begin("connect_vpngate", selected)
+            controller = SentryController(Path(directory), state)
+            received = []
+            controller.vpngate_action_result.connect(received.append)
+
+            with patch("sentry_controller.SentryActionThread", StubActionThread):
+                controller.request("connect_vpngate")
+                controller._on_action_succeeded(
+                    {
+                        "action_result": {
+                            "ok": False,
+                            "action": "connect_vpngate",
+                            "code": "server_unreachable",
+                            "message": "No listener responded.",
+                            "details": "Ports 443 and 5555 timed out.",
+                        }
+                    }
+                )
+
+            self.assertEqual(len(received), 1)
+            self.assertIs(received[0].outcome, VpnGateOutcome.SERVER_UNREACHABLE)
+            self.assertIs(received[0].server, selected)
+            self.assertEqual(received[0].details, "Ports 443 and 5555 timed out.")
+            self.assertIsNone(state.pending_action)
+            self.assertEqual(state.phase.name, "IDLE")
+
+    def test_disconnect_result_completes_state_in_controller(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = ConnectionStateMachine()
+            state.observe("running", "connected")
+            state.begin("disconnect_vpngate")
+            controller = SentryController(Path(directory), state)
+            received = []
+            controller.vpngate_action_result.connect(received.append)
+
+            with patch("sentry_controller.SentryActionThread", StubActionThread):
+                controller.request("disconnect_vpngate")
+                controller._on_action_succeeded(
+                    {
+                        "action_result": {
+                            "ok": True,
+                            "action": "disconnect_vpngate",
+                            "message": "Disconnected.",
+                        }
+                    }
+                )
+
+            self.assertIs(received[0].outcome, VpnGateOutcome.DISCONNECTED)
+            self.assertFalse(state.connected)
+            self.assertIsNone(state.pending_action)
 
     def test_rejects_response_without_action_result(self):
         with tempfile.TemporaryDirectory() as directory:
