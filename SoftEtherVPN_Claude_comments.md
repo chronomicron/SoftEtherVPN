@@ -228,7 +228,7 @@ Process was good: about 25 small commits, each one a single extraction, FIX_LOG 
 - **Suggestion:** give `SafetyDashboard` one method such as `show_phase(phase, detail)` that owns all text/colors, unit-test it offscreen, and delete the mapping from `main.py`. This is the right moment, because the next milestones add phases (address acquired, routed, verified, locked) and each would otherwise add another branch to that handler.
 
 ### 1.2 `main.py` is still 933 lines
-`ServerBrowser` still has ~55 methods: settings, favorites, catalog refresh, Sentry result handling, dialogs and selection logic. It is a clear improvement from 1,669, but not yet "wiring only". Next candidates: a `SettingsStore` (the `_setting`/`_save_*` group), a `FavoritesModel`, and moving `_on_vpngate_action_result` flow decisions into the controller (the prompts already live in `widgets/connection_prompts.py`).
+`ServerBrowser` still has ~55 methods: settings, favorites, catalog refresh, Sentry result handling, dialogs and selection logic. It is a clear improvement from 1,669, but not yet "wiring only". **At the time of this review**, the suggested next extractions were a `SettingsStore`, a `FavoritesModel`, and moving `_on_vpngate_action_result` flow decisions into the controller. All three have since been completed: see the current [roadmap](docs/linux-client-gui/ROADMAP.md) and [handoff](docs/linux-client-gui/HANDOFF.md). Further module splitting remains optional follow-up work.
 
 ### 1.3 Tooling gaps
 - **mypy covers only 6 modules.** The riskiest code (`monitor.py`, `sentry_controller.py`, `widgets/`, `main.py`) is excluded. Widen gradually.
@@ -236,7 +236,9 @@ Process was good: about 25 small commits, each one a single extraction, FIX_LOG 
 - **No tests for `MonitorState`.** This is now the biggest testing gap: request validation, the connect command batch, action lock behavior and status mapping run with privileged consequences and are covered only by manual runs. They are easy to test by faking `_run_vpncmd`. I would do this before adding network code.
 - The Sentry split is best done *as part of* adding `network.py` (the new code goes in a new module from day one; extract the rest opportunistically).
 
-### 1.4 Still open from my first two reviews (verified in the current code)
+### 1.4 Findings open at the time of the original reviews
+
+The following list is a historical snapshot, not a current defect list. Several items have since been fixed; see the dated progress addendum below, the [fix log](docs/linux-client-gui/FIX_LOG.md), and the current [roadmap](docs/linux-client-gui/ROADMAP.md) for present status.
 - `_same_user()` still returns `True` when `SO_PEERCRED` is missing (`monitor.py:810`).
 - The TLS probe still uses `ssl.get_server_certificate` with default strictness (`monitor.py:527`); relays with legacy certificates will be reported as uninspectable.
 - `output = stdout.strip()[-6000:]` still truncates before counting success markers (`monitor.py:422`).
@@ -570,3 +572,42 @@ Add to **WP4** acceptance criteria:
 ## What I would tell ChatGPT (or any other reviewer) next
 
 Share the whole comments file and ask for a targeted review of two things: the lease-validation list in item 2 above, and the privilege design in decision D1. Those are the places where a mistake becomes a security problem rather than a bug.
+
+---
+
+# Project progress update — 2026-12-21
+
+This addendum records implementation progress after the reviews above. The
+earlier review tables and suggested order are historical snapshots; use the
+current [roadmap](docs/linux-client-gui/ROADMAP.md) and
+[handoff](docs/linux-client-gui/HANDOFF.md) for present status.
+
+- **WP1 — Monitor tests:** implemented. Request validation, action locking,
+  connection/service actions, parsers, and state transitions have automated
+  coverage.
+- **WP2 — Small robustness/security work:** peer-credential checking fails
+  closed; TLS fingerprint probing is intentionally permissive only for reading
+  the fingerprint while SoftEther verifies the approved pin; full batch
+  success markers are counted before truncation; process logs rotate; and
+  startup cleans only verified stale same-user monitor instances. IPv6 route
+  diagnostics remain outstanding.
+- **WP3 — Manual address-only experiment:** incomplete. A DHCP ACK was observed
+  on one relay without applying the lease. Applying the address, gateway
+  reachability, renewal, release, and other-relay checks still need a live
+  session.
+- **WP4 — Sentry network backend:** not implemented. The manual dhclient hook
+  prototype exists, but it has not been tested live or integrated into Sentry.
+- **WP5 — Phase-based dashboard:** implemented with transition logging.
+- **WP9 — Structure work:** settings persistence and favorites handling are in
+  dedicated modules. VPN Gate action responses are classified and connection
+  state is reconciled in `sentry_controller.py`. Splitting the Sentry monitor
+  module remains deferred.
+- **WP10 — Installed Sentry design:** documented in
+  `docs/linux-client-gui/SENTRY_DESIGN.md`; no system service or persistent
+  privilege policy has been installed.
+- Latest code commit: `9a705d76` (“Move VPN result handling into controller”).
+  The GUI suite had 101 passing tests, with Ruff and the configured mypy check
+  passing. Commits remain local unless the user explicitly asks to push.
+
+The user plans to continue the DHCP experiment when back at the computer. Keep
+that step address-only; do not alter routes or DNS during the initial check.

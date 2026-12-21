@@ -1,6 +1,6 @@
 # SoftEther VPN Linux Client GUI
 
-For what runs today, see the [prototype usage guide](../../linux-client-gui/README.md). Planned milestones are in the [roadmap](ROADMAP.md), the installed service boundary is described in the [Sentry design](SENTRY_DESIGN.md), and implemented fixes and behavior changes are recorded in the [fix log](FIX_LOG.md).
+For what runs today, see the [prototype usage guide](../../linux-client-gui/README.md). Planned milestones are in the [roadmap](ROADMAP.md), the installed service boundary is described in the [Sentry design](SENTRY_DESIGN.md), implemented fixes are in the [fix log](FIX_LOG.md), and the current session status is in the [handoff](HANDOFF.md).
 
 ## Status
 
@@ -120,13 +120,14 @@ The CSV header does not include each server's SoftEther TCP port. The current pr
 
 ### Favorites and availability indicators
 
-Favorites appear in a separate panel or tab beside the country list. Refreshing the catalog also updates each favorite:
+Favorites appear in a separate panel or tab beside the country list. Each saved favorite can include a personal note such as a city name or radio-station reminder. The note stays with the favorite when the catalog omits that server and is stored in the user's per-user data.
 
-- **Green:** the favorite is present in the latest CSV list.
-- **Gray:** it is not listed, has not been checked, or its status is unknown.
-- **Red:** an actual endpoint availability check failed.
+In the current prototype, refreshing the catalog updates each favorite's marker:
 
-Presence in the CSV is not proof that a VPN connection will succeed. A plain ICMP ping can also be inconclusive, so prefer checking the actual VPN endpoint when port/protocol information is available. Check favorites only on refresh, keep checks lightweight, and show the last-check time. The server row should expose quality data and, in details, operator and logging information.
+- **Green check:** the favorite is present in the latest catalog.
+- **Gray circle:** it is absent from the latest catalog, but remains saved with its last known details and note.
+
+These markers describe catalog presence only, not endpoint health or connection success. Endpoint availability checks and a red failure state are future work; a plain ICMP ping can be inconclusive, so prefer checking the actual VPN endpoint when port/protocol information is available. If added, check favorites only on refresh, keep checks lightweight, and show the last-check time. The server row should expose quality data and, in details, operator and logging information.
 
 Selecting a VPN Gate server fills the app-owned connection profile with its current endpoint details. The initial VPN Gate connection uses anonymous authentication supported by the existing SoftEther client. Users should also be able to add and save profiles for other SoftEther servers.
 

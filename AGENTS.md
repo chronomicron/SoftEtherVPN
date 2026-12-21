@@ -12,6 +12,7 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - [`docs/linux-client-gui/README.md`](docs/linux-client-gui/README.md): product goals, architecture, safety design, VPN Gate browser, packaging direction, and open decisions.
 - [`docs/linux-client-gui/ROADMAP.md`](docs/linux-client-gui/ROADMAP.md): current baseline and planned implementation stages.
 - [`docs/linux-client-gui/FIX_LOG.md`](docs/linux-client-gui/FIX_LOG.md): notable fixes and known limitations.
+- [`docs/linux-client-gui/HANDOFF.md`](docs/linux-client-gui/HANDOFF.md): current development state, next steps, and commands for a future session.
 - [`docs/linux-client-gui/SENTRY_DESIGN.md`](docs/linux-client-gui/SENTRY_DESIGN.md): planned installed Sentry privilege boundary, API, state ownership, and lifecycle.
 - [`linux-client-gui/sentry/README.md`](linux-client-gui/sentry/README.md): Sentry protocol and current development behavior.
 
@@ -78,7 +79,7 @@ Prefer existing SoftEther components and documented management APIs. Sentry must
 - Public VPN relays are untrusted. Keep SoftEther encryption and server certificate verification enabled; describe first-use pinning as trust-on-first-use.
 - The app currently connects only the app-managed anonymous VPN Gate profile. Do not imply that the VPN Gate link routes system traffic or provides firewall protection.
 - Never flush or disable an existing firewall when working on the future Sentry lockdown design. Detect supported managers and fail clearly if safe coexistence cannot be established.
-- Keep settings, favorites, cache, and logs per-user; do not put runtime data in the install/source directory.
+- Keep settings, favorites and their notes, cache, and logs per-user; do not put runtime data in the install/source directory.
 
 ## Git remotes
 

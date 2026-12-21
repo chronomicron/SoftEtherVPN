@@ -6,7 +6,7 @@ The planned installed Sentry privilege and lifecycle design is documented in [SE
 
 ## Current baseline
 
-- **Done:** PySide6 interface with persistent safety dashboard, country/server browser, search, sorting, favorites, server details, and terminal-style activity log.
+- **Done:** PySide6 interface with persistent safety dashboard, country/server browser, search, sorting, saved favorites with latest-catalog markers and personal notes, server details, and terminal-style activity log.
 - **Done:** per-user INI settings, catalog cache, favorites, and log under XDG config/data paths.
 - **Done:** VPN Gate CSV catalog refresh, plus HTML-page enrichment for SoftEther TCP port metadata.
 - **Done:** per-user Sentry monitor and versioned local socket protocol with heartbeat/status reporting.
@@ -17,7 +17,7 @@ The planned installed Sentry privilege and lifecycle design is documented in [SE
 - **Done:** run SoftEther command output with a fixed locale and check batch command success markers.
 - **Done:** report the VPN adapter's IPv4 state and current system default-route interface as read-only status when connected.
 - **Verified on one VPN Gate relay:** `vpn_vpngate` received a DHCP ACK for `10.211.1.152/16`, gateway `10.211.254.254`, DNS `10.211.254.254` and `8.8.8.8`, with a 3600-second lease. The diagnostic used `/bin/true`, so it observed the lease without applying address, route, or DNS configuration; other relays may differ.
-- **In progress (WP4 address-only experiment helper):** `linux-client-gui/sentry/dhclient_address_hook.py` is a manual ISC dhclient hook prototype. It validates lease address/prefix and checks overlap with local IPv4 networks, routes, and the configured relay; it only mutates the VPN adapter's IPv4 address. It is not wired into the GUI or Sentry, and it has not yet been run against the user's live adapter.
+- **In progress (manual address-only validation):** `linux-client-gui/sentry/dhclient_address_hook.py` is a manual ISC dhclient hook prototype. It validates lease address/prefix and checks overlap with local IPv4 networks, routes, and the configured relay; it only mutates the VPN adapter's IPv4 address. It is not wired into the GUI or Sentry, and it has not yet been run against the user's live adapter. This experiment informs WP4's eventual Sentry network backend; it is not production DHCP lifecycle management.
 - **Done:** optional verbose debug logging for GUI actions, Sentry messages, SoftEther command output, and connection probes.
 - **Done:** fixture-based tests for SoftEther `vpncmd` status/table parsing and VPN Gate HTML port extraction, with pytest, Ruff, and mypy checks in GitHub Actions.
 - **Done:** initial Sentry request, connection, service-control, action-lock, and disconnect tests; peer-credential checks now fail closed when unavailable.

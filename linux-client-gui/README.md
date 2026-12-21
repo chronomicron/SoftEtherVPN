@@ -6,6 +6,8 @@ Project direction and implementation tracking live in [the GUI design overview](
 
 ## Run locally
 
+These commands create a development environment for running the source checkout. The future packaged application should run from its installed runtime without requiring the user to create or activate this `.venv`.
+
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
@@ -35,7 +37,7 @@ The tree shows VPN Gate's reported metrics. A server marked **Listed** is presen
 - A high-contrast safety dashboard stays at the top. It shows protection availability, Sentry health and heartbeat, SoftEther client service state, the app-managed VPN Gate profile state, and firewall status. When the VPN is connected, Sentry also reports the VPN adapter's IPv4 address and the system default-route interface as read-only diagnostics. It does not configure routes or DNS, and actual egress remains unverified.
 - The **SoftEther VPN Client** card contains **Start** and **Stop** controls. Stop asks for confirmation because it drops any active VPN connection. These controls start or stop the background client service; they do not connect or disconnect a remote VPN account.
 - The resizable main area has the country and server browser on the left, with **Refresh list** at the panel's upper right, plus search, sorting, Countries, and Favorites controls. The compact tree shows sessions, uptime, speed, and ping.
-- The dark right panel keeps the favorite and connection actions at the top. Selecting a server fills a consistent labeled form with country, server name, IP, SoftEther TCP port, sessions, uptime, speed, ping, score, catalog presence, logging, and operator.
+- The dark right panel keeps the favorite and connection actions at the top. Selecting a server fills a consistent labeled form with country, server name, IP, SoftEther TCP port, sessions, uptime, speed, ping, score, catalog presence, logging, and operator. Saved favorites also have an editable personal note in this panel; it auto-saves and stays with the favorite when the catalog omits it.
 - A terminal-style activity log spans the bottom. It records catalog refreshes, favorite changes, Sentry status transitions and diagnostics, command results, and button actions.
 - The activity log has a **Debug: Off/On** toggle beside **Clear**. Debug mode is saved in the user's INI settings and adds GUI actions, Sentry message/status details, SoftEther command results, and connection probe timing to the log. Credential-shaped command arguments are redacted.
 
