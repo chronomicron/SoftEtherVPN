@@ -77,6 +77,24 @@ This is a user-facing record of notable fixes and behavior changes. It is not a 
 - Added rotation tests for recent-output retention, bounded active/backup sizes, stdout/stderr capture, invalid configuration, and controller launch arguments. The full GUI test suite passes: 74 tests.
 - Added stale/duplicate per-user monitor cleanup to the roadmap as a separate follow-up. It will reuse a healthy current monitor and only retire obsolete same-user monitors after dedicated safety tests.
 
+## 2026-12-21 — Per-user stale Sentry monitor cleanup
+
+- Added startup cleanup for obsolete versioned Sentry sockets inside the current login's private runtime directory. The current monitor and another monitor with a live or not-yet-used GUI heartbeat are preserved.
+- Removes only an owned socket that has no responding monitor. A responding obsolete monitor is eligible for `SIGTERM` only when its GUI heartbeat is lost and `/proc` confirms the exact same-user `monitor.py` process plus matching socket argument. Unverified processes and paths are left alone.
+- Cleanup decisions are forwarded to the GUI activity log. It does not scan another user's runtime directory, touch SoftEther's VPN service, or stop the reusable Sentry monitor when the GUI closes.
+- Added tests for dead/unresponsive sockets, active monitors, stale-but-unverified processes, same-user process/script/socket matching, socket replacement races, other-user runtime ownership, and startup event forwarding.
+- Bumped the Sentry socket protocol to v13 so this GUI starts the cleanup-capable monitor rather than silently reusing the older v12 monitor.
+- Verification: 86 GUI tests pass, including cleanup race and process-association cases. No monitor process was signaled during tests; termination is covered through injected test doubles.
+
+## 2026-12-21 — Sentry GUI owner identification
+
+- Each GUI launch creates a random instance marker and sends it with its Sentry hello and heartbeat. Sentry records the connecting PID from Linux Unix-socket peer credentials, not from a client-supplied PID, and records that process's `/proc` start time to guard against PID reuse.
+- Sentry status now reports the GUI marker, PID, and whether that same process still exists. Startup cleanup preserves an obsolete monitor when its recorded GUI process is still alive and can retire it after the heartbeat is lost and the process is gone, subject to the existing same-user monitor/script/socket checks.
+- The GUI detects Sentry loss through failed status heartbeats; Sentry detects GUI heartbeat loss and checks whether its recorded GUI process still exists. Cleanup leaves the monitor alone when GUI liveness is unknown.
+- The identifier is per GUI launch. Status identifies the latest GUI heartbeat seen by a monitor; it does not claim a one-to-one process relationship if multiple GUI windows share the same per-user monitor.
+- The safety panel shows the short marker and PID; Debug mode logs the full marker and process-liveness status for diagnosis.
+- Verification: all 90 GUI tests pass, including marker validation, kernel-peer PID association, process-liveness detection, and lifecycle cleanup. Tests use a mocked process probe and do not signal a live monitor.
+
 ## Claude recommendation #7 — Complete
 
 **Status: Complete.** The GUI now has the explicit connection state machine in `state.py`, Sentry startup/request/response coordination in `sentry_controller.py`, and separate widgets for the safety dashboard, server browser, details, and activity log. Connection confirmation and error dialogs are grouped in `widgets/connection_prompts.py`. Catalog parsing, persistence, sorting, and formatting are also outside the main window.

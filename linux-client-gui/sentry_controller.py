@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
 
 from sentry.client import SentryActionThread, SentryHeartbeatThread, exchange
+from sentry.lifecycle import cleanup_obsolete_monitors
 from sentry.protocol import socket_path
 from state import ConnectionStateMachine
 
@@ -22,6 +24,7 @@ class SentryController(QObject):
     vpngate_action_result = Signal(object)
     queued_connect_ready = Signal(object)
     action_failed = Signal(str)
+    lifecycle_event = Signal(str, str)
 
     def __init__(
         self,
@@ -32,6 +35,7 @@ class SentryController(QObject):
         super().__init__(parent)
         self.data_dir = data_dir
         self.connection_state = connection_state or ConnectionStateMachine()
+        self.gui_instance_id = uuid.uuid4().hex
         self.socket_file = socket_path()
         self._process: subprocess.Popen[bytes] | None = None
         self._heartbeat_thread: SentryHeartbeatThread | None = None
@@ -44,10 +48,15 @@ class SentryController(QObject):
 
     def start(self) -> None:
         """Ensure the per-user monitor is present, then begin heartbeats."""
+        monitor = Path(__file__).resolve().parent / "sentry" / "monitor.py"
+        try:
+            for level, message in cleanup_obsolete_monitors(self.socket_file, monitor):
+                self.lifecycle_event.emit(level, message)
+        except OSError as error:
+            self.lifecycle_event.emit("WARN", f"Could not check for stale Sentry monitors: {error}")
         try:
             exchange(self.socket_file, "get_status")
         except (OSError, ValueError):
-            monitor = Path(__file__).resolve().parent / "sentry" / "monitor.py"
             try:
                 log_path = self.data_dir / "sentry-process.log"
                 self._process = subprocess.Popen(
@@ -69,7 +78,9 @@ class SentryController(QObject):
                 self.unavailable.emit(f"Could not start monitor: {error}")
         if self._heartbeat_thread is not None and self._heartbeat_thread.isRunning():
             return
-        self._heartbeat_thread = SentryHeartbeatThread(self.socket_file)
+        self._heartbeat_thread = SentryHeartbeatThread(
+            self.socket_file, self.gui_instance_id
+        )
         self._heartbeat_thread.status_received.connect(self.status_received)
         self._heartbeat_thread.unavailable.connect(self.unavailable)
         self._heartbeat_thread.start()

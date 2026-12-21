@@ -129,6 +129,7 @@ class ServerBrowser(QMainWindow):
         self.sentry_controller.service_action_result.connect(self._on_service_action_result)
         self.sentry_controller.vpngate_action_result.connect(self._on_vpngate_action_result)
         self.sentry_controller.action_failed.connect(self._on_sentry_action_failed)
+        self.sentry_controller.lifecycle_event.connect(self._on_sentry_lifecycle_event)
         self.sentry_controller.queued_connect_ready.connect(self._resume_queued_connection)
         self._last_sentry_state: str | None = None
         self._seen_sentry_event_ids: set[str] = set()
@@ -328,11 +329,23 @@ class ServerBrowser(QMainWindow):
 
     def _on_sentry_status(self, status: dict[str, object]) -> None:
         gui_status = status.get("gui", "unknown")
+        gui_instance_id = str(status.get("gui_instance_id", "unknown"))
+        gui_pid = status.get("gui_pid", "unknown")
+        gui_process_alive = status.get("gui_process_alive", None)
+        gui_process_text = (
+            "alive"
+            if gui_process_alive is True
+            else "not found"
+            if gui_process_alive is False
+            else "unknown"
+        )
         count = status.get("heartbeat_count", 0)
         uptime = status.get("uptime_seconds", 0)
         self.sentry_value.setText("Running · Connected")
         self.sentry_detail.setText(
-            f"GUI heartbeat: {gui_status.title()} · {count} received · {uptime}s uptime"
+            f"GUI heartbeat: {gui_status.title()} · process {gui_process_text} · "
+            f"instance {gui_instance_id[:8]} · PID {gui_pid} · "
+            f"{count} received · {uptime}s uptime"
         )
         self.sentry_dot.setStyleSheet("color: #62d98c; font-size: 13pt;")
         client_state = str(status.get("softether_client", "unknown"))
@@ -357,7 +370,9 @@ class ServerBrowser(QMainWindow):
             self.vpn_dot.setStyleSheet("color: #ffd166; font-size: 13pt;")
         self.vpn_detail.setText(vpn_detail)
         self._debug_log(
-            f"Sentry heartbeat reply: gui={gui_status}, client={client_state}, vpn={vpn_state}, "
+            f"Sentry heartbeat reply: gui={gui_status}, gui_instance={gui_instance_id[:8]}, "
+            f"gui_pid={gui_pid}, gui_process_alive={gui_process_alive}, "
+            f"client={client_state}, vpn={vpn_state}, "
             f"uptime={uptime}s, heartbeat_count={count}."
         )
 
@@ -399,6 +414,9 @@ class ServerBrowser(QMainWindow):
         if self._last_sentry_state != "offline":
             self._append_log(f"Sentry monitor unavailable: {reason}", "WARN")
             self._last_sentry_state = "offline"
+
+    def _on_sentry_lifecycle_event(self, level: str, message: str) -> None:
+        self._append_log(f"Sentry startup cleanup: {message}", level)
 
     def _sync_connection_phase(
         self,

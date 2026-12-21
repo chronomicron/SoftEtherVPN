@@ -36,6 +36,7 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/tests/test_state.py` — state-machine phase, operation, and queued-connect transition tests.
 - `linux-client-gui/tests/test_sentry_controller.py` — tests for serialized Sentry action dispatch, response routing, and thread cleanup.
 - `linux-client-gui/tests/test_process_logging.py` — tests for bounded Sentry process-log rotation and recent-output retention.
+- `linux-client-gui/tests/test_sentry_lifecycle.py` — tests for stale socket cleanup and same-user monitor process verification.
 - `linux-client-gui/tests/test_monitor_requests.py` — tests for Sentry API validation, message bounds, same-user checks, and action-lock responses.
 - `linux-client-gui/tests/test_monitor_connect.py` — tests for Sentry VPN profile setup, certificate probing, service control, disconnect, and batch result handling.
 - `linux-client-gui/tests/test_dhclient_address_hook.py` — fake-runner tests for the manual address-only dhclient hook experiment.
@@ -54,6 +55,7 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/sentry/protocol.py` — protocol version, socket path, and message framing helpers. Coordinate any protocol change with the monitor and GUI client.
 - `linux-client-gui/sentry/monitor.py` — development Sentry monitor, request validation, SoftEther service/profile actions, VPN status checks, and event reporting.
 - `linux-client-gui/sentry/process_logging.py` — rotating per-user Sentry process-output logger used for stdout and stderr.
+- `linux-client-gui/sentry/lifecycle.py` — same-user stale/obsolete monitor and socket cleanup with exact process/script/socket verification.
 - `linux-client-gui/sentry/dhclient_address_hook.py` — isolated, manual ISC dhclient hook experiment for applying/removing an IPv4 address on `vpn_vpngate`; not wired into the GUI or Sentry monitor.
 - `linux-client-gui/sentry/README.md` — Sentry-specific design and limitations.
 

@@ -56,6 +56,9 @@ class MonitorState:
         self.started_at = time.monotonic()
         self.last_gui_heartbeat: float | None = None
         self.heartbeat_count = 0
+        self.gui_instance_id: str | None = None
+        self.gui_pid: int | None = None
+        self.gui_process_start_ticks: int | None = None
         self.instance_id = uuid.uuid4().hex
         self._event_number = 0
         self._events: deque[dict[str, object]] = deque(maxlen=100)
@@ -103,11 +106,38 @@ class MonitorState:
             raise ssl.SSLError("The server did not return a leaf certificate.")
         return ssl.DER_cert_to_PEM_cert(certificate_der)
 
-    def receive(self, message_type: str) -> dict[str, object]:
+    @staticmethod
+    def _process_start_ticks(pid: int) -> int | None:
+        try:
+            process = Path("/proc") / str(pid)
+            if process.stat().st_uid != os.getuid():
+                return None
+            stat_line = (process / "stat").read_text(encoding="ascii")
+            fields = stat_line[stat_line.rfind(")") + 2 :].split()
+            return int(fields[19])
+        except (OSError, ValueError, IndexError):
+            return None
+
+    def _gui_process_alive(self) -> bool | None:
+        if self.gui_pid is None or self.gui_process_start_ticks is None:
+            return None
+        return self._process_start_ticks(self.gui_pid) == self.gui_process_start_ticks
+
+    def receive(
+        self,
+        message_type: str,
+        *,
+        gui_instance_id: str | None = None,
+        peer_pid: int | None = None,
+    ) -> dict[str, object]:
         now = time.monotonic()
         if message_type in {"hello", "heartbeat"}:
             self.last_gui_heartbeat = now
             self.heartbeat_count += 1
+            if gui_instance_id is not None and peer_pid is not None:
+                self.gui_instance_id = gui_instance_id
+                self.gui_pid = peer_pid
+                self.gui_process_start_ticks = self._process_start_ticks(peer_pid)
 
         if self.last_gui_heartbeat is None:
             gui_status = "waiting"
@@ -126,6 +156,9 @@ class MonitorState:
             "type": "status",
             "sentry": "online",
             "gui": gui_status,
+            "gui_instance_id": self.gui_instance_id,
+            "gui_pid": self.gui_pid,
+            "gui_process_alive": self._gui_process_alive(),
             **softether_status,
             "firewall": "not_managed",
             "protection": "not_implemented",
@@ -744,7 +777,8 @@ class MonitorState:
 
 class SentryRequestHandler(socketserver.StreamRequestHandler):
     def handle(self) -> None:
-        if not self._same_user():
+        peer_credentials = self._peer_credentials()
+        if peer_credentials is None or peer_credentials[1] != os.getuid():
             self._send_error("unauthorized", "Sentry preview accepts only same-user clients.")
             return
 
@@ -768,10 +802,15 @@ class SentryRequestHandler(socketserver.StreamRequestHandler):
             self._send_error("invalid_request", "Request type must be a string.")
             return
         allowed = message_type in ALLOWED_MESSAGES or message_type in CONNECTION_MESSAGES
-        required_fields = {"version", "type", "server_ip"} if message_type == "connect_vpngate" else {
-            "version", "type"
-        }
-        optional_fields = {"approved_fingerprint", "port"} if message_type == "connect_vpngate" else set()
+        if message_type == "connect_vpngate":
+            required_fields = {"version", "type", "server_ip"}
+            optional_fields = {"approved_fingerprint", "port"}
+        elif message_type in {"hello", "heartbeat"}:
+            required_fields = {"version", "type", "gui_instance_id"}
+            optional_fields = set()
+        else:
+            required_fields = {"version", "type"}
+            optional_fields = set()
         if (
             not allowed
             or not required_fields.issubset(request)
@@ -780,6 +819,13 @@ class SentryRequestHandler(socketserver.StreamRequestHandler):
             or (
                 "approved_fingerprint" in request
                 and not isinstance(request["approved_fingerprint"], str)
+            )
+            or (
+                "gui_instance_id" in request
+                and (
+                    not isinstance(request["gui_instance_id"], str)
+                    or re.fullmatch(r"[0-9a-f]{32}", request["gui_instance_id"]) is None
+                )
             )
         ):
             self._send_error("invalid_request", "Unsupported message or unexpected fields.")
@@ -811,7 +857,14 @@ class SentryRequestHandler(socketserver.StreamRequestHandler):
                 finally:
                     state._action_lock.release()
         else:
-            status = self.server.state.receive(message_type)
+            if message_type in {"hello", "heartbeat"}:
+                status = self.server.state.receive(
+                    message_type,
+                    gui_instance_id=str(request["gui_instance_id"]),
+                    peer_pid=peer_credentials[0],
+                )
+            else:
+                status = self.server.state.receive(message_type)
         if message_type in {"start_client", "stop_client", *CONNECTION_MESSAGES}:
             with self.server.state._events_lock:
                 status["sentry_events"] = list(self.server.state._events)[-24:]
@@ -819,19 +872,22 @@ class SentryRequestHandler(socketserver.StreamRequestHandler):
                 self.server.state._softether_status_checked_at = 0.0
         self.wfile.write(json.dumps(status, separators=(",", ":")).encode("utf-8") + b"\n")
 
-    def _same_user(self) -> bool:
+    def _peer_credentials(self) -> tuple[int, int, int] | None:
         if not hasattr(socket, "SO_PEERCRED"):
-            return False
+            return None
         try:
             credentials = self.request.getsockopt(
                 socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")
             )
             if len(credentials) != struct.calcsize("3i"):
-                return False
-            _pid, uid, _gid = struct.unpack("3i", credentials)
-            return uid == os.getuid()
+                return None
+            return struct.unpack("3i", credentials)
         except (OSError, TypeError, struct.error):
-            return False
+            return None
+
+    def _same_user(self) -> bool:
+        credentials = self._peer_credentials()
+        return credentials is not None and credentials[1] == os.getuid()
 
     def _send_error(self, code: str, message: str) -> None:
         response = {

@@ -42,15 +42,28 @@ class MemoryWriter:
         return bytes(self.data)
 
 
-def request_response(raw: bytes, state: MonitorState | None = None) -> dict[str, object]:
+def request_response(
+    raw: bytes,
+    state: MonitorState | None = None,
+    *,
+    mock_receive: bool = True,
+) -> dict[str, object]:
     state = state or MonitorState()
-    state.receive = Mock(  # type: ignore[method-assign]
+    state._get_softether_status = Mock(  # type: ignore[method-assign]
         return_value={
-            "version": PROTOCOL_VERSION,
-            "type": "status",
-            "sentry_events": [],
+            "softether_client": "unknown",
+            "vpn_connection": "unknown",
+            "vpn_detail": "test",
         }
     )
+    if mock_receive:
+        state.receive = Mock(  # type: ignore[method-assign]
+            return_value={
+                "version": PROTOCOL_VERSION,
+                "type": "status",
+                "sentry_events": [],
+            }
+        )
     server = SimpleNamespace(state=state)
     request = MemoryRequest(raw)
     SentryRequestHandler(request, ("local", 0), server)
@@ -69,6 +82,46 @@ class TestSentryRequest:
 
         assert response["type"] == "status"
         state.receive.assert_called_once_with("get_status")  # type: ignore[attr-defined]
+
+    def test_hello_binds_instance_marker_to_kernel_peer_pid(self):
+        state = MonitorState()
+        instance_id = "a" * 32
+
+        response = request_response(
+            encoded_request(type="hello", gui_instance_id=instance_id),
+            state,
+            mock_receive=False,
+        )
+
+        assert response["type"] == "status"
+        assert state.gui_instance_id == instance_id
+        assert state.gui_pid == os.getpid()
+
+    def test_heartbeat_requires_a_well_formed_gui_instance_marker(self):
+        missing = request_response(encoded_request(type="heartbeat"))
+        malformed = request_response(
+            encoded_request(type="heartbeat", gui_instance_id="not-a-uuid")
+        )
+
+        assert missing["code"] == "invalid_request"
+        assert malformed["code"] == "invalid_request"
+
+    def test_monitor_distinguishes_live_gui_process_from_gone_process(self):
+        state = MonitorState()
+        state._get_softether_status = Mock(return_value={})  # type: ignore[method-assign]
+        instance_id = "b" * 32
+
+        with patch.object(state, "_process_start_ticks", return_value=1234):
+            live = state.receive(
+                "hello", gui_instance_id=instance_id, peer_pid=os.getpid()
+            )
+        with patch.object(state, "_process_start_ticks", return_value=None):
+            gone = state.receive("get_status")
+
+        assert live["gui_instance_id"] == instance_id
+        assert live["gui_pid"] == os.getpid()
+        assert live["gui_process_alive"] is True
+        assert gone["gui_process_alive"] is False
 
     def test_rejects_unknown_action_and_extra_fields(self):
         unknown = request_response(encoded_request(type="execute_shell"))

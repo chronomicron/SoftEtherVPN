@@ -51,9 +51,15 @@ class SentryHeartbeatThread(QThread):
     status_received = Signal(object)
     unavailable = Signal(str)
 
-    def __init__(self, socket_file: Path, interval_seconds: float = 2.0) -> None:
+    def __init__(
+        self,
+        socket_file: Path,
+        gui_instance_id: str,
+        interval_seconds: float = 2.0,
+    ) -> None:
         super().__init__()
         self.socket_file = socket_file
+        self.gui_instance_id = gui_instance_id
         self.interval_seconds = interval_seconds
 
     def run(self) -> None:
@@ -64,6 +70,7 @@ class SentryHeartbeatThread(QThread):
                     self.socket_file,
                     "hello" if first else "heartbeat",
                     timeout=8.0,
+                    payload={"gui_instance_id": self.gui_instance_id},
                 )
                 first = False
                 self.status_received.emit(status)

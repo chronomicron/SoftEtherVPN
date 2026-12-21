@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from sentry_controller import SentryController
 from catalog import Server
+from sentry.protocol import PROTOCOL_VERSION
 from state import ConnectionStateMachine
 
 
@@ -39,10 +40,11 @@ class StubActionThread:
 
 
 class StubHeartbeatThread:
-    def __init__(self, _socket_file):
+    def __init__(self, _socket_file, gui_instance_id):
         self.status_received = StubSignal()
         self.unavailable = StubSignal()
         self.running = False
+        self.gui_instance_id = gui_instance_id
 
     def start(self):
         self.running = True
@@ -77,6 +79,7 @@ class SentryControllerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             controller = SentryController(Path(directory))
             with (
+                patch("sentry_controller.cleanup_obsolete_monitors", return_value=[]),
                 patch("sentry_controller.exchange", side_effect=OSError("missing socket")),
                 patch("sentry_controller.subprocess.Popen") as popen,
                 patch("sentry_controller.SentryHeartbeatThread", StubHeartbeatThread),
@@ -88,6 +91,28 @@ class SentryControllerTests(unittest.TestCase):
             self.assertEqual(command[command.index("--log-file") + 1], str(Path(directory) / "sentry-process.log"))
             self.assertEqual(popen.call_args.kwargs["stdout"], subprocess.DEVNULL)
             self.assertEqual(popen.call_args.kwargs["stderr"], subprocess.DEVNULL)
+
+    def test_startup_cleanup_events_are_forwarded_to_the_gui(self):
+        with tempfile.TemporaryDirectory() as directory:
+            controller = SentryController(Path(directory))
+            events = []
+            controller.lifecycle_event.connect(lambda level, message: events.append((level, message)))
+            status = {"version": PROTOCOL_VERSION, "type": "status"}
+            with (
+                patch(
+                    "sentry_controller.cleanup_obsolete_monitors",
+                    return_value=[("INFO", "Removed stale monitor-v11.sock.")],
+                ) as cleanup,
+                patch("sentry_controller.exchange", return_value=status),
+                patch("sentry_controller.SentryHeartbeatThread", StubHeartbeatThread),
+            ):
+                controller.start()
+
+            cleanup.assert_called_once_with(
+                controller.socket_file,
+                Path(__file__).resolve().parents[1] / "sentry" / "monitor.py",
+            )
+            self.assertEqual(events, [("INFO", "Removed stale monitor-v11.sock.")])
 
     def test_releases_completed_action_thread(self):
         with tempfile.TemporaryDirectory() as directory:
