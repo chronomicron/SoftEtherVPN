@@ -37,6 +37,7 @@ The planned installed Sentry privilege and lifecycle design is documented in [SE
 ## Offline robustness follow-up
 
 - **Done (WP2 stale-monitor cleanup and GUI identity):** on GUI startup, inspect only versioned Sentry sockets in the current user's private runtime directory. Each GUI launch sends a unique marker; Sentry pairs it with the PID received from Unix-socket peer credentials and the process start time. Reuse the current monitor, keep another version with a live or not-yet-used GUI heartbeat, remove an owned socket only when it has no responder and no matching monitor process, and send `SIGTERM` only to a same-UID process whose exact monitor script and socket arguments match an obsolete monitor reporting a lost heartbeat and exited GUI. Leave uncertain, differently owned, or unverified processes and paths untouched. Other users' runtime directories and applications are never scanned. The GUI does not stop Sentry on normal shutdown.
+- **Done (WP9 first extraction):** moved the typed QSettings/INI adapter into `linux-client-gui/settings_store.py`. The per-user file path, keys, defaults, and saved values remain the same; persistence behavior is covered by focused tests. Favorites-model and controller-flow extraction remain follow-up work.
 
 ## Then: verify traffic path before claiming protection
 

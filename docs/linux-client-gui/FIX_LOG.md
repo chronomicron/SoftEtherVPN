@@ -95,6 +95,13 @@ This is a user-facing record of notable fixes and behavior changes. It is not a 
 - The safety panel shows the short marker and PID; Debug mode logs the full marker and process-liveness status for diagnosis.
 - Verification: all 90 GUI tests pass, including marker validation, kernel-peer PID association, process-liveness detection, and lifecycle cleanup. Tests use a mocked process probe and do not signal a live monitor.
 
+## 2026-12-21 — Extract INI settings store
+
+- Moved QSettings ownership and typed INI reads/writes into `linux-client-gui/settings_store.py`; the main window now uses that wrapper for its existing preferences and view state.
+- Kept the per-user `settings.ini` path, keys, defaults, and stored values unchanged. Added focused tests for default insertion, typed reads, and persistence after reopening the file.
+- Ruff also found a stale-monitor path-resolution error case that could return an undefined local; it now returns an empty match list and has a regression test. Removed one unused test import.
+- Verification: 3 settings-store tests and all 94 GUI tests pass. Ruff and mypy pass in the project `.venv`. No VPN, service, route, DNS, or firewall behavior changed.
+
 ## Claude recommendation #7 — Complete
 
 **Status: Complete.** The GUI now has the explicit connection state machine in `state.py`, Sentry startup/request/response coordination in `sentry_controller.py`, and separate widgets for the safety dashboard, server browser, details, and activity log. Connection confirmation and error dialogs are grouped in `widgets/connection_prompts.py`. Catalog parsing, persistence, sorting, and formatting are also outside the main window.

@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from sentry.lifecycle import _matching_monitor_pids, cleanup_obsolete_monitors
 
@@ -19,6 +19,15 @@ def fake_owned_socket_lstat(socket_path: Path):
 
 
 class SentryLifecycleTests(unittest.TestCase):
+    def test_process_search_returns_empty_when_paths_cannot_be_resolved(self):
+        with patch("sentry.lifecycle.Path.resolve", side_effect=OSError("unavailable")):
+            matches = _matching_monitor_pids(
+                Path("/opt/softether/sentry/monitor.py"),
+                Path("/run/user/1000/monitor-v14.sock"),
+            )
+
+        self.assertEqual(matches, [])
+
     def test_removes_owned_socket_when_no_monitor_responds(self):
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory)

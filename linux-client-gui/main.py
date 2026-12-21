@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QSettings, QThread, Qt, QStandardPaths, QTimer, Signal
+from PySide6.QtCore import QThread, Qt, QStandardPaths, QTimer, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 from catalog import CSV_URL, Server, fetch_catalog, fetch_softether_ports
 from formatters import format_number, format_speed, format_timestamp, format_uptime
 from sentry_controller import SentryController
+from settings_store import SettingsStore
 from state import ConnectionPhase, ConnectionStateMachine
 from storage import CatalogStorage
 from widgets.activity_log import ActivityLogPanel
@@ -89,8 +90,7 @@ class ServerBrowser(QMainWindow):
         )
         self.config_dir.mkdir(parents=True, exist_ok=True)
         self.settings_path = self.config_dir / "settings.ini"
-        self.settings = QSettings(str(self.settings_path), QSettings.Format.IniFormat)
-        self.settings.setFallbacksEnabled(False)
+        self.settings_store = SettingsStore(self.settings_path)
         self.debug_mode = bool(self._setting("logging/debug_enabled", False))
         self._layout_save_timer = QTimer(self)
         self._layout_save_timer.setSingleShot(True)
@@ -139,7 +139,7 @@ class ServerBrowser(QMainWindow):
         self._load_cache()
         self._build_ui()
         self._sync_connection_phase(log_transition=False)
-        saved_geometry = self.settings.value("window/geometry")
+        saved_geometry = self.settings_store.value("window/geometry")
         if saved_geometry:
             self.restoreGeometry(saved_geometry)
         self.sentry_controller.start()
@@ -152,20 +152,17 @@ class ServerBrowser(QMainWindow):
             QTimer.singleShot(250, self.refresh_catalog)
 
     def _setting(self, key: str, default: Any) -> Any:
-        if self.settings.contains(key):
-            return self.settings.value(key, default, type=type(default))
-        self.settings.setValue(key, default)
-        return default
+        return self.settings_store.get_or_create(key, default)
 
     def _save_settings(self) -> None:
-        self.settings.setValue("catalog/url", self.catalog_url)
-        self.settings.setValue("catalog/refresh_on_startup", self.refresh_on_startup)
-        self.settings.setValue("paths/data_directory", str(self.data_dir))
-        self.settings.sync()
+        self.settings_store.set_value("catalog/url", self.catalog_url)
+        self.settings_store.set_value("catalog/refresh_on_startup", self.refresh_on_startup)
+        self.settings_store.set_value("paths/data_directory", str(self.data_dir))
+        self.settings_store.sync()
 
     def _splitter_sizes(self, key: str, default: list[int]) -> list[int]:
         try:
-            values = self.settings.value(key, default, type=list)
+            values = self.settings_store.value(key, default, value_type=list)
             sizes = [int(value) for value in values]
             if len(sizes) == len(default) and all(size > 0 for size in sizes):
                 return sizes
@@ -181,16 +178,16 @@ class ServerBrowser(QMainWindow):
             return
         selected = self._current_tree().selectedItems()
         selected_key = selected[0].data(0, ROLE_SERVER_KEY) if selected else ""
-        self.settings.setValue("view/search_filter", self.search_box.text())
-        self.settings.setValue("view/selected_tab", self.tabs.currentIndex())
-        self.settings.setValue("view/selected_server", selected_key or "")
-        self.settings.setValue("layout/content_splitter_sizes", self.content_splitter.sizes())
-        self.settings.setValue("layout/workspace_splitter_sizes", self.workspace_splitter.sizes())
-        self.settings.setValue("window/geometry", self.saveGeometry())
-        self.settings.sync()
+        self.settings_store.set_value("view/search_filter", self.search_box.text())
+        self.settings_store.set_value("view/selected_tab", self.tabs.currentIndex())
+        self.settings_store.set_value("view/selected_server", selected_key or "")
+        self.settings_store.set_value("layout/content_splitter_sizes", self.content_splitter.sizes())
+        self.settings_store.set_value("layout/workspace_splitter_sizes", self.workspace_splitter.sizes())
+        self.settings_store.set_value("window/geometry", self.saveGeometry())
+        self.settings_store.sync()
 
     def _restore_saved_selection(self) -> None:
-        key = str(self.settings.value("view/selected_server", ""))
+        key = str(self.settings_store.value("view/selected_server", ""))
         if not key:
             return
         tree = self._current_tree()
@@ -264,11 +261,11 @@ class ServerBrowser(QMainWindow):
 
     def _build_server_browser_panel(self) -> QWidget:
         try:
-            selected_tab = int(self.settings.value("view/selected_tab", 0))
+            selected_tab = int(self.settings_store.value("view/selected_tab", 0))
         except (TypeError, ValueError):
             selected_tab = 0
         panel = ServerBrowserPanel(
-            search_text=str(self.settings.value("view/search_filter", "")),
+            search_text=str(self.settings_store.value("view/search_filter", "")),
             sort_order=str(self._setting("view/sort_order", "speed")),
             selected_tab=selected_tab,
             parent=self,
@@ -469,8 +466,8 @@ class ServerBrowser(QMainWindow):
 
     def _set_debug_mode(self, enabled: bool) -> None:
         self.debug_mode = bool(enabled)
-        self.settings.setValue("logging/debug_enabled", self.debug_mode)
-        self.settings.sync()
+        self.settings_store.set_value("logging/debug_enabled", self.debug_mode)
+        self.settings_store.sync()
         self._update_debug_button_text()
         self._append_log(f"Debug mode {'enabled' if self.debug_mode else 'disabled'}.")
 
@@ -532,7 +529,7 @@ class ServerBrowser(QMainWindow):
         )
         if approved_fingerprint is None:
             saved_fingerprint = str(
-                self.settings.value(f"trust/vpngate/{server.ip}", "")
+                self.settings_store.value(f"trust/vpngate/{server.ip}", "")
             ).strip()
             if saved_fingerprint:
                 approved_fingerprint = saved_fingerprint
@@ -659,10 +656,10 @@ class ServerBrowser(QMainWindow):
             self._sync_connection_phase("VPN connection result")
             certificate_fingerprint = str(result.get("certificate_sha256", ""))
             if server is not None and certificate_fingerprint:
-                self.settings.setValue(
+                self.settings_store.set_value(
                     f"trust/vpngate/{server.ip}", certificate_fingerprint
                 )
-                self.settings.sync()
+                self.settings_store.sync()
             self.vpn_value.setText("Running")
             self.vpn_detail.setText(f"VPN Gate session connected: {endpoint}")
             self.vpn_dot.setStyleSheet("color: #62d98c; font-size: 13pt;")
@@ -767,8 +764,8 @@ class ServerBrowser(QMainWindow):
 
     def _on_sort_changed(self, *_args: object) -> None:
         self._debug_log(f"GUI changed server sort order to {self.sort_combo.currentData()}.")
-        self.settings.setValue("view/sort_order", self.sort_combo.currentData())
-        self.settings.sync()
+        self.settings_store.set_value("view/sort_order", self.sort_combo.currentData())
+        self.settings_store.sync()
         self._populate_trees()
 
     def _on_search_changed(self, *_args: object) -> None:

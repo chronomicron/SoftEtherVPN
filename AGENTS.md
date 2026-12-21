@@ -30,9 +30,11 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/widgets/connection_prompts.py` — certificate, service, stale-server, and connection-error dialogs.
 - `linux-client-gui/formatters.py` — pure display formatters for counts, speed, uptime, and timestamps.
 - `linux-client-gui/storage.py` — per-user JSON persistence for catalog cache and favorites.
+- `linux-client-gui/settings_store.py` — typed access to the per-user INI settings file.
 - `linux-client-gui/tests/test_catalog.py` — focused unit tests for CSV and HTML catalog parsing.
 - `linux-client-gui/tests/test_catalog_view.py` — tests for server sort modes and search matching.
 - `linux-client-gui/tests/test_storage.py` — tests for catalog and favorite persistence and malformed-file fallback.
+- `linux-client-gui/tests/test_settings_store.py` — tests for per-user INI defaults, type conversion, and persistence.
 - `linux-client-gui/tests/test_state.py` — state-machine phase, operation, and queued-connect transition tests.
 - `linux-client-gui/tests/test_sentry_controller.py` — tests for serialized Sentry action dispatch, response routing, and thread cleanup.
 - `linux-client-gui/tests/test_process_logging.py` — tests for bounded Sentry process-log rotation and recent-output retention.

@@ -60,7 +60,7 @@ def _matching_monitor_pids(
         expected_script = script_path.resolve()
         expected_socket = socket_path.resolve()
     except (OSError, RuntimeError):
-        return matches
+        return []
     matches: list[int] = []
     try:
         entries = list(proc_root.iterdir())
