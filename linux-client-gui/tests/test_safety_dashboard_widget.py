@@ -5,6 +5,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication
 
+from state import ConnectionPhase
 from widgets.safety_dashboard import SafetyDashboard
 
 
@@ -26,6 +27,28 @@ class SafetyDashboardTests(unittest.TestCase):
         self.assertEqual(panel.protection_value.text(), "Unavailable")
         self.assertEqual(panel.sentry_value.text(), "Starting…")
         self.assertEqual(panel.firewall_value.text(), "Not managed")
+        panel.close()
+
+    def test_show_phase_updates_status_text_detail_and_indicator(self):
+        panel = SafetyDashboard()
+
+        panel.show_phase(ConnectionPhase.CONNECTING)
+        self.assertEqual(panel.protection_value.text(), "Connecting")
+        self.assertIn("not reported", panel.protection_detail.text().lower())
+
+        panel.show_phase(ConnectionPhase.CONNECTED_UNVERIFIED, address="10.211.1.152/16")
+        self.assertEqual(panel.protection_value.text(), "Unverified")
+        self.assertIn("10.211.1.152/16", panel.protection_detail.text())
+        self.assertIn("#ffd166", panel.protection_dot.styleSheet())
+        panel.close()
+
+    def test_every_connection_phase_has_a_visible_presentation(self):
+        panel = SafetyDashboard()
+        for phase in ConnectionPhase:
+            panel.show_phase(phase)
+            self.assertTrue(panel.protection_value.text(), phase.name)
+            self.assertTrue(panel.protection_detail.text(), phase.name)
+            self.assertIn("color:", panel.protection_dot.styleSheet(), phase.name)
         panel.close()
 
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from enum import Enum, auto
+from enum import Enum, StrEnum, auto
 
 from catalog import Server
 
@@ -18,39 +18,77 @@ class ConnectionPhase(Enum):
     DISCONNECTING = auto()
 
 
+class ConnectionAction(StrEnum):
+    START_CLIENT = "start_client"
+    STOP_CLIENT = "stop_client"
+    CONNECT_VPNGATE = "connect_vpngate"
+    DISCONNECT_VPNGATE = "disconnect_vpngate"
+
+
 class ConnectionStateMachine:
     """Track one app-managed SoftEther service and VPN Gate operation."""
 
     _OPERATION_PHASES = {
-        "start_client": ConnectionPhase.STARTING_SERVICE,
-        "stop_client": ConnectionPhase.STOPPING_SERVICE,
-        "connect_vpngate": ConnectionPhase.CONNECTING,
-        "disconnect_vpngate": ConnectionPhase.DISCONNECTING,
+        ConnectionAction.START_CLIENT: ConnectionPhase.STARTING_SERVICE,
+        ConnectionAction.STOP_CLIENT: ConnectionPhase.STOPPING_SERVICE,
+        ConnectionAction.CONNECT_VPNGATE: ConnectionPhase.CONNECTING,
+        ConnectionAction.DISCONNECT_VPNGATE: ConnectionPhase.DISCONNECTING,
+    }
+    _ALLOWED_OPERATION_PHASES = {
+        ConnectionAction.START_CLIENT: set(ConnectionPhase) - {
+            ConnectionPhase.STARTING_SERVICE,
+            ConnectionPhase.STOPPING_SERVICE,
+            ConnectionPhase.CONNECTING,
+            ConnectionPhase.DISCONNECTING,
+        },
+        ConnectionAction.STOP_CLIENT: set(ConnectionPhase) - {
+            ConnectionPhase.STARTING_SERVICE,
+            ConnectionPhase.STOPPING_SERVICE,
+            ConnectionPhase.CONNECTING,
+            ConnectionPhase.DISCONNECTING,
+        },
+        ConnectionAction.CONNECT_VPNGATE: set(ConnectionPhase) - {
+            ConnectionPhase.STARTING_SERVICE,
+            ConnectionPhase.STOPPING_SERVICE,
+            ConnectionPhase.CONNECTING,
+            ConnectionPhase.DISCONNECTING,
+        },
+        ConnectionAction.DISCONNECT_VPNGATE: {ConnectionPhase.CONNECTED_UNVERIFIED},
     }
 
     def __init__(self) -> None:
         self.phase = ConnectionPhase.UNKNOWN
-        self.pending_action: str | None = None
+        self.pending_action: ConnectionAction | None = None
         self.pending_server: Server | None = None
         self.queued_server: Server | None = None
         self.client_status = "unknown"
         self.vpn_status = "unknown"
-        self._connected = False
 
     @property
     def connected(self) -> bool:
-        return self._connected
+        return self.vpn_status == "connected"
 
     @property
     def connection_action_pending(self) -> bool:
-        return self.pending_action in {"connect_vpngate", "disconnect_vpngate"}
+        return self.pending_action in {
+            ConnectionAction.CONNECT_VPNGATE,
+            ConnectionAction.DISCONNECT_VPNGATE,
+        }
 
-    def begin(self, action: str, server: Server | None = None) -> None:
-        phase = self._OPERATION_PHASES.get(action)
-        if phase is None:
-            raise ValueError(f"Unsupported connection operation: {action}")
-        self.pending_action = action
-        self.pending_server = server if action == "connect_vpngate" else None
+    def begin(self, action: ConnectionAction | str, server: Server | None = None) -> None:
+        try:
+            operation = ConnectionAction(action)
+        except ValueError as exc:
+            raise ValueError(f"Unsupported connection operation: {action}") from exc
+        if self.pending_action is not None:
+            raise RuntimeError(f"Connection operation already in progress: {self.pending_action}")
+        if self.phase not in self._ALLOWED_OPERATION_PHASES[operation]:
+            raise RuntimeError(
+                f"Cannot begin {operation.value} while in phase {self.phase.name}."
+            )
+        self.pending_action = operation
+        self.pending_server = server if operation is ConnectionAction.CONNECT_VPNGATE else None
+        phase = self._OPERATION_PHASES[operation]
         self.phase = phase
 
     def observe(self, client_status: str, vpn_status: str) -> tuple[bool, bool]:
@@ -59,8 +97,6 @@ class ConnectionStateMachine:
         vpn_changed = vpn_status in {"connected", "connecting", "disconnected"} and vpn_status != self.vpn_status
         self.client_status = client_status
         self.vpn_status = vpn_status
-        if not self.connection_action_pending:
-            self._connected = vpn_status == "connected"
         if self.pending_action is None:
             self._reconcile()
         return client_changed, vpn_changed
@@ -71,17 +107,20 @@ class ConnectionStateMachine:
         self._reconcile()
 
     def complete_connect(self) -> None:
-        self._connected = True
         self.vpn_status = "connected"
         self.finish()
 
     def complete_disconnect(self) -> None:
-        self._connected = False
         self.vpn_status = "disconnected"
         self.finish()
 
+    def complete_service_start(self) -> None:
+        self.client_status = "running"
+        if self.vpn_status not in {"connected", "connecting"}:
+            self.vpn_status = "disconnected"
+        self.finish()
+
     def complete_service_stop(self) -> None:
-        self._connected = False
         self.client_status = "stopped"
         self.vpn_status = "disconnected"
         self.finish()
@@ -98,7 +137,7 @@ class ConnectionStateMachine:
         self.queued_server = None
 
     def _reconcile(self) -> None:
-        if self._connected:
+        if self.connected:
             self.phase = ConnectionPhase.CONNECTED_UNVERIFIED
         elif self.client_status == "stopped":
             self.phase = ConnectionPhase.SERVICE_STOPPED

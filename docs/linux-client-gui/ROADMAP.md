@@ -2,6 +2,8 @@
 
 This roadmap tracks the Linux-first GUI and Sentry prototype. It has no target dates. The current behavior is described in the [GUI README](../../linux-client-gui/README.md); background design and constraints are in the [design overview](README.md).
 
+The planned installed Sentry privilege and lifecycle design is documented in [SENTRY_DESIGN.md](SENTRY_DESIGN.md). It is a design document; the current preview remains a per-user monitor and does not provide firewall protection.
+
 ## Current baseline
 
 - **Done:** PySide6 interface with persistent safety dashboard, country/server browser, search, sorting, favorites, server details, and terminal-style activity log.
@@ -15,11 +17,14 @@ This roadmap tracks the Linux-first GUI and Sentry prototype. It has no target d
 - **Done:** run SoftEther command output with a fixed locale and check batch command success markers.
 - **Done:** report the VPN adapter's IPv4 state and current system default-route interface as read-only status when connected.
 - **Verified on one VPN Gate relay:** `vpn_vpngate` received a DHCP ACK for `10.211.1.152/16`, gateway `10.211.254.254`, DNS `10.211.254.254` and `8.8.8.8`, with a 3600-second lease. The diagnostic used `/bin/true`, so it observed the lease without applying address, route, or DNS configuration; other relays may differ.
+- **In progress (WP4 address-only experiment helper):** `linux-client-gui/sentry/dhclient_address_hook.py` is a manual ISC dhclient hook prototype. It validates lease address/prefix and checks overlap with local IPv4 networks, routes, and the configured relay; it only mutates the VPN adapter's IPv4 address. It is not wired into the GUI or Sentry, and it has not yet been run against the user's live adapter.
 - **Done:** optional verbose debug logging for GUI actions, Sentry messages, SoftEther command output, and connection probes.
 - **Done:** fixture-based tests for SoftEther `vpncmd` status/table parsing and VPN Gate HTML port extraction, with pytest, Ruff, and mypy checks in GitHub Actions.
 - **Done:** initial Sentry request, connection, service-control, action-lock, and disconnect tests; peer-credential checks now fail closed when unavailable.
+- **Done (WP5 dashboard phase rendering):** the safety protection card renders from `ConnectionPhase`; phase changes are logged once in the terminal-style activity log, with source and state details added in Debug mode. The state machine derives connected state from the observed VPN status, uses a `ConnectionAction` enum, and rejects overlapping or phase-invalid operations. All dashboard phases have offscreen presentation coverage.
 - **Done:** VPN Gate certificate probing can read legacy relay certificates for fingerprint display; SoftEther still performs certificate verification against the approved pin during connection.
 - **Not implemented:** verified system routes, DNS, egress path, firewall lockdown, installed system Sentry, or kill-switch behavior.
+- **Done (design only):** [Sentry installed-service design](SENTRY_DESIGN.md), including the one-time installation authorization goal and the unresolved SoftEther management-password boundary. No system service has been installed by this design work.
 
 ## Next: validate connection behavior across Linux installations
 
@@ -36,7 +41,7 @@ This roadmap tracks the Linux-first GUI and Sentry prototype. It has no target d
   3. Follow SoftEther's [Linux client guidance](https://www.softether.org/%40api/deki/pages/252/pdf#page=2): the Linux client does not automatically rewrite routes, and its TAP device needs a properly configured DHCP client daemon. Confirm the remote hub actually offers DHCP; a client-side daemon cannot obtain a lease from a hub with no DHCP server.
   4. DHCP was confirmed on the tested relay: `10.211.254.254` ACKed `10.211.1.152/16` and supplied gateway/DNS options. Treat the remembered `10.10.10.10` address as a hypothesis; do not configure a fixed address manually.
   5. Compare the available Linux network backends and choose one that can manage only this adapter with scoped Sentry privileges. The current test machine reports the SoftEther TAP interfaces as NetworkManager-unmanaged, so do not assume NetworkManager will configure them.
-  6. Implement address acquisition, renewal, and release for the selected backend. The first address-assignment milestone must apply the lease to the VPN adapter while ignoring DHCP route and DNS options; handle timeouts and cleanup on disconnect, failed connection, and Sentry restart.
+  6. **In progress:** exercise the manual dhclient address hook on `vpn_vpngate` for acquire/apply, gateway reachability, renewal, and release. It ignores DHCP route and DNS options. After those checks, decide whether dhclient is suitable for the supported distributions before integrating a backend into Sentry; the current helper is not yet production DHCP lifecycle management.
   7. Verify the acquired address and tunnel reachability while leaving the system default route unchanged in this milestone. Route and DNS changes require their own design and rollback plan.
 - **Acceptance:** the connected adapter is identified without a hard-coded interface name; the app can report whether an address came from the remote DHCP service; lease/address details are visible; a failed DHCP attempt is clearly distinguished from a failed VPN session; disconnect cleans up any address state created by the app; no global routes or DNS settings are changed.
 - After address assignment is understood, inspect DNS behavior and define how the tunnel route should be installed.

@@ -12,6 +12,7 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - [`docs/linux-client-gui/README.md`](docs/linux-client-gui/README.md): product goals, architecture, safety design, VPN Gate browser, packaging direction, and open decisions.
 - [`docs/linux-client-gui/ROADMAP.md`](docs/linux-client-gui/ROADMAP.md): current baseline and planned implementation stages.
 - [`docs/linux-client-gui/FIX_LOG.md`](docs/linux-client-gui/FIX_LOG.md): notable fixes and known limitations.
+- [`docs/linux-client-gui/SENTRY_DESIGN.md`](docs/linux-client-gui/SENTRY_DESIGN.md): planned installed Sentry privilege boundary, API, state ownership, and lifecycle.
 - [`linux-client-gui/sentry/README.md`](linux-client-gui/sentry/README.md): Sentry protocol and current development behavior.
 
 ## GUI file map
@@ -36,6 +37,7 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/tests/test_sentry_controller.py` — tests for serialized Sentry action dispatch, response routing, and thread cleanup.
 - `linux-client-gui/tests/test_monitor_requests.py` — tests for Sentry API validation, message bounds, same-user checks, and action-lock responses.
 - `linux-client-gui/tests/test_monitor_connect.py` — tests for Sentry VPN profile setup, certificate probing, service control, disconnect, and batch result handling.
+- `linux-client-gui/tests/test_dhclient_address_hook.py` — fake-runner tests for the manual address-only dhclient hook experiment.
 - `linux-client-gui/tests/test_vpncmd_parsers.py` — tests for SoftEther output parsing using redacted user-provided fixtures.
 - `linux-client-gui/tests/fixtures/` — small SoftEther output excerpts used by parser tests; provenance and omissions are documented in its README.
 - `linux-client-gui/requirements-dev.txt` and `linux-client-gui/pyproject.toml` — GUI test/lint/type-check dependencies and tool configuration.
@@ -50,6 +52,7 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/sentry/client.py` — GUI-side heartbeat/action client for the local Sentry socket.
 - `linux-client-gui/sentry/protocol.py` — protocol version, socket path, and message framing helpers. Coordinate any protocol change with the monitor and GUI client.
 - `linux-client-gui/sentry/monitor.py` — development Sentry monitor, request validation, SoftEther service/profile actions, VPN status checks, and event reporting.
+- `linux-client-gui/sentry/dhclient_address_hook.py` — isolated, manual ISC dhclient hook experiment for applying/removing an IPv4 address on `vpn_vpngate`; not wired into the GUI or Sentry monitor.
 - `linux-client-gui/sentry/README.md` — Sentry-specific design and limitations.
 
 ## Relevant existing SoftEther components

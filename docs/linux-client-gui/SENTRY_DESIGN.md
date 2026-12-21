@@ -1,0 +1,284 @@
+# SoftEther VPN Sentry — Linux design
+
+This document describes the planned installed Sentry service and its security
+boundary. It is a design, not a claim that the current preview has these
+protections. The prototype is a per-user process using a private Unix socket and
+`pkexec` for SoftEther service start/stop; it is not a system service and does
+not manage routes, DNS, or firewall rules. The present behavior is recorded in
+the [Sentry README](../../linux-client-gui/sentry/README.md).
+
+## Goals and boundaries
+
+Sentry is the small, privileged Linux companion for the GUI. It supervises and
+controls the existing SoftEther VPN Client (`vpnclient`) and, in later stages,
+owns narrowly scoped adapter, route, DNS, and firewall operations. It does not
+implement the VPN protocol or replace SoftEther.
+
+The GUI remains an unprivileged user application. It can request fixed actions
+and display Sentry's structured status; Sentry independently validates requests
+and is the authority for service, VPN, and protection state. A GUI crash or a
+lost GUI connection must not stop Sentry, clear network state, or release a
+firewall lock.
+
+## Threat model
+
+### Assets to protect
+
+- The user's existing firewall policy and network configuration.
+- The VPN endpoint route, VPN adapter address, future tunnel routes, and DNS
+  settings that Sentry may change.
+- The integrity of any Sentry-owned firewall rules and rollback journal.
+- SoftEther account configuration and certificate pins.
+- VPN credentials and logs, if custom password or certificate authentication is
+  added later.
+
+### Callers and risks
+
+- **Authorized desktop user:** can ask Sentry to start/stop the VPN Client,
+  connect/disconnect the app-managed profile, and later enable or release
+  protection. This is an intentional capability granted by installation.
+- **Other local users:** must not be able to call Sentry or alter its state,
+  socket, journal, pin store, or firewall table unless explicitly authorized.
+- **Compromised GUI or same-user process:** can send malformed or repeated
+  requests and can use every action granted to that desktop account. Sentry
+  must validate all fields, serialize state-changing operations, enforce
+  timeouts, use fixed executable paths and fixed verbs, and never accept shell
+  text or arbitrary command arguments.
+- **Untrusted VPN Gate relay:** controls DHCP and other remote network data and
+  may observe or log traffic. Treat all relay-provided addresses and options as
+  untrusted. Keep encryption and SoftEther certificate verification enabled;
+  first-use pinning is trust-on-first-use and does not authenticate the first
+  certificate independently.
+- **Sentry or host failure:** systemd restart, Sentry crash, `vpnclient` exit,
+  suspend/resume, link loss, and reboot can interrupt an operation. The service
+  must reconcile persisted state before claiming protection or removing any
+  restriction.
+
+### Existing SoftEther management exposure
+
+The current prototype calls the local SoftEther management interface through
+`vpncmd`. The SoftEther Client service is a separate local daemon, and its
+management access must be reviewed before this GUI is installed for multiple
+users. In particular, determine whether the installed client requires a
+management password and whether local users can currently change accounts
+without Sentry. A privileged Sentry does not by itself prevent a user from
+bypassing it if `vpncmd` remains directly usable without authentication.
+
+Before release, choose and verify a supported way to protect the SoftEther
+Client management interface. Preferred direction: configure a strong
+management password owned by root and available only to Sentry, if the existing
+SoftEther client supports this safely. Do not put it in the GUI, user INI,
+command-line arguments, debug output, or an ordinary readable file. If the
+client cannot provide this boundary, document that Sentry coordinates the
+client but cannot enforce exclusive control over local account changes.
+
+## Privilege and one-time setup
+
+### User requirement
+
+The normal user flow must not ask for an administrator password every time
+Sentry starts or every time the user presses the SoftEther service Start/Stop
+buttons. Systemd starts and supervises Sentry as a system service. An
+administrator authenticates during installation or initial setup to install
+the service and grant the selected desktop user permission to call its fixed
+API. That permission is persistent across logins and reboots.
+
+The administrator password is entered only into the operating system's normal
+package or authorization prompt. Sentry and the GUI never collect, save, replay,
+or log it. Package managers may handle the one elevated installation session;
+package scripts must not store credentials or launch an interactive prompt that
+cannot be serviced by the package manager. Adding the user to a group may
+require logging out and back in before the permission takes effect.
+
+### Recommended installed model
+
+- Run `softether-sentry.service` as a root-owned system service under systemd.
+- Expose a narrow system D-Bus interface. Restrict method calls to a dedicated
+  `softether-sentry` group or an equivalent reviewed Polkit policy. Grant the
+  group to the selected local user at install/setup time.
+- Use D-Bus peer credentials and authorization policy as defense in depth.
+  Authorization applies to fixed methods, not to arbitrary commands.
+- Do not use broad passwordless sudo rules, run the GUI as root, or ask the
+  user to type a password each time a service action is requested.
+- Keep systemd restart/supervision independent of the GUI process. The service
+  should be enabled for boot so the API is available without a GUI-triggered
+  authentication prompt. This alone must not enable VPN routing or lockdown.
+
+The development preview's per-user `pkexec` calls are temporary. They are
+expected to prompt and do not meet the installed-product experience above.
+
+## GUI-to-Sentry API
+
+The installed API should be a versioned system D-Bus interface with structured
+arguments and results. The current versioned newline JSON Unix socket is a
+development protocol, not the installed security boundary.
+
+Initial fixed methods:
+
+| Method | Purpose and validation |
+| --- | --- |
+| `GetStatus` | Return Sentry, SoftEther service, profile, adapter, and protection states with timestamps and explicit unknown/error states. |
+| `StartClient` / `StopClient` | Start or stop only the existing SoftEther VPN Client service. Report an already-running/stopped result as success; do not kill unrelated SoftEther services. |
+| `ConnectVpnGate` | Accept a validated IPv4 endpoint, port, approved fingerprint, and fixed VPN Gate defaults. Never accept a command, executable, profile path, or arbitrary SoftEther command. |
+| `DisconnectVpnGate` | Disconnect only the app-managed profile and clean only state owned by this app. |
+| `TrustVpnGateCertificate` | Record an explicit user's first-use approval for the exact endpoint and fingerprint after validation. |
+| `EnableProtection` / `ReleaseProtection` | Add only after firewall implementation and its release gate. Release must be explicit and remove only Sentry-owned rules. |
+
+Every method must have request bounds, type/range validation, a timeout, a
+structured result code, and tests for success, failure, malformed input,
+authorization failure, and concurrent actions. Passwords must never appear in
+method arguments that are logged, process arguments, or debug output. If
+password-based profiles are implemented, use the desktop secret store and a
+reviewed secret handoff to Sentry.
+
+The GUI treats Sentry as the source of truth, reconciles its view after service
+restart or reconnection, and labels stale status as unknown. Loss of the GUI
+heartbeat is an event for Sentry to report; it must not by itself release a
+lock. Sentry must continue its own health checks and protection policy.
+
+The GUI's terminal-style activity log records meaningful state transitions and
+Sentry/service changes once, with timestamps. Debug mode adds transition source,
+request/result context, and other non-secret details; unchanged heartbeat polls
+must not flood the log. Both routine and debug output must redact credentials,
+authentication payloads, and secret material. Avoid logging raw DHCP-provided
+options beyond the fields explicitly needed for diagnosis.
+
+## SoftEther operations
+
+Use the existing Linux `vpnclient` service. Keep the prototype on a fixed,
+validated `vpncmd` command set while behavior is being learned. Prefer the
+existing SoftEther client-management API in `src/Cedar/Client.h` for the
+installed service if it provides the needed operations and lifecycle. This
+avoids parsing localized terminal output and gives Sentry structured results;
+it does not require rewriting the VPN engine.
+
+Service start/stop and VPN account connect/disconnect are distinct operations.
+Starting the client service must not silently stop unrelated SoftEther services
+or connect an account. A VPN session being established is not proof that the
+adapter has an address, routes use the tunnel, DNS is private, or traffic is
+protected. Report those states separately.
+
+## State, files, and ownership
+
+| Data | Planned location and owner | Policy |
+| --- | --- | --- |
+| Sentry executable and D-Bus policy | System package paths, root-owned | Read-only to ordinary users. Fixed absolute paths in service configuration. |
+| Runtime socket / D-Bus name | systemd runtime under `/run` | Created by the service; removed automatically when the service stops. No user-writable parent directory. |
+| Network-change journal | `/var/lib/softether-sentry/`, root-owned, mode `0700` | Records only changes Sentry made, such as interface/address, relay route, tunnel routes, DNS state, and firewall table identifier. Write atomically before/after operations as designed. |
+| Certificate pin store | Root-owned Sentry state, mode `0600` or stricter | GUI can request an explicit trust decision but cannot edit the store directly. Pin is keyed by endpoint and port and stores the fingerprint and approval time. |
+| Logs | systemd journal | Structured, bounded, and redacted. Never log passwords, secret material, full authentication payloads, or user traffic contents. |
+| User preferences and favorites | Per-user XDG config/data paths | GUI-owned; never used as authority for privileged Sentry state. |
+
+The journal is a recovery record, not a source of permission to make broad
+changes. On startup, Sentry validates its version, ownership, paths, interface,
+and rule identifiers before acting. It removes or restores only entries it can
+prove it created. If the record is corrupt or ownership is wrong, it reports an
+uncertain state and does not flush global routes or firewall rules.
+
+## systemd service hardening
+
+The installed service should use a dedicated unit with restart-on-failure,
+controlled shutdown, and only the privileges needed for enabled features.
+Review hardening settings such as `NoNewPrivileges`, `ProtectSystem`,
+`ProtectHome`, `PrivateTmp`, `ProtectKernelTunables`, `ProtectControlGroups`,
+`RestrictSUIDSGID`, `LockPersonality`, syscall filtering, and capability bounds.
+The final settings depend on the selected DHCP and firewall backends. Grant
+`CAP_NET_ADMIN` only when Sentry owns interface/routes/firewall work; grant
+`CAP_NET_RAW` only if a chosen DHCP or probe implementation needs it. Use fixed
+absolute paths and timeouts for all child processes. Do not assume sandboxing
+options are compatible without exercising them on target distributions.
+
+## Firewall and network stages
+
+Sentry must not change routes, DNS, or firewall policy as a side effect of the
+current service-control milestone. Add network ownership in stages:
+
+1. Complete the manual address-only DHCP experiment and select a supported
+   backend. Treat the remote lease as untrusted; ignore routes and DNS in the
+   first address-only step and record only the adapter address Sentry applies.
+2. Add address acquisition, renewal, release, and crash cleanup with a
+   root-owned journal and distinct `session`, `adapter`, `dhcp`, and
+   `reachability` status outcomes. Keep the UI at “connected, routing
+   unverified.”
+3. Design and test relay host routes, tunnel routes, DNS, IPv6, rollback, and
+   egress verification independently. Never delete the existing default route
+   without a proven rollback design.
+4. Only after route, DNS, egress, and failure handling pass, design lockdown.
+   Detect supported firewall managers and refuse lockdown when safe coexistence
+   is uncertain. Use a clearly named Sentry-owned nftables table, never flush
+   existing rules, and test in a VM or network namespace.
+
+When lockdown is active, tunnel or GUI loss must not silently restore ordinary
+internet. Sentry keeps the lock until the tunnel is independently verified or
+the user explicitly releases protection. Reboot, crash recovery, suspend/resume,
+and a restart of `vpnclient` must each have a specified and tested outcome
+before the feature is described as a kill switch.
+
+## Install, upgrade, and uninstall
+
+The planned packages are `softether-gui` and `softether-sentry`, with the GUI
+depending on the existing SoftEther VPN Client package or a supported bundled
+client component. Debian/Ubuntu packaging is the first target.
+
+At install/setup, the administrator authorizes the package operation once and
+chooses the local user who can control Sentry. Installation creates the group
+or policy, installs the systemd unit and D-Bus policy, and enables Sentry. It
+does not connect to a VPN or enable lockdown. After setup, normal application
+launch, status refresh, SoftEther service Start/Stop, and VPN Connect/Disconnect
+use the authorized API without repeated administrator password prompts.
+
+Upgrades preserve validated Sentry-owned state and migrate journals explicitly.
+An incompatible journal must not be guessed at. Uninstall stops and disables
+Sentry, removes only package-owned unit/policy files, and handles its own
+firewall table or routes only when their ownership is positively identified.
+Never flush user firewall policy. Ask before deleting retained pins or
+diagnostic state when preservation is safer. Removing the Sentry group must
+not remove unrelated users or files.
+
+## Decisions and release gates
+
+### Proposed decisions
+
+- **Installed transport:** system D-Bus, authorized by a dedicated group or
+  equivalent Polkit rule. Keep the current Unix socket for the development
+  preview only.
+- **Installed privilege model:** root-owned systemd service, auto-started and
+  supervised; one administrator authorization during installation/setup grants
+  the selected user persistent access to fixed methods. No repeated password
+  prompt for routine actions; no stored administrator password.
+- **Network privilege:** defer route, DNS, and firewall privileges until their
+  own backend and rollback designs are accepted. The address-only experiment
+  may use a one-shot development authorization, but it must not set the
+  installed service model.
+- **Firewall:** nftables is the candidate implementation backend, but only for
+  a Sentry-owned table after coexistence detection. No firewall work is part of
+  the current prototype.
+- **Credential storage:** no password-authenticated profiles in the first
+  network milestone. Later use the desktop Secret Service and a protected
+  Sentry handoff.
+
+### Unresolved decisions
+
+- Confirm the SoftEther Client management-password capability and how to
+  prevent local bypass of Sentry without disrupting existing users.
+- Choose the D-Bus object/interface names, method signatures, group name, and
+  policy behavior for multiple desktop users.
+- Decide whether pins are shared system-wide or namespaced by Linux user, and
+  how the GUI receives an explicit trust prompt result.
+- Select a DHCP backend after the manual test and supported-distribution
+  review.
+- Define reboot behavior for active lockdown and how recovery handles stale or
+  partially applied state.
+- Define supported firewall manager combinations and behavior when detection
+  is ambiguous.
+
+### Required before “protected” status
+
+- Independent tests for API validation, authorization, service restart,
+  crashes, malformed/stale state, rollback, and concurrent requests.
+- Route and DNS verification, IPv4/IPv6 egress checks, and leak tests in a VM
+  or network namespace.
+- Demonstrated coexistence with supported firewall managers without modifying
+  their existing rules.
+- Review by someone other than the implementation author before calling the
+  kill-switch behavior protective.

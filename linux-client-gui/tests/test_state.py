@@ -59,7 +59,8 @@ class ConnectionStateMachineTests(unittest.TestCase):
         self.assertFalse(state.connection_action_pending)
         state.observe("running", "disconnected")
         self.assertEqual(state.phase, ConnectionPhase.STARTING_SERVICE)
-        state.finish()
+        state.complete_service_start()
+        self.assertEqual(state.phase, ConnectionPhase.IDLE)
         self.assertIs(state.take_queued_connect(), selected)
         self.assertIsNone(state.take_queued_connect())
 
@@ -69,9 +70,34 @@ class ConnectionStateMachineTests(unittest.TestCase):
         self.assertEqual(state.phase, ConnectionPhase.SERVICE_STOPPED)
         self.assertFalse(state.connected)
 
+    def test_connected_property_tracks_observed_vpn_state_during_operations(self):
+        state = ConnectionStateMachine()
+        state.observe("running", "connected")
+        self.assertTrue(state.connected)
+
+        state.begin("disconnect_vpngate")
+        self.assertTrue(state.connected)
+        state.observe("running", "disconnected")
+        self.assertFalse(state.connected)
+        self.assertEqual(state.phase, ConnectionPhase.DISCONNECTING)
+
+        state.complete_disconnect()
+        self.assertFalse(state.connected)
+        self.assertEqual(state.phase, ConnectionPhase.IDLE)
+
     def test_rejects_unknown_operations(self):
         with self.assertRaisesRegex(ValueError, "Unsupported connection operation"):
             ConnectionStateMachine().begin("run_arbitrary_command")
+
+    def test_rejects_overlapping_or_phase_invalid_operations(self):
+        state = ConnectionStateMachine()
+        state.begin("start_client")
+        with self.assertRaisesRegex(RuntimeError, "already in progress"):
+            state.begin("connect_vpngate", server())
+
+        state.finish()
+        with self.assertRaisesRegex(RuntimeError, "Cannot begin disconnect_vpngate"):
+            state.begin("disconnect_vpngate")
 
 
 if __name__ == "__main__":

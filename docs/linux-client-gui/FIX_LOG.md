@@ -46,6 +46,30 @@ This is a user-facing record of notable fixes and behavior changes. It is not a 
 - Added a dedicated user message when Sentry reports another action is already running.
 - Verification: 60 GUI tests pass, Ruff and the configured mypy check pass, and the changed Python modules compile. The DHCP/address, route, DNS, and firewall behavior is unchanged.
 
+## 2026-12-21 — Address-only DHCP experiment helper
+
+- Added `linux-client-gui/sentry/dhclient_address_hook.py` as a manual ISC dhclient hook prototype, separate from the GUI and Sentry monitor.
+- The hook accepts only the app's current `vpn_vpngate` adapter, validates the lease IPv4 address and contiguous `/8`–`/30` mask, and rejects overlaps with local IPv4 networks/routes or the configured VPN relay.
+- BOUND/RENEW/REBIND/REBOOT events apply or replace only the adapter's IPv4 address. EXPIRE/FAIL/RELEASE/STOP remove only the prior lease address. DHCP routes, DNS, and all other lease options are ignored.
+- Added fake-runner tests for address apply, overlap rejection, invalid masks, release, and interface/event scoping.
+- This helper has not been run against a live adapter and is not connected to the GUI or Sentry. Gateway reachability, renewal/release against the live server, and repeat-relay checks remain outstanding. No system routes or DNS were changed.
+
+## 2026-12-21 — Sentry installed-service design
+
+- Added `docs/linux-client-gui/SENTRY_DESIGN.md` to define the planned threat model, fixed GUI-to-Sentry API, SoftEther management boundary, root-owned state, systemd hardening, staged network ownership, and install/upgrade/uninstall behavior.
+- Recorded the user experience requirement that administrator authorization happens during installation or initial setup, then a persistent narrow policy lets the selected user start Sentry and use approved service controls without repeated password prompts. The administrator password is never stored.
+- Marked system D-Bus with a dedicated group or equivalent policy as the proposed installed transport. The current per-user Unix socket and `pkexec` prototype remains unchanged.
+- Documented the open question of securing SoftEther's local management interface so ordinary users cannot bypass Sentry, and the release gates before any protected status.
+- This documentation does not install a system service, change authorization policy, configure routes/DNS, or modify firewall rules.
+
+## 2026-12-21 — Phase-based safety status and transition logging
+
+- Added `SafetyDashboard.show_phase(...)` as the single renderer for the protection card's phase label, explanation, and indicator color. It preserves the explicit “connected, routing unverified” wording and can display an adapter address when a later phase provides one. Removed the duplicate string-to-display mapping from the main window.
+- The GUI now logs each observed connection-phase transition once, including user-triggered and Sentry-reported changes. Debug mode adds the transition source and client/VPN/pending-action state; unchanged heartbeats do not repeat transition entries.
+- Removed the duplicate `_connected` state flag; the state machine derives connection state from its observed VPN status. Added a typed `ConnectionAction` enum and an allowed-operation-phase table that rejects overlapping and invalid disconnect operations. A successful service-start result now updates the service state immediately instead of waiting for the next heartbeat.
+- Added state and offscreen dashboard tests for service-start reconciliation, observed connection state, phase text, detail, and indicator color.
+- This is still UI state reporting only. It does not verify routes, DNS, traffic egress, or firewall protection.
+
 ## Claude recommendation #7 — Complete
 
 **Status: Complete.** The GUI now has the explicit connection state machine in `state.py`, Sentry startup/request/response coordination in `sentry_controller.py`, and separate widgets for the safety dashboard, server browser, details, and activity log. Connection confirmation and error dialogs are grouped in `widgets/connection_prompts.py`. Catalog parsing, persistence, sorting, and formatting are also outside the main window.

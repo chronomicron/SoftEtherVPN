@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 from catalog import CSV_URL, Server, fetch_catalog, fetch_softether_ports
 from formatters import format_number, format_speed, format_timestamp, format_uptime
 from sentry_controller import SentryController
-from state import ConnectionStateMachine
+from state import ConnectionPhase, ConnectionStateMachine
 from storage import CatalogStorage
 from widgets.activity_log import ActivityLogPanel
 from widgets.connection_prompts import ConnectionPrompts
@@ -132,10 +132,12 @@ class ServerBrowser(QMainWindow):
         self.sentry_controller.queued_connect_ready.connect(self._resume_queued_connection)
         self._last_sentry_state: str | None = None
         self._seen_sentry_event_ids: set[str] = set()
+        self._last_logged_phase: ConnectionPhase | None = None
 
         self._load_favorites()
         self._load_cache()
         self._build_ui()
+        self._sync_connection_phase(log_transition=False)
         saved_geometry = self.settings.value("window/geometry")
         if saved_geometry:
             self.restoreGeometry(saved_geometry)
@@ -315,7 +317,6 @@ class ServerBrowser(QMainWindow):
         )
         panel.stop_service_requested.connect(self._confirm_stop_softether_service)
         for name in (
-            "protection_value", "protection_detail", "protection_dot",
             "sentry_value", "sentry_detail", "sentry_dot",
             "vpn_value", "vpn_detail", "vpn_dot",
             "firewall_value", "firewall_detail", "firewall_dot",
@@ -361,26 +362,9 @@ class ServerBrowser(QMainWindow):
         )
 
         client_changed, vpn_changed = self.connection_state.observe(client_state, vpn_state)
+        self._sync_connection_phase("Sentry heartbeat")
         if not self.connection_state.connection_action_pending:
             self.disconnect_button.setEnabled(self.connection_state.connected)
-            if self.connection_state.connected:
-                self.protection_value.setText("Unverified")
-                self.protection_detail.setText(
-                    "The app-managed VPN Gate profile is connected; system routing and firewall protection are not verified."
-                )
-                self.protection_dot.setStyleSheet("color: #ffd166; font-size: 13pt;")
-            elif vpn_state == "connecting":
-                self.protection_value.setText("Connecting")
-                self.protection_detail.setText(
-                    "SoftEther has not reported an established VPN session yet."
-                )
-                self.protection_dot.setStyleSheet("color: #ffd166; font-size: 13pt;")
-            elif vpn_state == "disconnected" or client_state == "stopped":
-                self.protection_value.setText("Unavailable")
-                self.protection_detail.setText(
-                    "The app-managed VPN Gate profile is not connected. System routes and firewall are not managed."
-                )
-                self.protection_dot.setStyleSheet("color: #ffd166; font-size: 13pt;")
 
         if client_changed:
             self._append_log(f"Sentry detected SoftEther VPN Client service {client_state}.")
@@ -415,6 +399,29 @@ class ServerBrowser(QMainWindow):
         if self._last_sentry_state != "offline":
             self._append_log(f"Sentry monitor unavailable: {reason}", "WARN")
             self._last_sentry_state = "offline"
+
+    def _sync_connection_phase(
+        self,
+        source: str = "",
+        *,
+        log_transition: bool = True,
+    ) -> None:
+        phase = self.connection_state.phase
+        self.safety_dashboard.show_phase(phase)
+        previous = self._last_logged_phase
+        self._last_logged_phase = phase
+        if not log_transition or previous == phase:
+            return
+
+        previous_label = previous.name.replace("_", " ").title() if previous else "Initial"
+        current_label = phase.name.replace("_", " ").title()
+        self._append_log(f"Connection state changed: {current_label}.")
+        self._debug_log(
+            f"Connection phase transition: {previous_label} -> {current_label}; "
+            f"source={source or 'state update'}, client={self.connection_state.client_status}, "
+            f"vpn={self.connection_state.vpn_status}, "
+            f"pending={self.connection_state.pending_action or 'none'}."
+        )
 
     def _append_log(self, message: str, level: str = "INFO") -> None:
         if not hasattr(self, "log_output"):
@@ -491,6 +498,7 @@ class ServerBrowser(QMainWindow):
         if self.sentry_controller.busy:
             return
         self.connection_state.begin("connect_vpngate", server)
+        self._sync_connection_phase("connect request")
         self.connect_button.setEnabled(False)
         self.disconnect_button.setEnabled(False)
         self.start_service_button.setEnabled(False)
@@ -527,6 +535,7 @@ class ServerBrowser(QMainWindow):
             return
         self._debug_log("GUI button click: Disconnect app-managed VPN Gate profile.")
         self.connection_state.begin("disconnect_vpngate")
+        self._sync_connection_phase("disconnect request")
         self.connect_button.setEnabled(False)
         self.disconnect_button.setEnabled(False)
         self.start_service_button.setEnabled(False)
@@ -548,6 +557,7 @@ class ServerBrowser(QMainWindow):
         is_start = action == "start_client"
         self._debug_log(f"GUI -> Sentry service request: {action}.")
         self.connection_state.begin(action)
+        self._sync_connection_phase(f"{action} request")
         self.start_service_button.setEnabled(False)
         self.stop_service_button.setEnabled(False)
         self.connect_button.setEnabled(False)
@@ -573,6 +583,7 @@ class ServerBrowser(QMainWindow):
         self.disconnect_button.setEnabled(self.connection_state.connected)
         self.disconnect_button.setText("Disconnect")
         self.connection_state.finish()
+        self._sync_connection_phase("Sentry action completed")
 
     def _on_service_action_result(self, result: dict[str, object]) -> None:
         self._debug_log(f"GUI <- Sentry service action result: {result!r}")
@@ -595,9 +606,8 @@ class ServerBrowser(QMainWindow):
             )
             if not is_start:
                 self.connection_state.complete_service_stop()
-                self.protection_value.setText("Unavailable")
-                self.protection_detail.setText("No VPN connection is monitored.")
-                self.protection_dot.setStyleSheet("color: #ffd166; font-size: 13pt;")
+            else:
+                self.connection_state.complete_service_start()
             self._finish_sentry_action()
         else:
             self.vpn_value.setText("Start failed" if is_start else "Stop failed")
@@ -628,6 +638,7 @@ class ServerBrowser(QMainWindow):
             server = self.connection_state.pending_server
             endpoint = f"{result.get('server_ip', server.ip if server else '')}:{result.get('port', '')}"
             self.connection_state.complete_connect()
+            self._sync_connection_phase("VPN connection result")
             certificate_fingerprint = str(result.get("certificate_sha256", ""))
             if server is not None and certificate_fingerprint:
                 self.settings.setValue(
@@ -637,19 +648,12 @@ class ServerBrowser(QMainWindow):
             self.vpn_value.setText("Running")
             self.vpn_detail.setText(f"VPN Gate session connected: {endpoint}")
             self.vpn_dot.setStyleSheet("color: #62d98c; font-size: 13pt;")
-            self.protection_value.setText("Unverified")
-            self.protection_detail.setText(
-                "VPN session connected; traffic routing and firewall protection are not verified."
-            )
-            self.protection_dot.setStyleSheet("color: #ffd166; font-size: 13pt;")
             self._append_log(f"Sentry connected to VPN Gate: {message}")
             self._finish_sentry_action()
             return
         if result.get("ok") is True and action == "disconnect_vpngate":
             self.connection_state.complete_disconnect()
-            self.protection_value.setText("Unavailable")
-            self.protection_detail.setText("No VPN connection is monitored.")
-            self.protection_dot.setStyleSheet("color: #ffd166; font-size: 13pt;")
+            self._sync_connection_phase("VPN disconnection result")
             self._append_log(f"Sentry disconnected VPN Gate: {message}")
             self._finish_sentry_action()
             return

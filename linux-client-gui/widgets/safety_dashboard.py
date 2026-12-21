@@ -6,6 +6,52 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout
 
+from state import ConnectionPhase
+
+
+_PHASE_PRESENTATION = {
+    ConnectionPhase.UNKNOWN: (
+        "Unknown",
+        "Sentry status is unavailable or has not been checked.",
+        "#ffd166",
+    ),
+    ConnectionPhase.SERVICE_STOPPED: (
+        "Unavailable",
+        "The SoftEther VPN Client service is stopped. Start it before connecting.",
+        "#ff7474",
+    ),
+    ConnectionPhase.IDLE: (
+        "Unavailable",
+        "The VPN is not connected. System routes and firewall are not managed.",
+        "#ffd166",
+    ),
+    ConnectionPhase.STARTING_SERVICE: (
+        "Starting service",
+        "Waiting for the SoftEther VPN Client service to start.",
+        "#ffd166",
+    ),
+    ConnectionPhase.STOPPING_SERVICE: (
+        "Stopping service",
+        "The active VPN session may end when the service stops.",
+        "#ffd166",
+    ),
+    ConnectionPhase.CONNECTING: (
+        "Connecting",
+        "SoftEther has not reported an established VPN session yet.",
+        "#ffd166",
+    ),
+    ConnectionPhase.CONNECTED_UNVERIFIED: (
+        "Unverified",
+        "VPN session connected; traffic routing and firewall protection are not verified.",
+        "#ffd166",
+    ),
+    ConnectionPhase.DISCONNECTING: (
+        "Disconnecting",
+        "Waiting for SoftEther to disconnect the app-managed VPN profile.",
+        "#ffd166",
+    ),
+}
+
 
 class SafetyDashboard(QFrame):
     start_service_requested = Signal()
@@ -72,6 +118,22 @@ class SafetyDashboard(QFrame):
             "#b2c2d1",
         )
         layout.addLayout(cards)
+
+    def show_phase(
+        self,
+        phase: ConnectionPhase,
+        detail: str | None = None,
+        address: str | None = None,
+    ) -> None:
+        """Render the safety card from the explicit connection state."""
+        value, phase_detail, color = _PHASE_PRESENTATION[phase]
+        if detail:
+            phase_detail = detail
+        if address:
+            phase_detail = f"{phase_detail} VPN adapter address: {address}."
+        self.protection_value.setText(value)
+        self.protection_detail.setText(phase_detail)
+        self.protection_dot.setStyleSheet(f"color: {color}; font-size: 13pt;")
 
     @staticmethod
     def _add_card(

@@ -1,6 +1,6 @@
 # SoftEther VPN Linux Client GUI
 
-For what runs today, see the [prototype usage guide](../../linux-client-gui/README.md). Planned milestones are in the [roadmap](ROADMAP.md), and implemented fixes and behavior changes are recorded in the [fix log](FIX_LOG.md).
+For what runs today, see the [prototype usage guide](../../linux-client-gui/README.md). Planned milestones are in the [roadmap](ROADMAP.md), the installed service boundary is described in the [Sentry design](SENTRY_DESIGN.md), and implemented fixes and behavior changes are recorded in the [fix log](FIX_LOG.md).
 
 ## Status
 
