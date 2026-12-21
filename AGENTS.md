@@ -34,6 +34,8 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/tests/test_storage.py` — tests for catalog and favorite persistence and malformed-file fallback.
 - `linux-client-gui/tests/test_state.py` — state-machine phase, operation, and queued-connect transition tests.
 - `linux-client-gui/tests/test_sentry_controller.py` — tests for serialized Sentry action dispatch, response routing, and thread cleanup.
+- `linux-client-gui/tests/test_monitor_requests.py` — tests for Sentry API validation, message bounds, same-user checks, and action-lock responses.
+- `linux-client-gui/tests/test_monitor_connect.py` — tests for Sentry VPN profile setup, certificate probing, service control, disconnect, and batch result handling.
 - `linux-client-gui/tests/test_vpncmd_parsers.py` — tests for SoftEther output parsing using redacted user-provided fixtures.
 - `linux-client-gui/tests/fixtures/` — small SoftEther output excerpts used by parser tests; provenance and omissions are documented in its README.
 - `linux-client-gui/requirements-dev.txt` and `linux-client-gui/pyproject.toml` — GUI test/lint/type-check dependencies and tool configuration.

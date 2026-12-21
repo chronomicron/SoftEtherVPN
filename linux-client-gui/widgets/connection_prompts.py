@@ -124,6 +124,9 @@ class ConnectionPrompts:
     def show_sentry_unavailable(self, message: str) -> None:
         QMessageBox.warning(self.parent, "Could not contact Sentry", message)
 
+    def show_action_in_progress(self, message: str) -> None:
+        QMessageBox.information(self.parent, "SoftEther action already running", message)
+
     @staticmethod
     def _format_fingerprint(fingerprint: str) -> str:
         return ":".join(

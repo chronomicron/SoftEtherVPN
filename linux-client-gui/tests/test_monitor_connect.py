@@ -1,0 +1,231 @@
+import hashlib
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, Mock, patch
+
+import pytest
+
+from sentry.monitor import MonitorState
+
+
+FIXTURES = Path(__file__).parent / "fixtures" / "vpncmd"
+SERVER_IP = "192.0.2.10"
+CERTIFICATE_PEM = "-----BEGIN CERTIFICATE-----\nZm9v\n-----END CERTIFICATE-----\n"
+CERTIFICATE_DER = b"fixture certificate"
+FINGERPRINT = hashlib.sha256(CERTIFICATE_DER).hexdigest()
+
+
+def fixture(name: str) -> str:
+    return (FIXTURES / name).read_text(encoding="utf-8")
+
+
+def connected_state() -> MonitorState:
+    state = MonitorState()
+    status_responses = iter(
+        [
+            {"ok": True, "message": fixture("account_status_connected.txt")},
+            {"ok": True, "message": fixture("account_status_connected.txt")},
+        ]
+    )
+
+    def run_vpncmd(arguments, **_kwargs):
+        if arguments[0] == "NicList":
+            return {
+                "ok": True,
+                "message": "Virtual Network Adapter Name | VPNGate\n",
+            }
+        if arguments[0] == "AccountList":
+            return {
+                "ok": True,
+                "message": "VPN Connection Setting Name | SoftEtherGUI\n",
+            }
+        if arguments[0] == "AccountStatusGet":
+            return next(status_responses)
+        raise AssertionError(f"Unexpected vpncmd command: {arguments[0]}")
+
+    state._run_vpncmd = Mock(side_effect=run_vpncmd)  # type: ignore[method-assign]
+    state._run_vpncmd_batch = Mock(  # type: ignore[method-assign]
+        return_value={
+            "ok": True,
+            "message": "The command completed successfully.",
+        }
+    )
+    return state
+
+
+def patch_certificate_probe():
+    return (
+        patch.object(MonitorState, "_read_server_certificate", return_value=CERTIFICATE_PEM),
+        patch("sentry.monitor.ssl.PEM_cert_to_DER_cert", return_value=CERTIFICATE_DER),
+    )
+
+
+@pytest.mark.parametrize(
+    ("server_ip", "fingerprint", "port", "expected_code"),
+    [
+        ("not-an-ip", None, 443, "invalid_server"),
+        (SERVER_IP, "not-a-fingerprint", 443, "invalid_fingerprint"),
+        (SERVER_IP, None, 65536, "invalid_port"),
+        (SERVER_IP, None, True, "invalid_port"),
+    ],
+)
+def test_connect_rejects_invalid_arguments_without_running_vpncmd(
+    server_ip, fingerprint, port, expected_code
+):
+    state = connected_state()
+
+    result = state.connect_vpngate(server_ip, fingerprint, port)
+
+    assert result["code"] == expected_code
+    state._run_vpncmd.assert_not_called()  # type: ignore[attr-defined]
+
+
+def test_connect_requires_explicit_approval_for_first_certificate_use():
+    state = connected_state()
+    get_certificate, decode_certificate = patch_certificate_probe()
+
+    with get_certificate, decode_certificate:
+        result = state.connect_vpngate(SERVER_IP, port=443)
+
+    assert result["code"] == "server_certificate_confirmation_required"
+    assert result["certificate_sha256"] == FINGERPRINT
+    assert state._run_vpncmd.call_count == 1  # type: ignore[attr-defined]
+    state._run_vpncmd_batch.assert_not_called()  # type: ignore[attr-defined]
+
+
+def test_connect_builds_anonymous_pinned_profile_and_waits_for_session():
+    state = connected_state()
+    get_certificate, decode_certificate = patch_certificate_probe()
+
+    with get_certificate, decode_certificate:
+        result = state.connect_vpngate(SERVER_IP, FINGERPRINT, 443)
+
+    assert result["ok"] is True
+    assert result["server_ip"] == SERVER_IP
+    assert result["port"] == 443
+    state._run_vpncmd_batch.assert_called_once()  # type: ignore[attr-defined]
+    commands = state._run_vpncmd_batch.call_args.args[0]  # type: ignore[attr-defined]
+    assert ["AccountDisconnect", "SoftEtherGUI"] in commands
+    assert ["AccountSet", "SoftEtherGUI", f"/SERVER:{SERVER_IP}:443", "/HUB:VPNGATE"] in commands
+    assert ["AccountNicSet", "SoftEtherGUI", "/NICNAME:VPNGate"] in commands
+    assert ["AccountAnonymousSet", "SoftEtherGUI"] in commands
+    assert ["AccountEncryptEnable", "SoftEtherGUI"] in commands
+    assert ["AccountServerCertEnable", "SoftEtherGUI"] in commands
+    assert ["AccountConnect", "SoftEtherGUI"] in commands
+
+
+def test_connect_reports_failed_profile_batch():
+    state = connected_state()
+    state._run_vpncmd_batch.return_value = {  # type: ignore[attr-defined]
+        "ok": False,
+        "message": "vpncmd command failed",
+    }
+    get_certificate, decode_certificate = patch_certificate_probe()
+
+    with get_certificate, decode_certificate:
+        result = state.connect_vpngate(SERVER_IP, FINGERPRINT, 443)
+
+    assert result["code"] == "profile_failed"
+    assert "failed" in result["details"]
+
+
+def test_disconnect_uses_unprivileged_vpncmd_and_reports_result():
+    state = MonitorState()
+    state._run_vpncmd = Mock(return_value={"ok": True, "message": "Disconnected."})  # type: ignore[method-assign]
+
+    result = state.disconnect_vpngate()
+
+    assert result["ok"] is True
+    state._run_vpncmd.assert_called_once_with(  # type: ignore[attr-defined]
+        ["AccountDisconnect", "SoftEtherGUI"], privileged=False
+    )
+
+
+def test_disconnect_reports_vpncmd_failure():
+    state = MonitorState()
+    state._run_vpncmd = Mock(  # type: ignore[method-assign]
+        return_value={"ok": False, "message": "SoftEther management error."}
+    )
+
+    result = state.disconnect_vpngate()
+
+    assert result["code"] == "disconnect_failed"
+    assert result["details"] == "SoftEther management error."
+
+
+def test_batch_counts_success_markers_before_truncating_long_output(tmp_path):
+    binary = tmp_path / "vpncmd"
+    binary.touch()
+    (tmp_path / "hamcore.se2").touch()
+    state = MonitorState()
+    stdout = "The command completed successfully.\n" + ("x" * 7000)
+    completed = SimpleNamespace(returncode=0, stdout=stdout)
+
+    with patch("sentry.monitor.shutil.which", return_value=str(binary)), patch(
+        "sentry.monitor.subprocess.run", return_value=completed
+    ):
+        result = state._run_vpncmd_batch([["AccountConnect", "SoftEtherGUI"]])
+
+    assert result["ok"] is True
+    assert len(result["message"]) <= 6000
+
+
+@pytest.mark.parametrize(
+    ("return_code", "expected_ok"),
+    [(0, True), (1, False)],
+)
+def test_client_service_control_runs_only_fixed_command(
+    tmp_path, return_code, expected_ok
+):
+    binary = tmp_path / "vpnclient"
+    binary.touch()
+    (tmp_path / "hamcore.se2").touch()
+    state = MonitorState()
+    completed = SimpleNamespace(returncode=return_code, stdout="service output")
+
+    def which(name):
+        return {
+            "vpnclient": str(binary),
+            "pkexec": "/usr/bin/pkexec",
+        }.get(name)
+
+    with patch("sentry.monitor.shutil.which", side_effect=which), patch(
+        "sentry.monitor.os.geteuid", return_value=1000
+    ), patch("sentry.monitor.subprocess.run", return_value=completed) as run:
+        result = state.control_softether_client("start_client")
+
+    assert result["ok"] is expected_ok
+    assert run.call_args.args[0] == ["/usr/bin/pkexec", str(binary), "start"]
+
+
+def test_client_service_control_rejects_unsupported_actions():
+    state = MonitorState()
+
+    with patch("sentry.monitor.subprocess.run") as run:
+        result = state.control_softether_client("run_arbitrary_command")
+
+    assert result["ok"] is False
+    run.assert_not_called()
+
+
+def test_certificate_probe_reads_a_leaf_without_trusting_it():
+    state = MonitorState()
+    context = MagicMock()
+    raw_connection = MagicMock()
+    raw_connection.__enter__.return_value = raw_connection
+    tls_connection = MagicMock()
+    tls_connection.__enter__.return_value = tls_connection
+    context.wrap_socket.return_value = tls_connection
+    tls_connection.getpeercert.return_value = CERTIFICATE_DER
+
+    with patch("sentry.monitor.ssl.SSLContext", return_value=context), patch(
+        "sentry.monitor.socket.create_connection", return_value=raw_connection
+    ), patch("sentry.monitor.ssl.DER_cert_to_PEM_cert", return_value=CERTIFICATE_PEM):
+        certificate = state._read_server_certificate(SERVER_IP, 443)
+
+    assert certificate == CERTIFICATE_PEM
+    assert context.check_hostname is False
+    assert context.verify_mode == 0
+    assert context.minimum_version.name == "TLSv1"
+    context.set_ciphers.assert_called_once_with("ALL:@SECLEVEL=0")
+    context.wrap_socket.assert_called_once_with(raw_connection, server_hostname=SERVER_IP)

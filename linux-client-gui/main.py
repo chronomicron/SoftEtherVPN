@@ -579,6 +579,11 @@ class ServerBrowser(QMainWindow):
         action = str(result.get("action", self.connection_state.pending_action or "start_client"))
         is_start = action == "start_client"
         message = str(result.get("message", "No details returned."))
+        if result.get("code") == "action_in_progress":
+            self._append_log(f"Sentry is busy: {message}", "WARN")
+            self._finish_sentry_action()
+            self.connection_prompts.show_action_in_progress(message)
+            return
         if result.get("ok") is True:
             self.vpn_value.setText("Running" if is_start else "Stopped")
             self.vpn_detail.setText(message)
@@ -614,6 +619,11 @@ class ServerBrowser(QMainWindow):
         action = str(result.get("action", self.connection_state.pending_action or "connect_vpngate"))
         message = str(result.get("message", "No details returned."))
         code = str(result.get("code", ""))
+        if code == "action_in_progress":
+            self._append_log(f"Sentry is busy: {message}", "WARN")
+            self._finish_sentry_action()
+            self.connection_prompts.show_action_in_progress(message)
+            return
         if result.get("ok") is True and action == "connect_vpngate":
             server = self.connection_state.pending_server
             endpoint = f"{result.get('server_ip', server.ip if server else '')}:{result.get('port', '')}"

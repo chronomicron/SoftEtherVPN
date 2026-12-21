@@ -37,6 +37,15 @@ This is a user-facing record of notable fixes and behavior changes. It is not a 
 - Used `dhclient -sf /bin/true` to observe the lease without applying its address, route, or DNS options. The normal system default route remains a separate concern; DHCP setup still needs to be implemented with a scoped backend and verified before route changes.
 - This confirms DHCP on the tested relay only; VPN Gate relay behavior can vary.
 
+## 2026-12-21 — Sentry review fixes and tests
+
+- Added 21 tests for Sentry request validation, malformed/oversized messages, connection profile commands, certificate approval, service start/stop dispatch, disconnect, action locking, and long command output.
+- Made the local peer-credential check fail closed if `SO_PEERCRED` is unavailable or returns malformed data.
+- Counted `vpncmd` success and error markers from complete stdout before truncating the text shown in logs.
+- Changed the pre-connect TLS probe to read the relay's leaf certificate with a permissive context for fingerprint display only. SoftEther continues to verify the pinned certificate during the VPN connection.
+- Added a dedicated user message when Sentry reports another action is already running.
+- Verification: 60 GUI tests pass, Ruff and the configured mypy check pass, and the changed Python modules compile. The DHCP/address, route, DNS, and firewall behavior is unchanged.
+
 ## Claude recommendation #7 — Complete
 
 **Status: Complete.** The GUI now has the explicit connection state machine in `state.py`, Sentry startup/request/response coordination in `sentry_controller.py`, and separate widgets for the safety dashboard, server browser, details, and activity log. Connection confirmation and error dialogs are grouped in `widgets/connection_prompts.py`. Catalog parsing, persistence, sorting, and formatting are also outside the main window.

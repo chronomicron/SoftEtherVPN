@@ -17,6 +17,8 @@ This roadmap tracks the Linux-first GUI and Sentry prototype. It has no target d
 - **Verified on one VPN Gate relay:** `vpn_vpngate` received a DHCP ACK for `10.211.1.152/16`, gateway `10.211.254.254`, DNS `10.211.254.254` and `8.8.8.8`, with a 3600-second lease. The diagnostic used `/bin/true`, so it observed the lease without applying address, route, or DNS configuration; other relays may differ.
 - **Done:** optional verbose debug logging for GUI actions, Sentry messages, SoftEther command output, and connection probes.
 - **Done:** fixture-based tests for SoftEther `vpncmd` status/table parsing and VPN Gate HTML port extraction, with pytest, Ruff, and mypy checks in GitHub Actions.
+- **Done:** initial Sentry request, connection, service-control, action-lock, and disconnect tests; peer-credential checks now fail closed when unavailable.
+- **Done:** VPN Gate certificate probing can read legacy relay certificates for fingerprint display; SoftEther still performs certificate verification against the approved pin during connection.
 - **Not implemented:** verified system routes, DNS, egress path, firewall lockdown, installed system Sentry, or kill-switch behavior.
 
 ## Next: validate connection behavior across Linux installations

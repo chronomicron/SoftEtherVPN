@@ -1,11 +1,21 @@
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 from catalog import Server
 from widgets.connection_prompts import ConnectionPrompts
 
 
 class ConnectionPromptTests(unittest.TestCase):
+    def test_action_in_progress_uses_a_distinct_information_dialog(self):
+        with patch("widgets.connection_prompts.QMessageBox.information") as information:
+            ConnectionPrompts(object()).show_action_in_progress("Wait for the current action.")
+
+        information.assert_called_once_with(
+            ANY,
+            "SoftEther action already running",
+            "Wait for the current action.",
+        )
+
     def test_certificate_review_returns_approved_fingerprint_and_port(self):
         server = Server("relay", "203.0.113.10", "Japan", "JP")
         dialog = MagicMock()

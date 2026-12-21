@@ -86,6 +86,21 @@ class MonitorState:
         environment["LC_ALL"] = "C"
         return environment
 
+    @staticmethod
+    def _read_server_certificate(server_ip: str, port: int) -> str:
+        """Read the leaf certificate for pinning; SoftEther verifies the pin on connect."""
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        context.minimum_version = ssl.TLSVersion.TLSv1
+        context.set_ciphers("ALL:@SECLEVEL=0")
+        with socket.create_connection((server_ip, port), timeout=5.0) as connection:
+            with context.wrap_socket(connection, server_hostname=server_ip) as tls_connection:
+                certificate_der = tls_connection.getpeercert(binary_form=True)
+        if not certificate_der:
+            raise ssl.SSLError("The server did not return a leaf certificate.")
+        return ssl.DER_cert_to_PEM_cert(certificate_der)
+
     def receive(self, message_type: str) -> dict[str, object]:
         now = time.monotonic()
         if message_type in {"hello", "heartbeat"}:
@@ -419,12 +434,13 @@ class MonitorState:
         finally:
             if script_path is not None:
                 script_path.unlink(missing_ok=True)
-        output = result.stdout.strip()[-6000:]
+        full_output = result.stdout.strip()
+        output = full_output[-6000:]
         self.log(
             f"vpncmd batch result (exit {result.returncode}): {output[:650] or '(no output)' }",
             "DEBUG",
         )
-        lower_output = output.casefold()
+        lower_output = full_output.casefold()
         completed_commands = lower_output.count("the command completed successfully.")
         error_marker = re.search(
             r"command not found|error occurred|error executing command|permission denied|access denied",
@@ -522,11 +538,7 @@ class MonitorState:
         for candidate_port in candidate_ports:
             probe_started = time.monotonic()
             try:
-                with socket.create_connection((server_ip, candidate_port), timeout=2.0):
-                    pass
-                certificate_pem = ssl.get_server_certificate(
-                    (server_ip, candidate_port), timeout=5.0
-                )
+                certificate_pem = self._read_server_certificate(server_ip, candidate_port)
                 certificate_der = ssl.PEM_cert_to_DER_cert(certificate_pem)
                 fingerprint = hashlib.sha256(certificate_der).hexdigest()
             except (OSError, ssl.SSLError, ValueError) as error:
@@ -807,14 +819,16 @@ class SentryRequestHandler(socketserver.StreamRequestHandler):
 
     def _same_user(self) -> bool:
         if not hasattr(socket, "SO_PEERCRED"):
-            return True  # The per-user runtime directory and 0600 socket still restrict access.
+            return False
         try:
             credentials = self.request.getsockopt(
                 socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")
             )
+            if len(credentials) != struct.calcsize("3i"):
+                return False
             _pid, uid, _gid = struct.unpack("3i", credentials)
             return uid == os.getuid()
-        except OSError:
+        except (OSError, TypeError, struct.error):
             return False
 
     def _send_error(self, code: str, message: str) -> None:
