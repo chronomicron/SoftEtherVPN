@@ -29,8 +29,11 @@ repository rules and file map remain in the root [AGENTS.md](../../AGENTS.md).
 
 - A connected SoftEther session does not mean that the VPN adapter has an IP,
   the system routes or DNS use the tunnel, or traffic egress is protected.
-- The address-only dhclient hook is a manual experiment. It is not connected to
-  the GUI or Sentry monitor and has not been exercised against the live adapter.
+- The address-only hook is not connected to the GUI or Sentry. On relay
+  `115.179.206.241`, its apply and release paths were manually exercised through
+  Python after dhclient's AppArmor profile denied executing the checkout hook;
+  gateway ping succeeded 3/3. Actual hook integration, renewal, and another
+  relay remain unverified.
 - No route, DNS, egress verification, firewall integration, or kill switch is
   implemented. Keep the dashboard and docs explicit about this.
 - VPN Gate relays are untrusted and may observe traffic not protected
@@ -38,12 +41,12 @@ repository rules and file map remain in the root [AGENTS.md](../../AGENTS.md).
 
 ## Next work
 
-The next network step is the manual address-only experiment described in
-[ROADMAP.md](ROADMAP.md) and the DHCP section of [FIX_LOG.md](FIX_LOG.md). With
-the user at the computer, validate applying the lease address only, gateway
-reachability through the VPN adapter, renewal, release, and behavior on more
-than one relay. Keep routes and DNS untouched. Record the exact observed
-results before choosing a DHCP backend or wiring anything into Sentry.
+The manual address-only apply, gateway ping, and release succeeded on one relay.
+The default route remained on `eno1`; Linux created the adapter's connected
+`10.211.0.0/16` route while the address was present and removed it on release.
+DNS was unchanged. Resolve AppArmor's permitted hook/state-file locations, then
+test a real DHCP renewal and repeat on another relay before choosing a backend
+or wiring anything into Sentry. Do not change the default route or DNS.
 
 Do not begin route, DNS, or firewall implementation based only on the earlier
 DHCP ACK capture. The Claude review's validation and privilege notes remain in

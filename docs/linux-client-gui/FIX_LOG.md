@@ -52,7 +52,15 @@ This is a user-facing record of notable fixes and behavior changes. It is not a 
 - The hook accepts only the app's current `vpn_vpngate` adapter, validates the lease IPv4 address and contiguous `/8`–`/30` mask, and rejects overlaps with local IPv4 networks/routes or the configured VPN relay.
 - BOUND/RENEW/REBIND/REBOOT events apply or replace only the adapter's IPv4 address. EXPIRE/FAIL/RELEASE/STOP remove only the prior lease address. DHCP routes, DNS, and all other lease options are ignored.
 - Added fake-runner tests for address apply, overlap rejection, invalid masks, release, and interface/event scoping.
-- This helper has not been run against a live adapter and is not connected to the GUI or Sentry. Gateway reachability, renewal/release against the live server, and repeat-relay checks remain outstanding. No system routes or DNS were changed.
+- At initial implementation, this helper had not been run against a live adapter. It remains separate from the GUI and Sentry. See the live-validation entry below for results and remaining checks.
+
+## 2026-12-21 — Manual address-only validation on one relay
+
+- On VPN Gate relay `115.179.206.241:443`, DHCP ACKed `10.211.2.4/16` from gateway `10.211.254.254`, with DNS options `10.211.254.254` and `8.8.8.8` and a 3600-second lease. A packet capture tied the ACK to `vpn_vpngate`'s MAC and transaction ID.
+- AppArmor's `/{,usr/}sbin/dhclient` profile denied execution of the hook from the source checkout and denied lease/PID files explicitly placed in `/tmp`. AppArmor was left enabled. The existing no-op dhclient was stopped; the address helper was called directly through Python for this manual validation.
+- The hook applied `10.211.2.4/16`; `10.211.254.254` replied to 3/3 pings sent through `vpn_vpngate`. Linux automatically added the connected `10.211.0.0/16` route while the address was present. The default route remained via `eno1`; DNS was unchanged.
+- `dhclient -r -sf /bin/true` stopped the no-op client, then the helper's `RELEASE` event removed `10.211.2.4/16`. The adapter returned to link-local IPv6 only and the connected IPv4 route disappeared; the default route remained via `eno1`.
+- Still outstanding: supported AppArmor-compatible hook/state-file placement, a real DHCP renewal through the hook, and repeat validation on another relay. The hook is not integrated into Sentry.
 
 ## 2026-12-21 — Sentry installed-service design
 

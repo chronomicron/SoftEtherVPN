@@ -591,10 +591,13 @@ current [roadmap](docs/linux-client-gui/ROADMAP.md) and
   success markers are counted before truncation; process logs rotate; and
   startup cleans only verified stale same-user monitor instances. IPv6 route
   diagnostics remain outstanding.
-- **WP3 — Manual address-only experiment:** incomplete. A DHCP ACK was observed
-  on one relay without applying the lease. Applying the address, gateway
-  reachability, renewal, release, and other-relay checks still need a live
-  session.
+- **WP3 — Manual address-only experiment:** partly validated on relay
+  `115.179.206.241`: the ACK offered `10.211.2.4/16`; the helper applied it,
+  gateway `10.211.254.254` answered 3/3 pings, and the release path removed it.
+  The default route stayed on `eno1`, and DNS was unchanged. AppArmor blocked
+  dhclient from executing the hook in the checkout and writing its explicitly
+  selected `/tmp` state files, so apply/release used direct Python invocation.
+  Real hook integration, renewal, and another relay remain outstanding.
 - **WP4 — Sentry network backend:** not implemented. The manual dhclient hook
   prototype exists, but it has not been tested live or integrated into Sentry.
 - **WP5 — Phase-based dashboard:** implemented with transition logging.

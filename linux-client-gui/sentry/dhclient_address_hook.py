@@ -164,7 +164,12 @@ def handle_dhclient_event(
     result = runner(command)
     if result.returncode != 0:
         return _result(False, "address_apply_failed", result.stderr.strip() or "Could not apply the VPN adapter address.")
-    return _result(True, "address_applied", f"Applied {lease} to {VPN_INTERFACE}; routes and DNS were left unchanged.", address=str(lease))
+    return _result(
+        True,
+        "address_applied",
+        f"Applied {lease} to {VPN_INTERFACE}; no explicit routes or DNS were configured.",
+        address=str(lease),
+    )
 
 
 def main() -> int:
