@@ -26,7 +26,7 @@ repository rules and file map remain in the root [AGENTS.md](../../AGENTS.md).
   modules now exist. They are not integrated into the unprivileged preview
   monitor and have not sent live packets.
 - Development checks are in `linux-client-gui/.venv`. The current GUI suite
-  passes (155 tests), Ruff passes, and mypy passes its configured source set.
+  passes (157 tests), Ruff passes, and mypy passes its configured source set.
   This environment is for development only; the installed app should not
   require `.venv`.
 

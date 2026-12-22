@@ -228,7 +228,7 @@ Process was good: about 25 small commits, each one a single extraction, FIX_LOG 
 - **Suggestion:** give `SafetyDashboard` one method such as `show_phase(phase, detail)` that owns all text/colors, unit-test it offscreen, and delete the mapping from `main.py`. This is the right moment, because the next milestones add phases (address acquired, routed, verified, locked) and each would otherwise add another branch to that handler.
 
 ### 1.2 `main.py` is still 933 lines
-`ServerBrowser` still has ~55 methods: settings, favorites, catalog refresh, Sentry result handling, dialogs and selection logic. It is a clear improvement from 1,669, but not yet "wiring only". **At the time of this review**, the suggested next extractions were a `SettingsStore`, a `FavoritesModel`, and moving `_on_vpngate_action_result` flow decisions into the controller. All three have since been completed: see the current [roadmap](docs/linux-client-gui/ROADMAP.md) and [handoff](docs/linux-client-gui/HANDOFF.md). Further module splitting remains optional follow-up work.
+`ServerBrowser` still has ~55 methods: settings, favorites, catalog refresh, Sentry result handling, dialogs and selection logic. It is a clear improvement from 1,669, but not yet "wiring only". Next candidates: a `SettingsStore` (the `_setting`/`_save_*` group), a `FavoritesModel`, and moving `_on_vpngate_action_result` flow decisions into the controller (the prompts already live in `widgets/connection_prompts.py`).
 
 ### 1.3 Tooling gaps
 - **mypy covers only 6 modules.** The riskiest code (`monitor.py`, `sentry_controller.py`, `widgets/`, `main.py`) is excluded. Widen gradually.
@@ -236,9 +236,7 @@ Process was good: about 25 small commits, each one a single extraction, FIX_LOG 
 - **No tests for `MonitorState`.** This is now the biggest testing gap: request validation, the connect command batch, action lock behavior and status mapping run with privileged consequences and are covered only by manual runs. They are easy to test by faking `_run_vpncmd`. I would do this before adding network code.
 - The Sentry split is best done *as part of* adding `network.py` (the new code goes in a new module from day one; extract the rest opportunistically).
 
-### 1.4 Findings open at the time of the original reviews
-
-The following list is a historical snapshot, not a current defect list. Several items have since been fixed; see the dated progress addendum below, the [fix log](docs/linux-client-gui/FIX_LOG.md), and the current [roadmap](docs/linux-client-gui/ROADMAP.md) for present status.
+### 1.4 Still open from my first two reviews (verified in the current code)
 - `_same_user()` still returns `True` when `SO_PEERCRED` is missing (`monitor.py:810`).
 - The TLS probe still uses `ssl.get_server_certificate` with default strictness (`monitor.py:527`); relays with legacy certificates will be reported as uninspectable.
 - `output = stdout.strip()[-6000:]` still truncates before counting success markers (`monitor.py:422`).
@@ -575,42 +573,172 @@ Share the whole comments file and ask for a targeted review of two things: the l
 
 ---
 
-# Project progress update — 2026-12-21
+# Review of commits `dc407b2` … `f1ed2b7` (2026-12-21)
 
-This addendum records implementation progress after the reviews above. The
-earlier review tables and suggested order are historical snapshots; use the
-current [roadmap](docs/linux-client-gui/ROADMAP.md) and
-[handoff](docs/linux-client-gui/HANDOFF.md) for present status.
+Method: fetched `f1ed2b7`, ran the suite myself (**101 tests pass, `ruff` clean, `mypy` clean on its 6 configured files**), and read `sentry/dhclient_address_hook.py`, `sentry/lifecycle.py`, the `monitor.py`/`client.py`/`protocol.py` diffs, `SENTRY_DESIGN.md`, and the FIX_LOG entries. I did **not** read `HANDOFF.md` or the new widget/favorites code in detail, and I did not run anything against a live VPN.
 
-- **WP1 — Monitor tests:** implemented. Request validation, action locking,
-  connection/service actions, parsers, and state transitions have automated
-  coverage.
-- **WP2 — Small robustness/security work:** peer-credential checking fails
-  closed; TLS fingerprint probing is intentionally permissive only for reading
-  the fingerprint while SoftEther verifies the approved pin; full batch
-  success markers are counted before truncation; process logs rotate; and
-  startup cleans only verified stale same-user monitor instances. IPv6 route
-  diagnostics remain outstanding.
-- **WP3 — Manual address-only experiment:** partly validated on relay
-  `115.179.206.241`: the ACK offered `10.211.2.4/16`; the helper applied it,
-  gateway `10.211.254.254` answered 3/3 pings, and the release path removed it.
-  The default route stayed on `eno1`, and DNS was unchanged. AppArmor blocked
-  dhclient from executing the hook in the checkout and writing its explicitly
-  selected `/tmp` state files, so apply/release used direct Python invocation.
-  Real hook integration, renewal, and another relay remain outstanding.
-- **WP4 — Sentry network backend:** not implemented. The manual dhclient hook
-  prototype exists, but it has not been tested live or integrated into Sentry.
-- **WP5 — Phase-based dashboard:** implemented with transition logging.
-- **WP9 — Structure work:** settings persistence and favorites handling are in
-  dedicated modules. VPN Gate action responses are classified and connection
-  state is reconciled in `sentry_controller.py`. Splitting the Sentry monitor
-  module remains deferred.
-- **WP10 — Installed Sentry design:** documented in
-  `docs/linux-client-gui/SENTRY_DESIGN.md`; no system service or persistent
-  privilege policy has been installed.
-- Latest code commit: `9a705d76` (“Move VPN result handling into controller”).
-  The GUI suite had 101 passing tests, with Ruff and the configured mypy check
-  passing. Commits remain local unless the user explicitly asks to push.
+## 1. What you fixed from my earlier list (verified in code)
 
-The user plans to continue the DHCP experiment when back at the computer. Keep
-that step address-only; do not alter routes or DNS during the initial check.
+- **WP1 monitor tests:** `test_monitor_requests.py` and `test_monitor_connect.py` cover validation, oversize/malformed input, certificate approval, service dispatch, disconnect, action locking, and long output.
+- **WP2 hardening:** `_same_user()` now fails closed (`_peer_credentials()` returns `None` without `SO_PEERCRED`); the TLS probe uses a permissive fingerprint-only context (`TLSv1` minimum, `@SECLEVEL=0`, no verification, no data sent); success/error markers are counted on the **full** output before truncating; process log rotates (1 MiB plus one backup); stale per-user monitors are cleaned up.
+- **WP5 partial:** `SafetyDashboard.show_phase(...)` is the single renderer, `_connected` is gone, a `ConnectionAction` enum and an allowed-operation table exist, and transitions are logged once.
+- **WP9 partial:** `settings_store.py`, `favorites.py`, and VPN result classification in the controller.
+- **WP10:** `SENTRY_DESIGN.md` exists and is good (details in section 4).
+- **WP3 partial:** one live address-only validation (details in section 2).
+
+The pace and the discipline are good: small commits, tests with each, FIX_LOG entries that say what is and is not verified, and the "routing unverified" wording kept intact.
+
+## 2. The most important finding: dhclient is the wrong backend for the product
+
+Your FIX_LOG records that **AppArmor's `dhclient` profile denied executing the hook from the source checkout and denied lease/PID files placed in `/tmp`**. You correctly left AppArmor enabled and called the hook directly instead.
+
+Consequences:
+- An installed product that relies on `dhclient -sf <hook>` would need an AppArmor local override or a hook installed in a path the profile permits. Editing another package's confinement is intrusive and fragile across distributions.
+- Placing the script in a system hook directory (for example a `dhclient-exit-hooks.d` style location) would make it run for **every** interface's DHCP event on the machine, including your physical NIC. The hook refuses other interfaces, but it would still be a system-wide behavior change.
+- ISC has announced end of maintenance for its DHCP software, and `dhclient` is often not installed by default on current desktops (see the earlier gap list).
+
+**My recommendation: build a minimal DHCP client inside Sentry** (roughly DISCOVER, OFFER, REQUEST, ACK, renewal at about half the lease, release) bound to the VPN interface with `AF_PACKET` or `SO_BINDTODEVICE`. Reasons: no external dependency, no AppArmor interaction, full control over what is accepted, timeouts and cleanup, and the lease never reaches a shell. It needs `CAP_NET_RAW`, which the design already lists as conditional. It should be built around a fake socket in tests, like the rest of your code. Record this as the resolved DHCP-backend decision in `SENTRY_DESIGN.md` (it is listed there under unresolved decisions).
+
+If you would rather keep an external client for a while, `dhcpcd` or `udhcpc` are the alternatives to evaluate, but I would test their confinement and availability on your target distributions before committing.
+
+## 3. The hook: good prototype, with gaps to fix before its logic is reused
+
+Good: fixed `ip` path, interface whitelist (`vpn_vpngate` only), `/8`–`/30` contiguous mask check, rejects unspecified/multicast/loopback/link-local addresses, network/broadcast address, overlap with **every other interface's** addresses and **every non-default route**, and relay-inside-lease check; only `ip -4 address replace/del` is ever run; DHCP routes, DNS and all other options are ignored; tests use a fake runner.
+
+Gaps:
+
+1. **`TIMEOUT` and `REBOOT` apply a lease.** In dhclient, those events can mean "using an old lease from the lease file". On a different relay that would apply a stale address from a previous session. Use a fresh, per-session lease file and treat `REBOOT`/`TIMEOUT` as unexpected, or drop them.
+2. **No address lifetime.** `ip addr replace` without `valid_lft`/`preferred_lft` makes the address permanent. If the client or Sentry dies without a clean `EXPIRE`, the address stays forever. Apply it with `valid_lft`/`preferred_lft` set to the (clamped) lease time so the kernel removes it, and renew by re-applying. Add the lease-time clamp from my earlier list (a minimum and maximum).
+3. **The relay-overlap check is skipped if `SOFTETHER_VPN_RELAY_IP` is unset** (fail-open). When the logic moves into Sentry, make the relay address mandatory input and fail closed.
+4. **Hook failure does not stop dhclient from holding the lease.** A non-zero hook exit leaves dhclient believing it is bound while no address exists. Sentry must verify the interface state itself after acquisition, send `DHCPDECLINE` or release for a rejected lease, and report a distinct "lease rejected" outcome. (A built-in client makes this natural.)
+5. **Cleanup depends on `old_*` variables** present in the environment of `EXPIRE/FAIL/RELEASE/STOP`. If they are missing the hook reports success having removed nothing ("no_previous_address"). The Sentry journal (addresses it applied) must be the source of truth for removal, not the event environment.
+6. **Gateway is never validated.** It is ignored now (correct), but when routes arrive it must be checked to lie inside the lease subnet and not equal the client address.
+7. **Hard-coded interface and `ip` path.** `vpn_vpngate` and `/usr/sbin/ip` are fine for a hook experiment; in Sentry take the interface from adapter correlation and resolve/validate the `ip` path at start.
+8. **Extract the validator.** Move the lease-validation functions into a pure module (`sentry/lease.py`, no subprocess calls except an injected runner) so any backend, including a built-in client, uses the same tested rules.
+
+## 4. Validation evidence and what is still missing
+
+Recorded: relay `115.179.206.241:443`, lease `10.211.2.4/16`, gateway `10.211.254.254`, DNS options `10.211.254.254` and `8.8.8.8`, 3600 s; a capture tied the ACK to `vpn_vpngate`'s MAC and transaction ID; the hook applied the address; **3/3 pings** to the gateway sent through `vpn_vpngate` succeeded; the kernel added the connected `10.211.0.0/16` route; default route stayed via `eno1`; DNS unchanged; the `RELEASE` event removed the address and the connected route disappeared.
+
+Note the address differed from the earlier observation on the same relay (`10.211.1.152` before), so addresses are per request and nothing may assume a fixed one.
+
+Still missing (you listed some): a real **renewal** through the hook (and, for the built-in client, a renewal test with a fake server); a **second relay** (and ideally a third); a capture on **`eno1`** showing no DHCP packets left the physical interface; behavior when the lease **expires without a clean event** (this is where gap 2 matters); an **AppArmor-compatible** placement (or the decision above to avoid dhclient).
+
+## 5. `lifecycle.py` (stale monitor cleanup)
+
+Careful and well tested: private-directory and ownership checks, `lstat` plus inode comparison before unlinking, exact `monitor.py` plus `--socket` cmdline matching through `/proc`, UID checks, a PID start-time check to avoid PID reuse, no kill unless the GUI heartbeat is lost **and** the recorded GUI process is gone, and injected test doubles so no real process is signaled.
+
+Comments:
+- It is roughly 265 lines of code plus 331 lines of tests for a per-user development process that the root service will replace. It is finished and safe, so keep it, but **do not invest more here**; new effort belongs to the installed Sentry.
+- A narrow remaining window exists between verifying a PID and sending `SIGTERM` (the start-time check mitigates reuse). Acceptable for a development helper.
+- Consider not terminating a stale monitor while it reports `action_in_progress`; a half-finished connect batch would be left behind. Low priority.
+- The GUI-instance marker plus peer-credential PID plus `/proc` start time is a sound liveness design and worth reusing as an idea when the root service tracks its authorized clients.
+
+## 6. `SENTRY_DESIGN.md`: strong, with these comments
+
+It covers threat model, one-time installer authorization, fixed API, state ownership, hardening, staged network ownership, install/upgrade/uninstall, and release gates. It lists my management-bypass concern explicitly. Specific suggestions:
+
+1. **Resolve the management-password question with an experiment now.** As far as I know the SoftEther client management interface supports a password (`PasswordSet` in `vpncmd /CLIENT`, plus `RemoteEnable`/`RemoteDisable`); verify on your build. The harder part is handing that password to the privileged side without it appearing in a process argument list. The `vpncmd` password option is visible in `/proc/<pid>/cmdline`. This is a real argument for Sentry eventually using SoftEther's client RPC (`src/Cedar/Client.h`) instead of `vpncmd`, as your design already prefers.
+2. **Transport trade-off.** D-Bus brings Polkit integration and introspection, but needs a D-Bus library in the root service and more moving parts. A group-restricted Unix socket in `/run/softether-sentry/` (mode `0660`, `root:softether-sentry`, with `SO_PEERCRED` checks) is much less machinery, matches your current tested protocol, and is equivalent in strength for "only these users may call fixed methods". My lean is: keep the socket first, move to D-Bus only if you need Polkit per-action authorization. Either way, keep the message schema shared so the tests carry over.
+3. **Who owns the `vpnclient` lifecycle?** The doc says Sentry starts and stops it. Decide whether a packaged `softether-vpnclient.service` unit exists (and Sentry talks to systemd) or whether Sentry spawns `vpnclient` itself. This affects hardening options, restart ordering, and how crashes are handled.
+4. **Journal protocol.** Specify write-ahead entries (record the intent, fsync, make the change, mark done) and **idempotent undo** for each entry type, so a crash at any step is recoverable.
+5. **Supervising the DHCP child or loop.** If DHCP is done by a child process, define how it is tracked and killed; if built in, define renewal timers and what happens when renewal fails near expiry.
+6. **IPv6 policy** still needs a decision (route, block, or ignore with a documented warning). Put it in the unresolved list.
+7. **Pin scope** is listed as unresolved; I suggest per Linux user with a system-wide read-only default only if you really need shared pins.
+
+## 7. Scope and structure notes
+
+- `main.py` is **990 lines** again (it was 933): it absorbed favorites markers and notes while other logic moved out. Favorites notes and catalog-presence markers are fine small features, but they are not on the path to a working secure connection. **Pause new GUI features until the address milestone is in Sentry**, and set a line budget for `main.py` (for example under 700) enforced in review.
+- Widen `mypy` beyond the 6 files as modules stabilize (`sentry/monitor.py` and `sentry_controller.py` first).
+- The comments file committed in your repo is shorter than the current version (474 vs 572 lines in my copy); sync it when convenient.
+
+## 8. Recommended next actions
+
+1. **Decide the DHCP backend** (my vote: built-in client) and write it into `SENTRY_DESIGN.md`.
+2. **Extract `sentry/lease.py`** from the hook, add the lifetime clamp, mandatory relay check, and `REBOOT`/`TIMEOUT` handling, with tests including hostile leases.
+3. **Prototype the built-in DHCP client** (acquire, validate, apply with `valid_lft`, renew, release) against a fake server in tests, then against the live relay.
+4. **Finish the live checks**: second and third relay, real renewal, `eno1` capture, lease expiry without a clean event.
+5. **Integrate address-only into Sentry** (WP4): distinct `session` / `adapter` / `dhcp` / `reachability` outcomes, journal, gateway ping, UI phases, protocol bump; still labeled "connected, routing unverified".
+6. **Run the management-password experiment** and decide the credential handoff before writing the root service.
+7. **Decide transport and `vpnclient` ownership**, then update the design doc.
+8. Hold GUI feature work; set the `main.py` budget; widen type checking.
+
+---
+
+# Decision record: DHCP backend for the VPN adapter
+
+Status: **proposed by Claude, for your approval.** When you agree, copy this into `docs/linux-client-gui/SENTRY_DESIGN.md` under "Decisions" and remove "Select a DHCP backend" from the unresolved list.
+
+## Context
+
+After SoftEther establishes a session, the Linux client leaves the `vpn_vpngate` TAP adapter with no IPv4 address. The remote VPN Gate hub offers a DHCP lease (observed: `10.211.2.4/16`, gateway and DNS options included, 3600 s). Sentry must acquire that lease, apply **only the address** at first, renew it, release it, and clean up after any failure or crash. The lease comes from an untrusted relay, so every field is hostile input.
+
+Constraints that shape the choice:
+- The relay controls the lease contents. Gateway, DNS, search domains, static routes and every other option must be ignored in the address-only milestone and validated later.
+- Cleanup must survive crashes, so Sentry must know exactly what it applied (journal) and must not depend on an external program's events.
+- The tool must work without editing other packages' security policy (AppArmor) and without changing behavior for the user's other network interfaces.
+- It must be available on the Debian/Ubuntu-family targets without asking the user to install extra software.
+
+## Options considered
+
+| Option | Decision | Reasons |
+|---|---|---|
+| **ISC `dhclient` with a hook script** | Rejected | Your live test showed AppArmor denied executing the hook from the checkout and writing lease/PID files in `/tmp`. Fixing that means editing a confinement profile or installing the hook in a system hook directory, which would run for *every* interface's DHCP events. ISC has announced end of maintenance, and the package is often absent on current desktops. A hook failure also leaves the client believing it holds a lease the system never applied. |
+| **NetworkManager manages the adapter** | Rejected for now | NM would apply routes and DNS by default and would own the adapter's lifecycle, competing with Sentry's rollback journal. Behavior varies by version and configuration, and the adapter is currently unmanaged. Reconsider only if the route and DNS stages decide to delegate to NM. |
+| **systemd-networkd** | Rejected | Only works where networkd is active; the target desktops use NetworkManager, so it would conflict or simply not run. |
+| **`dhcpcd` or `udhcpc` (external client)** | Fallback | Closest alternatives. Neither is guaranteed present, each needs its own AppArmor/availability testing, and both still make Sentry depend on a child process whose state, lease options and cleanup it does not control. Use only if the custom client spike fails. |
+| **Small DHCP client built into Sentry** | **Chosen** | One exchange on one virtual link to one hub is a small protocol subset. Sentry reads only the fields it needs and ignores the rest, validates the lease with its own tested rules, applies the address itself, and records it in the journal. No external dependency, no script, no AppArmor interaction, no orphaned child process, and renewal/release are driven by Sentry's own timers. |
+
+## Decision
+
+Build a minimal DHCPv4 client inside Sentry for the VPN adapter only.
+
+Scope (and the limits that keep it small):
+- One interface (the correlated SoftEther adapter), IPv4 only, one lease at a time.
+- Accepts only: message type, offered address, subnet mask, lease time, server identifier. Everything else is discarded, including routers, DNS, domain, search list, classless static routes, NTP and vendor options.
+- Sends DISCOVER, selects the first valid OFFER, REQUEST, accepts ACK, handles NAK, renews at about half the lease time (unicast to the server), rebinds if needed, releases on disconnect, and declines (`DHCPDECLINE`) a lease it rejects.
+- Never sends or listens on any interface other than the VPN adapter.
+- Not a general client: no hostnames, no client-id configuration, no IPv6, no multi-lease handling.
+
+## Why this is acceptable risk
+
+- **The risk is parsing untrusted packets.** Mitigation: strict length and bounds checks, a decoder that returns a typed result or raises, ignoring unknown options, a hard cap on packet size, and **fuzz/property tests** on the decoder. Python's memory safety removes the usual buffer-overflow class of bug.
+- **The risk is subtle protocol mistakes (renewal timers, XIDs).** Mitigation: inject the clock and the socket, and test acquire, renew, rebind, NAK, expire, release against a fake server, then confirm on real relays.
+- **The risk is scope creep.** Mitigation: the scope list above is the contract; options are added only with a recorded reason.
+
+## Lease validation (shared, backend-independent)
+
+Move the hook's rules into a pure module `sentry/lease.py` and apply them before anything is configured:
+- address parses; mask is contiguous with prefix `/8` to `/30`;
+- address is not unspecified, multicast, loopback, link-local, network or broadcast;
+- subnet does not overlap any other interface's address, any non-default route, or the relay IP (the relay IP is **mandatory** input; fail closed if missing);
+- gateway (later stage) lies inside the subnet and is not the client address;
+- lease time is clamped to a minimum and a maximum (suggested starting values: 5 minutes to 24 hours; tune after observing relays);
+- apply with `ip -4 address replace <addr>/<prefix> dev <iface> valid_lft <n> preferred_lft <n>` so the kernel removes the address itself if Sentry dies; record it in the journal first (write-ahead), then apply.
+
+## Consequences
+
+- Sentry needs a privilege to bind and send DHCP on the adapter. **Correction to something I said earlier:** I suggested `CAP_NET_RAW` is probably not needed. That depends on the transport and kernel. Binding a UDP socket to port 68 and binding it to a device (`SO_BINDTODEVICE`) and sending broadcast (`SO_BROADCAST`) are privileged on some kernels, and an interface with no address cannot receive a unicast reply, so the client must set the broadcast flag or use a packet socket. Treat the capability list in the systemd unit as **to be confirmed by the spike**, not decided. Keep `AF_PACKET` as the fallback transport.
+- Possible port conflicts with other DHCP clients bound to port 68 on other interfaces; the spike must check this on a machine running NetworkManager.
+- The existing `dhclient_address_hook.py` is kept as an experiment record and as a source of tested rules, not as product code. Its validators move to `sentry/lease.py`.
+
+## Build and acceptance steps
+
+1. **Extract `sentry/lease.py`** from the hook with the changes above (`REBOOT`/`TIMEOUT` concepts disappear because there is no lease file; mandatory relay IP; lifetime clamp). Tests include hostile leases: overlapping subnet, gateway equal to client address, oversized or tiny lease time, extra routing options present, wrong prefix.
+2. **Packet codec (`sentry/dhcp_packet.py`):** build DISCOVER/REQUEST/RELEASE/DECLINE, parse OFFER/ACK/NAK. Property tests (round-trip) and fuzz tests (random bytes never crash and never return an unvalidated field).
+3. **State machine (`sentry/dhcp_client.py`)** with injected socket and clock, tested against a fake server: normal acquire; no offer (timeout); NAK; ACK with a rejected lease (decline, report `lease_rejected`); renewal at about half the lease; renewal failure near expiry; release on disconnect.
+4. **Transport spike** on your machine: confirm which of UDP-with-broadcast-flag or `AF_PACKET` works on the VPN adapter while NetworkManager is running, record the capabilities needed, and confirm via capture on `eno1` that **no DHCP packets leave the physical interface**.
+5. **Live runs** on at least three relays: acquire, apply, gateway ping through the interface, renew, release, plus an unclean exit (kill Sentry) and a check that `valid_lft` removed the address.
+6. **Integrate into `connect_vpngate`/`disconnect_vpngate`** (WP4) with the distinct outcomes `no_session`, `no_adapter`, `dhcp_timeout`, `dhcp_nak`, `lease_rejected`, `address_applied`, and a gateway reachability result; bump the protocol version; keep the UI at "connected, routing unverified".
+
+## What would change this decision
+
+- The transport spike shows the custom client cannot coexist with NetworkManager's DHCP sockets without privileged workarounds that the design does not accept.
+- A relay population uses DHCP behavior the minimal client cannot handle (for example only unicast replies, or vendor-specific requirements).
+- Maintenance cost proves higher than expected. Then fall back to `dhcpcd` (configured to ignore routes and DNS), after confirming it is available and permitted by confinement on the target distributions.
+
+## Other decisions recorded alongside this one
+
+- **Keep `vpncmd` for SoftEther control for now;** plan the move to the client RPC in `src/Cedar/Client.h` when the management password handoff (design doc, section 6.1 above) is designed.
+- **Network ownership order stays:** address only, then relay host route and split default route, then DNS, then watcher, then lockdown. No route, DNS or firewall change is part of the DHCP work.
+- **Pause new GUI features** until the address-only milestone is integrated.

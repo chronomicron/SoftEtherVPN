@@ -51,7 +51,7 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/tests/test_monitor_connect.py` — tests for Sentry VPN profile setup, certificate probing, service control, disconnect, and batch result handling.
 - `linux-client-gui/tests/test_dhclient_address_hook.py` — fake-runner tests for the manual address-only dhclient hook experiment.
 - `linux-client-gui/tests/test_lease.py` — tests for strict lease address, prefix, relay, overlap, and lifetime validation.
-- `linux-client-gui/tests/test_dhcp_packet.py` — bounded packet encoding, decoding, and malformed-option tests.
+- `linux-client-gui/tests/test_dhcp_packet.py` — bounded packet encoding/decoding, malformed-option, and deterministic fuzz-style input tests.
 - `linux-client-gui/tests/test_dhcp_client.py` — fake-socket tests for interface binding and DHCP acquire, renew, rebind, decline, NAK, and release.
 - `linux-client-gui/tests/test_dhcp_address.py` — fake-runner tests for write-ahead journaling, address verification, exact-address release, and recovery.
 - `linux-client-gui/tests/test_dhcp_lifecycle.py` — fake-clock tests for T1/T2 scheduling, retry, rebind, NAK, expiry, and cleanup.

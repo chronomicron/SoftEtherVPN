@@ -152,7 +152,7 @@ The app should provide a system tray icon while minimized, with distinct Protect
 
 The first packaged release should target Debian/Ubuntu-family systems with a `.deb`. The longer-term goal is a signed apt repository so users can install and update by package name, for example `sudo apt install softether-gui`. Debian package names cannot contain underscores, so use `softether-gui`, not `softether_gui`.
 
-The GUI package should install or depend on the SoftEther VPN Client, Sentry service, its D-Bus integration, and the required Qt runtime. Installation should request administrator authorization once, configure Sentry as a systemd-managed service, and grant the selected local user access to only its fixed service-control API. The GUI should not prompt for an administrator password on every start or stop, and Sentry must not store that password. Installation should create a desktop launcher and configure Sentry so the normal user does not have to start components from a terminal. It should not silently create a VPN connection or enable a tunnel without the user's choice.
+The GUI package should install or depend on the SoftEther VPN Client, Sentry service, its local IPC integration, and the required Qt runtime. The IPC transport is still to be selected between system D-Bus and a permission-controlled Unix socket. Installation should request administrator authorization once, configure Sentry as a systemd-managed service, and grant the selected local user access to only its fixed service-control API. The GUI should not prompt for an administrator password on every start or stop, and Sentry must not store that password. Installation should create a desktop launcher and configure Sentry so the normal user does not have to start components from a terminal. It should not silently create a VPN connection or enable a tunnel without the user's choice.
 
 User configuration and data should remain separate from the installed program files. On Linux, use the per-user XDG config location for an editable `settings.ini` and the per-user XDG data location for the catalog cache and favorites. This keeps settings and favorites independent for users who share one computer. Windows can use the same per-user principle under the user's AppData directories rather than Documents.
 
@@ -164,7 +164,7 @@ Windows and macOS installers are later phases. A future Windows target discussed
 - Should protection re-arm after a reboot, or only survive GUI closure/crash during the current boot?
 - How should Sentry coexist with UFW and firewalld, and which existing-firewall configurations are supported initially?
 - Use system D-Bus + Polkit or a permission-controlled Unix socket for the GUI/Sentry API?
-- Which Linux mechanism should configure the SoftEther virtual adapter's address, routes, and DNS?
+- The DHCP backend is selected: a built-in client in installed Sentry owns address acquisition and lease lifecycle. Its transport/capabilities and the separate route/DNS mechanisms still need validation and design.
 - How should Sentry verify egress through the tunnel without permitting a direct-network leak?
 - Does the first version use `vpncmd` for prototyping, then move to the C client-management API, or link the API from the start?
 - How should server health be tested when the CSV omits the VPN service port/protocol details?

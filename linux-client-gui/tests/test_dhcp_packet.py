@@ -1,4 +1,5 @@
 import ipaddress
+import random
 import struct
 
 import pytest
@@ -149,3 +150,46 @@ def test_rejects_invalid_xid_mac_and_server_message_types():
         build_packet(DhcpMessageType.OFFER, XID, MAC)
     with pytest.raises(DhcpPacketError):
         parse_packet(reply_packet(DhcpMessageType.DISCOVER))
+
+
+def _assert_reject_or_valid_packet(raw):
+    try:
+        parsed = parse_packet(raw)
+    except DhcpPacketError:
+        return
+
+    assert DHCP_MIN_PACKET_BYTES <= len(raw) <= 1500
+    assert 0 <= parsed.xid <= 0xFFFFFFFF
+    assert len(parsed.client_mac) == 6
+    assert parsed.message_type in {
+        DhcpMessageType.OFFER,
+        DhcpMessageType.ACK,
+        DhcpMessageType.NAK,
+    }
+    assert isinstance(parsed.offered_address, ipaddress.IPv4Address)
+    assert parsed.server_identifier is None or isinstance(
+        parsed.server_identifier, ipaddress.IPv4Address
+    )
+
+
+def test_decoder_rejects_or_safely_parses_deterministic_arbitrary_bytes():
+    rng = random.Random(0x534F465445544845)
+
+    for _ in range(1200):
+        length = rng.randrange(0, 1601)
+        raw = rng.randbytes(length)
+        _assert_reject_or_valid_packet(raw)
+
+
+def test_decoder_rejects_or_safely_parses_mutated_valid_packets():
+    rng = random.Random(0x44484350)
+    seed = reply_packet()
+
+    for _ in range(1600):
+        raw = bytearray(seed)
+        for _ in range(rng.randrange(1, 9)):
+            position = rng.randrange(len(raw))
+            raw[position] = rng.randrange(256)
+        if rng.randrange(4) == 0:
+            raw = raw[: rng.randrange(len(raw) + 1)]
+        _assert_reject_or_valid_packet(bytes(raw))

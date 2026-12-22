@@ -93,6 +93,12 @@ This is a user-facing record of notable fixes and behavior changes. It is not a 
 - Added fake-clock tests for due-time behavior, T1/T2 scheduling, retries, rebind, NAK, expiry, and cleanup. Verification: all 155 GUI tests pass; Ruff and configured mypy pass.
 - This supervisor is not yet called by the development monitor or an installed system service. Socket/capability transport validation and privileged integration remain outstanding; no live network state changed.
 
+## 2026-12-21 — Add malformed DHCP packet fuzz-style tests
+
+- Added deterministic malformed-input coverage for the DHCP decoder using seeded arbitrary byte strings (including lengths outside protocol bounds) and mutations/truncations of valid replies. Each input must either raise the documented `DhcpPacketError` or return a packet with bounded, typed fields; unexpected exceptions fail the test.
+- The test uses only Python's standard library and fixed seeds, so it is repeatable and adds no runtime or development dependency. It is a regression-oriented fuzz-style smoke test, not a replacement for a coverage-guided fuzzer.
+- Verification: all 157 GUI tests pass; Ruff and configured mypy pass. A direct mypy run also passes for all five DHCP source modules.
+
 ## 2026-12-21 — Sentry installed-service design
 
 - Added `docs/linux-client-gui/SENTRY_DESIGN.md` to define the planned threat model, fixed GUI-to-Sentry API, SoftEther management boundary, root-owned state, systemd hardening, staged network ownership, and install/upgrade/uninstall behavior.
