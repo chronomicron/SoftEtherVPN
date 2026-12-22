@@ -86,6 +86,13 @@ This is a user-facing record of notable fixes and behavior changes. It is not a 
 - Verification: all 144 GUI tests pass; Ruff and configured mypy pass. No live DHCP packets, adapter changes, or route/DNS changes were made.
 - Still outstanding: test socket binding and DHCP behavior under the planned installed-service sandbox/capabilities on target distributions; add a supervised renewal/rebind timer and service lifecycle integration. The module is not wired into the GUI or current per-user monitor.
 
+## 2026-12-21 — Add DHCP lease renewal lifecycle
+
+- Added `sentry/dhcp_lifecycle.py`, a single-lease supervisor intended to be polled by the installed Sentry event loop. It schedules renewal at T1 (one half of the lease), rebind at T2 (seven eighths), and expiry cleanup using an injected monotonic clock; it creates no worker thread and does not sleep.
+- Failed renewal/rebind attempts retry before the applicable T2/expiry deadline. NAK, rejected lease, or server identity change removes the owned address; expiry removes it locally. Successful ACKs reapply the address with the renewed kernel lifetime. Failed initial address application attempts both journal recovery and DHCP release.
+- Added fake-clock tests for due-time behavior, T1/T2 scheduling, retries, rebind, NAK, expiry, and cleanup. Verification: all 155 GUI tests pass; Ruff and configured mypy pass.
+- This supervisor is not yet called by the development monitor or an installed system service. Socket/capability transport validation and privileged integration remain outstanding; no live network state changed.
+
 ## 2026-12-21 — Sentry installed-service design
 
 - Added `docs/linux-client-gui/SENTRY_DESIGN.md` to define the planned threat model, fixed GUI-to-Sentry API, SoftEther management boundary, root-owned state, systemd hardening, staged network ownership, and install/upgrade/uninstall behavior.

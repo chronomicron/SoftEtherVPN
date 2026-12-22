@@ -22,11 +22,11 @@ repository rules and file map remain in the root [AGENTS.md](../../AGENTS.md).
   rendering.
 - The selected DHCP backend direction is a minimal built-in DHCPv4 client in
   the installed privileged Sentry. Packet codec, fake-socket exchange, and
-  journaled address-apply/release/recovery modules now exist. They are not
-  integrated into the unprivileged preview monitor and have not sent live
-  packets.
+  journaled address-apply/release/recovery and fake-clock renewal lifecycle
+  modules now exist. They are not integrated into the unprivileged preview
+  monitor and have not sent live packets.
 - Development checks are in `linux-client-gui/.venv`. The current GUI suite
-  passes (144 tests), Ruff passes, and mypy passes its configured source set.
+  passes (155 tests), Ruff passes, and mypy passes its configured source set.
   This environment is for development only; the installed app should not
   require `.venv`.
 
@@ -50,12 +50,12 @@ repository rules and file map remain in the root [AGENTS.md](../../AGENTS.md).
 The manual address-only apply, gateway ping, and release succeeded on one relay.
 The default route remained on `eno1`; Linux created the adapter's connected
 `10.211.0.0/16` route while the address was present and removed it on release.
-DNS was unchanged. The built-in packet, exchange, address journal, and recovery
-code now pass fake-socket/fake-runner checks. Next, verify socket binding and
-capability needs under an installed-service sandbox, then add supervised lease
-timers and integrate through the installed Sentry boundary. No live adapter,
-route, or DNS changes were made during the code work. Do not change the default
-route or DNS in this milestone.
+DNS was unchanged. The built-in packet, exchange, address journal, recovery,
+and T1/T2/expiry lifecycle code now pass fake-socket/fake-runner/fake-clock
+checks. Next, verify socket binding and capability needs under an
+installed-service sandbox, then integrate through the installed Sentry
+boundary. No live adapter, route, or DNS changes were made during the code work.
+Do not change the default route or DNS in this milestone.
 
 Do not begin route, DNS, or firewall implementation based only on the earlier
 DHCP ACK capture. The Claude review's validation and privilege notes remain in
