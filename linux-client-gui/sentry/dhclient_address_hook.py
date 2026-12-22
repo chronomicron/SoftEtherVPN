@@ -18,6 +18,8 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+from sentry.lease import LeaseValidationError, parse_ipv4_lease, validate_no_subnet_overlap
+
 VPN_INTERFACE = "vpn_vpngate"
 IP_COMMAND = "/usr/sbin/ip"
 _INTERFACE_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,15}$")
@@ -29,33 +31,6 @@ def _run_ip(argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
 
 def _result(ok: bool, code: str, message: str, **details: Any) -> dict[str, Any]:
     return {"ok": ok, "code": code, "message": message, **details}
-
-
-def _prefix_from_mask(mask: str) -> int:
-    try:
-        network = ipaddress.IPv4Network(f"0.0.0.0/{mask}")
-    except (ipaddress.AddressValueError, ipaddress.NetmaskValueError) as exc:
-        raise ValueError("invalid IPv4 subnet mask") from exc
-    prefix = network.prefixlen
-    if not 8 <= prefix <= 30:
-        raise ValueError("IPv4 prefix must be between /8 and /30")
-    return prefix
-
-
-def _lease_address(env: Mapping[str, str], prefix: str) -> ipaddress.IPv4Interface:
-    address_text = env.get(f"{prefix}ip_address", "")
-    mask_text = env.get(f"{prefix}subnet_mask", "")
-    try:
-        address = ipaddress.IPv4Address(address_text)
-        mask_prefix = _prefix_from_mask(mask_text)
-        lease = ipaddress.IPv4Interface(f"{address}/{mask_prefix}")
-    except (ipaddress.AddressValueError, ValueError) as exc:
-        raise ValueError(str(exc)) from exc
-    if address.is_unspecified or address.is_multicast or address.is_loopback or address.is_link_local:
-        raise ValueError("lease address is not a usable unicast address")
-    if address in (lease.network.network_address, lease.network.broadcast_address):
-        raise ValueError("lease address cannot be the subnet network or broadcast address")
-    return lease
 
 
 def _json_output(result: Any, description: str) -> list[dict[str, Any]]:
@@ -70,11 +45,8 @@ def _json_output(result: Any, description: str) -> list[dict[str, Any]]:
     return parsed
 
 
-def _overlap_error(
-    lease: ipaddress.IPv4Interface,
-    env: Mapping[str, str],
-    runner: Callable[..., Any],
-) -> tuple[str, str] | None:
+def _existing_networks(runner: Callable[..., Any]) -> list[ipaddress.IPv4Network]:
+    networks: list[ipaddress.IPv4Network] = []
     addresses = _json_output(
         runner([IP_COMMAND, "-j", "-4", "address", "show"]), "IPv4 addresses"
     )
@@ -93,8 +65,7 @@ def _overlap_error(
                 )
             except (KeyError, ValueError) as exc:
                 raise RuntimeError("could not validate an existing IPv4 address") from exc
-            if lease.network.overlaps(current.network):
-                return "subnet_overlap", f"Lease subnet {lease.network} overlaps {device.get('ifname')} ({current.network})."
+            networks.append(current.network)
 
     routes = _json_output(
         runner([IP_COMMAND, "-j", "-4", "route", "show", "table", "main"]),
@@ -107,18 +78,8 @@ def _overlap_error(
             network = ipaddress.IPv4Network(route["dst"], strict=False)
         except (KeyError, ValueError) as exc:
             raise RuntimeError("could not validate an existing IPv4 route") from exc
-        if lease.network.overlaps(network):
-            return "subnet_overlap", f"Lease subnet {lease.network} overlaps existing route {network}."
-
-    relay_text = env.get("SOFTETHER_VPN_RELAY_IP", "")
-    if relay_text:
-        try:
-            relay = ipaddress.IPv4Address(relay_text)
-        except ipaddress.AddressValueError:
-            return "invalid_relay", "The configured VPN relay address is invalid."
-        if relay in lease.network:
-            return "relay_subnet_overlap", f"Lease subnet {lease.network} contains VPN relay {relay}."
-    return None
+        networks.append(network)
+    return networks
 
 
 def handle_dhclient_event(
@@ -137,38 +98,61 @@ def handle_dhclient_event(
     reason = values.get("reason", "")
     if reason in {"EXPIRE", "FAIL", "RELEASE", "STOP"}:
         try:
-            lease = _lease_address(values, "old_")
-        except ValueError:
+            old_address = ipaddress.IPv4Address(values.get("old_ip_address", ""))
+            old_prefix = ipaddress.IPv4Network(
+                f"0.0.0.0/{values.get('old_subnet_mask', '')}"
+            ).prefixlen
+            if not 8 <= old_prefix <= 30:
+                raise ValueError("old prefix outside supported range")
+            lease_address = ipaddress.IPv4Interface(f"{old_address}/{old_prefix}")
+        except (ipaddress.AddressValueError, ipaddress.NetmaskValueError, ValueError):
             return _result(True, "no_previous_address", "No valid previous lease address to remove.")
-        command = [IP_COMMAND, "-4", "address", "del", str(lease), "dev", VPN_INTERFACE]
+        command = [IP_COMMAND, "-4", "address", "del", str(lease_address), "dev", VPN_INTERFACE]
         result = runner(command)
         if result.returncode != 0 and "Cannot find device" not in result.stderr:
             return _result(False, "address_remove_failed", result.stderr.strip() or "Could not remove the VPN adapter address.")
-        return _result(True, "address_removed", f"Removed {lease} from {VPN_INTERFACE}.", address=str(lease))
+        return _result(True, "address_removed", f"Removed {lease_address} from {VPN_INTERFACE}.", address=str(lease_address))
 
-    if reason not in {"BOUND", "REBOOT", "RENEW", "REBIND", "TIMEOUT"}:
+    if reason in {"REBOOT", "TIMEOUT"}:
+        return _result(False, "stale_lease_event", f"Refusing to apply address from {reason} event.")
+    if reason not in {"BOUND", "RENEW", "REBIND"}:
         return _result(True, "ignored", f"Ignored dhclient event {reason!r}.")
 
     try:
-        lease = _lease_address(values, "new_")
-    except ValueError as exc:
-        return _result(False, "invalid_lease", f"Refusing invalid lease: {exc}.")
-    try:
-        overlap = _overlap_error(lease, values, runner)
+        lease = parse_ipv4_lease(
+            values.get("new_ip_address", ""),
+            values.get("new_subnet_mask", ""),
+            values.get("new_dhcp_lease_time", ""),
+            values.get("SOFTETHER_VPN_RELAY_IP", ""),
+        )
+        validate_no_subnet_overlap(lease, _existing_networks(runner))
+    except LeaseValidationError as exc:
+        return _result(False, exc.code, f"Refusing invalid lease: {exc}.")
     except RuntimeError as exc:
         return _result(False, "inspection_failed", str(exc))
-    if overlap:
-        return _result(False, overlap[0], overlap[1])
 
-    command = [IP_COMMAND, "-4", "address", "replace", str(lease), "dev", VPN_INTERFACE]
+    command = [
+        IP_COMMAND,
+        "-4",
+        "address",
+        "replace",
+        str(lease.address),
+        "dev",
+        VPN_INTERFACE,
+        "valid_lft",
+        str(lease.lifetime_seconds),
+        "preferred_lft",
+        str(lease.lifetime_seconds),
+    ]
     result = runner(command)
     if result.returncode != 0:
         return _result(False, "address_apply_failed", result.stderr.strip() or "Could not apply the VPN adapter address.")
     return _result(
         True,
         "address_applied",
-        f"Applied {lease} to {VPN_INTERFACE}; no explicit routes or DNS were configured.",
-        address=str(lease),
+        f"Applied {lease.address} to {VPN_INTERFACE}; no explicit routes or DNS were configured.",
+        address=str(lease.address),
+        lifetime_seconds=lease.lifetime_seconds,
     )
 
 

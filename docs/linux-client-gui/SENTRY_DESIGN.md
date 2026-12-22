@@ -193,13 +193,14 @@ options are compatible without exercising them on target distributions.
 Sentry must not change routes, DNS, or firewall policy as a side effect of the
 current service-control milestone. Add network ownership in stages:
 
-1. Complete the manual address-only DHCP experiment and select a supported
-   backend. Treat the remote lease as untrusted; ignore routes and DNS in the
-   first address-only step and record only the adapter address Sentry applies.
-2. Add address acquisition, renewal, release, and crash cleanup with a
-   root-owned journal and distinct `session`, `adapter`, `dhcp`, and
-   `reachability` status outcomes. Keep the UI at “connected, routing
-   unverified.”
+1. Complete the built-in DHCP packet, exchange, and address-journal code review.
+   Test socket binding and required capabilities under the planned installed
+   service sandbox on supported distributions. Treat the remote lease as
+   untrusted; ignore routes and DNS in the first address-only step.
+2. Integrate address acquisition, supervised renewal/rebind, release, and crash
+   cleanup into the installed Sentry using a root-owned journal and distinct
+   `session`, `adapter`, `dhcp`, and `reachability` status outcomes. Keep the UI
+   at “connected, routing unverified.”
 3. Design and test relay host routes, tunnel routes, DNS, IPv6, rollback, and
    egress verification independently. Never delete the existing default route
    without a proven rollback design.
@@ -257,6 +258,18 @@ not remove unrelated users or files.
   network milestone. Later use the desktop Secret Service and a protected
   Sentry handoff.
 
+### Accepted decision
+
+- **DHCP backend:** use a small DHCPv4 client inside the installed Sentry,
+  rather than depending on ISC `dhclient`. It must bind to the correlated
+  SoftEther adapter, accept only validated address/mask/lifetime/server fields,
+  ignore routes and DNS in the first network stage, and own renewal, release,
+  and crash cleanup. UDP/68 with `SO_BINDTODEVICE` is a candidate transport;
+  confirm required capabilities and physical-interface isolation in a transport
+  spike, with `AF_PACKET` as a fallback. The current development monitor remains
+  unprivileged, so this client is not integrated there; integration belongs in
+  the installed privileged Sentry.
+
 ### Unresolved decisions
 
 - Confirm the SoftEther Client management-password capability and how to
@@ -265,8 +278,6 @@ not remove unrelated users or files.
   policy behavior for multiple desktop users.
 - Decide whether pins are shared system-wide or namespaced by Linux user, and
   how the GUI receives an explicit trust prompt result.
-- Select a DHCP backend after the manual test and supported-distribution
-  review.
 - Define reboot behavior for active lockdown and how recovery handles stale or
   partially applied state.
 - Define supported firewall manager combinations and behavior when detection

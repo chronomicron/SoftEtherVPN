@@ -70,6 +70,10 @@ def test_bound_applies_only_the_vpn_address_and_subnet():
         "10.211.1.152/16",
         "dev",
         "vpn_vpngate",
+        "valid_lft",
+        "3600",
+        "preferred_lft",
+        "3600",
     ]
     assert not any(
         "route" in call and any(action in call for action in ("add", "del", "replace"))
@@ -106,6 +110,16 @@ def test_address_subnet_overlapping_relay_is_refused():
     assert not any("replace" in call for call in runner.calls)
 
 
+def test_missing_relay_is_refused_closed():
+    runner = FakeIpRunner()
+    environment = lease_environment(SOFTETHER_VPN_RELAY_IP="")
+
+    result = handle_dhclient_event(environment, runner=runner)
+
+    assert result["code"] == "invalid_relay"
+    assert runner.calls == []
+
+
 def test_noncontiguous_or_unreasonable_mask_is_refused():
     runner = FakeIpRunner()
 
@@ -116,6 +130,36 @@ def test_noncontiguous_or_unreasonable_mask_is_refused():
     assert result["ok"] is False
     assert result["code"] == "invalid_lease"
     assert not any("replace" in call for call in runner.calls)
+
+
+def test_too_short_lease_is_refused_and_stale_events_are_not_applied():
+    runner = FakeIpRunner()
+    short_lease = handle_dhclient_event(
+        lease_environment(new_dhcp_lease_time="60"), runner=runner
+    )
+    stale_reboot = handle_dhclient_event(
+        lease_environment(reason="REBOOT"), runner=runner
+    )
+    stale_timeout = handle_dhclient_event(
+        lease_environment(reason="TIMEOUT"), runner=runner
+    )
+
+    assert short_lease["code"] == "invalid_lifetime"
+    assert stale_reboot["code"] == "stale_lease_event"
+    assert stale_timeout["code"] == "stale_lease_event"
+    assert not any("replace" in call for call in runner.calls)
+
+
+def test_long_lease_lifetime_is_capped_before_applying():
+    runner = FakeIpRunner()
+
+    result = handle_dhclient_event(
+        lease_environment(new_dhcp_lease_time="172800"), runner=runner
+    )
+
+    assert result["ok"] is True
+    assert result["lifetime_seconds"] == 86400
+    assert runner.calls[-1][-4:] == ["valid_lft", "86400", "preferred_lft", "86400"]
 
 
 def test_release_removes_only_the_previous_lease_address():

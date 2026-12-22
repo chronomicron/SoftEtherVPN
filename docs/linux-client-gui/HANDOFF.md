@@ -20,8 +20,13 @@ repository rules and file map remain in the root [AGENTS.md](../../AGENTS.md).
 - `SentryController` classifies VPN action results and reconciles connection
   state. The main window still owns visible messages, prompts, and status
   rendering.
-- Development checks are in `linux-client-gui/.venv`. At handoff, the GUI suite
-  passed (101 tests), Ruff passed, and mypy passed its configured source set.
+- The selected DHCP backend direction is a minimal built-in DHCPv4 client in
+  the installed privileged Sentry. Packet codec, fake-socket exchange, and
+  journaled address-apply/release/recovery modules now exist. They are not
+  integrated into the unprivileged preview monitor and have not sent live
+  packets.
+- Development checks are in `linux-client-gui/.venv`. The current GUI suite
+  passes (144 tests), Ruff passes, and mypy passes its configured source set.
   This environment is for development only; the installed app should not
   require `.venv`.
 
@@ -33,7 +38,8 @@ repository rules and file map remain in the root [AGENTS.md](../../AGENTS.md).
   `115.179.206.241`, its apply and release paths were manually exercised through
   Python after dhclient's AppArmor profile denied executing the checkout hook;
   gateway ping succeeded 3/3. Actual hook integration, renewal, and another
-  relay remain unverified.
+  relay remain unverified. The hook is an experiment, not the selected product
+  backend.
 - No route, DNS, egress verification, firewall integration, or kill switch is
   implemented. Keep the dashboard and docs explicit about this.
 - VPN Gate relays are untrusted and may observe traffic not protected
@@ -44,9 +50,12 @@ repository rules and file map remain in the root [AGENTS.md](../../AGENTS.md).
 The manual address-only apply, gateway ping, and release succeeded on one relay.
 The default route remained on `eno1`; Linux created the adapter's connected
 `10.211.0.0/16` route while the address was present and removed it on release.
-DNS was unchanged. Resolve AppArmor's permitted hook/state-file locations, then
-test a real DHCP renewal and repeat on another relay before choosing a backend
-or wiring anything into Sentry. Do not change the default route or DNS.
+DNS was unchanged. The built-in packet, exchange, address journal, and recovery
+code now pass fake-socket/fake-runner checks. Next, verify socket binding and
+capability needs under an installed-service sandbox, then add supervised lease
+timers and integrate through the installed Sentry boundary. No live adapter,
+route, or DNS changes were made during the code work. Do not change the default
+route or DNS in this milestone.
 
 Do not begin route, DNS, or firewall implementation based only on the earlier
 DHCP ACK capture. The Claude review's validation and privilege notes remain in

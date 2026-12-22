@@ -62,6 +62,30 @@ This is a user-facing record of notable fixes and behavior changes. It is not a 
 - `dhclient -r -sf /bin/true` stopped the no-op client, then the helper's `RELEASE` event removed `10.211.2.4/16`. The adapter returned to link-local IPv6 only and the connected IPv4 route disappeared; the default route remained via `eno1`.
 - Still outstanding: supported AppArmor-compatible hook/state-file placement, a real DHCP renewal through the hook, and repeat validation on another relay. The hook is not integrated into Sentry.
 
+## 2026-12-21 — Extract reusable DHCP lease validation
+
+- Extracted IPv4 lease parsing and local-network overlap validation into `linux-client-gui/sentry/lease.py`, so a future DHCP backend can reuse the rules without depending on dhclient hook variables.
+- Relay identity is mandatory and checked against the lease subnet. Lease addresses and prefixes are validated; leases shorter than five minutes are rejected and accepted address lifetimes are capped at 24 hours.
+- The manual hook no longer applies addresses from dhclient `REBOOT` or `TIMEOUT` events, which may refer to a stale cached lease. Address application now sets kernel `valid_lft` and `preferred_lft`; DHCP routes and DNS remain ignored.
+- Added pure validator tests and hook regressions for missing relay, short and capped lease times, and stale events. Verification: 21 focused tests pass and Ruff passes for the changed Python modules.
+- No live interface, route, DNS, firewall, or AppArmor configuration was changed by this code update. The extracted rules prepare the selected built-in DHCP implementation.
+
+## 2026-12-21 — Add the built-in DHCPv4 protocol core
+
+- Added `sentry/dhcp_packet.py` with a bounded BOOTP/DHCPv4 encoder/parser. It validates message type, fixed header, transaction/client identity, required fields, option lengths, duplicate options, and packet size; unknown options are ignored.
+- Added `sentry/dhcp_client.py` with discover/select/request, renewal, rebind, decline, and release exchanges. Its UDP socket enables broadcast and binds with `SO_BINDTODEVICE` before binding to client port 68. Network overlap checks fail closed if local state cannot be inspected.
+- The client is injectable and tests use fake sockets; no live DHCP packets were sent and no live adapter was configured. Address journaling, `ip` application, timers, transport capability testing, and installed-Sentry integration remain outstanding.
+- Verification: 39 focused DHCP/lease tests pass; Ruff and mypy pass for the changed DHCP/lease source modules.
+- The DHCP-backend decision is recorded in `docs/linux-client-gui/SENTRY_DESIGN.md`: the built-in client is for the installed privileged Sentry, not the current unprivileged preview monitor.
+
+## 2026-12-21 — Add DHCP address journal and recovery
+
+- Added `sentry/dhcp_address.py` to apply a validated lease address to one selected adapter, set the kernel address lifetime, inspect the adapter to verify the result, and remove only the exact address recorded by Sentry. It does not install routes or DNS.
+- Address ownership is written atomically to a mode-0600 journal before `ip address replace`; interrupted `applying`, `active`, or `releasing` states can be recovered by removing that exact address. A journal conflict or malformed journal fails closed.
+- Added fake-runner tests for write-ahead order, successful verification, failed verification, release, recovery, journal permissions, and corrupt/path-traversal state.
+- Verification: all 144 GUI tests pass; Ruff and configured mypy pass. No live DHCP packets, adapter changes, or route/DNS changes were made.
+- Still outstanding: test socket binding and DHCP behavior under the planned installed-service sandbox/capabilities on target distributions; add a supervised renewal/rebind timer and service lifecycle integration. The module is not wired into the GUI or current per-user monitor.
+
 ## 2026-12-21 — Sentry installed-service design
 
 - Added `docs/linux-client-gui/SENTRY_DESIGN.md` to define the planned threat model, fixed GUI-to-Sentry API, SoftEther management boundary, root-owned state, systemd hardening, staged network ownership, and install/upgrade/uninstall behavior.

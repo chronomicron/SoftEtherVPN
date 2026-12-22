@@ -24,6 +24,10 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/state.py` — explicit SoftEther service and VPN connection state machine used by the GUI.
 - `linux-client-gui/sentry_controller.py` — GUI-side Sentry startup, heartbeat and serialized action ownership, plus typed VPN action-result classification and connection-state reconciliation.
 - `linux-client-gui/sentry/vpncmd_parsers.py` — pure parsers for connection state and SoftEther table output.
+- `linux-client-gui/sentry/lease.py` — backend-independent validation of untrusted IPv4 leases, relay/subnet overlap, and bounded lease lifetime.
+- `linux-client-gui/sentry/dhcp_packet.py` — bounded DHCPv4 BOOTP packet encoder/parser for the Sentry adapter client.
+- `linux-client-gui/sentry/dhcp_client.py` — injected-socket DHCPv4 acquire/renew/rebind/release protocol, bound to one selected interface.
+- `linux-client-gui/sentry/dhcp_address.py` — journaled application, verification, release, and recovery of the exact IPv4 address owned by a DHCP lease.
 - `linux-client-gui/widgets/activity_log.py` — activity log panel with clear and debug signals.
 - `linux-client-gui/widgets/details.py` — server details form and favorite/connect/disconnect signals.
 - `linux-client-gui/widgets/server_browser.py` — country/favorites trees, refresh/search/sort controls, and their signals.
@@ -45,6 +49,10 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/tests/test_monitor_requests.py` — tests for Sentry API validation, message bounds, same-user checks, and action-lock responses.
 - `linux-client-gui/tests/test_monitor_connect.py` — tests for Sentry VPN profile setup, certificate probing, service control, disconnect, and batch result handling.
 - `linux-client-gui/tests/test_dhclient_address_hook.py` — fake-runner tests for the manual address-only dhclient hook experiment.
+- `linux-client-gui/tests/test_lease.py` — tests for strict lease address, prefix, relay, overlap, and lifetime validation.
+- `linux-client-gui/tests/test_dhcp_packet.py` — bounded packet encoding, decoding, and malformed-option tests.
+- `linux-client-gui/tests/test_dhcp_client.py` — fake-socket tests for interface binding and DHCP acquire, renew, rebind, decline, NAK, and release.
+- `linux-client-gui/tests/test_dhcp_address.py` — fake-runner tests for write-ahead journaling, address verification, exact-address release, and recovery.
 - `linux-client-gui/tests/test_vpncmd_parsers.py` — tests for SoftEther output parsing using redacted user-provided fixtures.
 - `linux-client-gui/tests/fixtures/` — small SoftEther output excerpts used by parser tests; provenance and omissions are documented in its README.
 - `linux-client-gui/requirements-dev.txt` and `linux-client-gui/pyproject.toml` — GUI test/lint/type-check dependencies and tool configuration.
