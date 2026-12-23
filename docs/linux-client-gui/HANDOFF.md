@@ -24,9 +24,18 @@ repository rules and file map remain in the root [AGENTS.md](../../AGENTS.md).
   the installed privileged Sentry. Packet codec, fake-socket exchange, and
   journaled address-apply/release/recovery and fake-clock renewal lifecycle
   modules now exist. They are not integrated into the unprivileged preview
-  monitor and have not sent live packets.
+  monitor. A live capture confirmed a valid Offer reaches `vpn_vpngate`, but
+  the original UDP transport didn't consume it and sent DISCOVER with source
+  `192.168.1.116`. A first interface-bound `AF_PACKET` datagram attempt
+  produced no packets. The raw-frame revision now sends DISCOVER with source
+  `0.0.0.0`; a live capture showed the matching Offer arrive on the VPN link
+  and none on `eno1`. The receive issue was a double byte-order conversion in
+  the AF_PACKET address tuples. After correcting it, the offer-only probe
+  succeeded with `10.240.244.238/16` from `10.240.254.254` through relay
+  `219.100.37.118`. No lease was requested or applied.
 - Development checks are in `linux-client-gui/.venv`. The current GUI suite
-  passes (157 tests), Ruff passes, and mypy passes its configured source set.
+  passes (163 tests), Ruff passes, and mypy passes its expanded 18-file source
+  set.
   This environment is for development only; the installed app should not
   require `.venv`.
 
@@ -56,6 +65,23 @@ checks. Next, verify socket binding and capability needs under an
 installed-service sandbox, then integrate through the installed Sentry
 boundary. No live adapter, route, or DNS changes were made during the code work.
 Do not change the default route or DNS in this milestone.
+
+The offer-only probe, full DHCP handshake, and address-only apply/release all
+succeeded on relay `219.100.37.118`. The address-only mode applied and verified
+`10.240.89.118/16`, sent DHCPRELEASE, and removed the exact journaled address.
+It did not change the default route or DNS; Linux may create a connected subnet
+route while the address is present. The next network checks are renewal, a
+second relay, and unclean expiry. Address setup is still not integrated into the
+GUI or Sentry monitor.
+
+```bash
+cd ~/workspace/SoftEtherVPN/linux-client-gui
+sudo .venv/bin/python -m sentry.manual_dhcp_transport_probe \
+  --interface vpn_vpngate --relay 219.100.37.118 \
+  --acquire-release --apply-address
+```
+
+See `linux-client-gui/sentry/README.md` for details and limitations.
 
 Do not begin route, DNS, or firewall implementation based only on the earlier
 DHCP ACK capture. The Claude review's validation and privilege notes remain in

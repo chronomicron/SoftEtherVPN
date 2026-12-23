@@ -264,9 +264,18 @@ not remove unrelated users or files.
   rather than depending on ISC `dhclient`. It must bind to the correlated
   SoftEther adapter, accept only validated address/mask/lifetime/server fields,
   ignore routes and DNS in the first network stage, and own renewal, release,
-  and crash cleanup. UDP/68 with `SO_BINDTODEVICE` is a candidate transport;
-  confirm required capabilities and physical-interface isolation in a transport
-  spike, with `AF_PACKET` as a fallback. The current development monitor remains
+  and crash cleanup. The manual UDP/68 experiment received a valid Offer at the
+  interface capture but did not deliver it to the probe and selected the
+  physical LAN address as its Discover source. A first `AF_PACKET` datagram
+  attempt produced no packets in simultaneous captures. The current transport
+  uses an interface-bound `AF_PACKET` raw socket to send the full Ethernet,
+  IPv4, and UDP frame with source `0.0.0.0`, plus a separate cooked packet
+  socket for receive. A live capture confirms Discover egress, matching Offer
+  arrival, and no DHCP packets on the physical interface. The offer-only probe
+  now parses the reply after correcting a double byte-order conversion in the
+  AF_PACKET address tuple. An opt-in manual full-exchange mode was live-tested
+  on one relay, including address apply, DHCP release, and exact local address
+  cleanup; the default route and DNS were untouched. The current development monitor remains
   unprivileged, so this client is not integrated there; integration belongs in
   the installed privileged Sentry.
 

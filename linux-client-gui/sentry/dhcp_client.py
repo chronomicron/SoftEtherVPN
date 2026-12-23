@@ -6,6 +6,7 @@ import ipaddress
 import secrets
 import socket
 import re
+import struct
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -25,14 +26,25 @@ from .lease import IPv4Lease, LeaseValidationError, parse_ipv4_lease, validate_n
 DHCP_SERVER = ("255.255.255.255", 67)
 DHCP_SERVER_PORT = 67
 DHCP_CLIENT_PORT = 68
+ETH_P_IP = 0x0800
 MAX_REJECTED_OFFERS = 3
 MAX_IGNORED_PACKETS = 64
 _INTERFACE_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,15}$")
 
 
 class DatagramSocket(Protocol):
-    def setsockopt(self, level: int, option: int, value: int | bytes) -> None: ...
+    def bind(self, address: tuple[object, ...]) -> None: ...
 
+    def settimeout(self, value: float | None) -> None: ...
+
+    def sendto(self, data: bytes, address: tuple[object, ...]) -> int: ...
+
+    def recvfrom(self, buffer_size: int) -> tuple[bytes, tuple[str, int]]: ...
+
+    def close(self) -> None: ...
+
+
+class DhcpTransport(Protocol):
     def bind(self, address: tuple[str, int]) -> None: ...
 
     def settimeout(self, value: float | None) -> None: ...
@@ -42,6 +54,108 @@ class DatagramSocket(Protocol):
     def recvfrom(self, buffer_size: int) -> tuple[bytes, tuple[str, int]]: ...
 
     def close(self) -> None: ...
+
+
+def _checksum(data: bytes) -> int:
+    if len(data) % 2:
+        data += b"\0"
+    total = sum(struct.unpack(f"!{len(data) // 2}H", data))
+    while total >> 16:
+        total = (total & 0xFFFF) + (total >> 16)
+    return (~total) & 0xFFFF
+
+
+class _LinuxPacketSocket:
+    """Small Ethernet/IPv4/UDP adapter over AF_PACKET on one SoftEther link."""
+
+    def __init__(
+        self,
+        sender: DatagramSocket,
+        receiver: DatagramSocket,
+        interface: str,
+        client_mac: bytes,
+    ) -> None:
+        self.sender = sender
+        self.receiver = receiver
+        self.interface = interface
+        self.client_mac = client_mac
+        self.frames_seen = 0
+        self.last_receive_detail = "no Ethernet frames received"
+
+    def bind(self, _address: tuple[str, int]) -> None:
+        # Python converts the tuple protocol to network byte order internally.
+        self.sender.bind((self.interface, ETH_P_IP))
+        self.receiver.bind((self.interface, ETH_P_IP))
+
+    def settimeout(self, value: float | None) -> None:
+        self.receiver.settimeout(value)
+
+    def sendto(self, payload: bytes, address: tuple[str, int]) -> int:
+        destination, destination_port = address
+        client_ip = ipaddress.IPv4Address(payload[12:16]) if len(payload) >= 16 else None
+        source = (client_ip or ipaddress.IPv4Address("0.0.0.0")).packed
+        target = ipaddress.IPv4Address(destination).packed
+        udp_length = 8 + len(payload)
+        udp = struct.pack("!HHHH", DHCP_CLIENT_PORT, destination_port, udp_length, 0) + payload
+        total_length = 20 + len(udp)
+        header = struct.pack(
+            "!BBHHHBBH4s4s",
+            0x45,
+            0,
+            total_length,
+            0,
+            0x4000,
+            64,
+            socket.IPPROTO_UDP,
+            0,
+            source,
+            target,
+        )
+        checksum = _checksum(header)
+        ip_datagram = header[:10] + struct.pack("!H", checksum) + header[12:] + udp
+        ethernet = b"\xff" * 6 + self.client_mac + struct.pack("!H", ETH_P_IP)
+        datagram = ethernet + ip_datagram
+        link_address = (self.interface, ETH_P_IP, 0, 0, b"\xff" * 6)
+        self.sender.sendto(datagram, link_address)
+        return len(payload)
+
+    def recvfrom(self, _buffer_size: int) -> tuple[bytes, tuple[str, int]]:
+        while True:
+            raw, _source = self.receiver.recvfrom(DHCP_MAX_PACKET_BYTES + 28)
+            self.frames_seen += 1
+            if len(raw) < 28 or raw[0] >> 4 != 4:
+                self.last_receive_detail = f"ignored short or non-IPv4 packet ({len(raw)} bytes)"
+                continue
+            header_length = (raw[0] & 0x0F) * 4
+            total_length = struct.unpack_from("!H", raw, 2)[0]
+            if (
+                header_length < 20
+                or total_length < header_length + 8
+                or total_length > len(raw)
+                or raw[9] != socket.IPPROTO_UDP
+                or struct.unpack_from("!H", raw, 6)[0] & 0x1FFF
+            ):
+                self.last_receive_detail = "ignored a malformed, fragmented, or non-UDP IPv4 packet"
+                continue
+            source_port, target_port, udp_length = struct.unpack_from("!HHH", raw, header_length)
+            if source_port != DHCP_SERVER_PORT or target_port != DHCP_CLIENT_PORT:
+                self.last_receive_detail = f"ignored UDP ports {source_port}->{target_port}"
+                continue
+            if udp_length < 8 or header_length + udp_length > total_length:
+                self.last_receive_detail = "ignored a malformed UDP length"
+                continue
+            source_ip = str(ipaddress.IPv4Address(raw[12:16]))
+            payload = raw[header_length + 8 : header_length + udp_length]
+            self.last_receive_detail = f"accepted DHCP UDP from {source_ip}:67 ({len(payload)} bytes)"
+            return payload, (source_ip, source_port)
+
+    def receive_diagnostics(self) -> str:
+        return f"AF_PACKET saw {self.frames_seen} frame(s); {self.last_receive_detail}."
+
+    def close(self) -> None:
+        self.sender.close()
+        if self.receiver is not self.sender:
+            self.receiver.close()
 
 
 class DhcpClientError(RuntimeError):
@@ -86,46 +200,57 @@ class DhcpClient:
         self.monotonic = monotonic
         self.timeout_seconds = timeout_seconds
 
-    def _open_socket(self) -> DatagramSocket:
-        connection: DatagramSocket | None = None
+    def _open_socket(self) -> DhcpTransport:
+        sender: DatagramSocket | None = None
+        receiver: DatagramSocket | None = None
         try:
-            connection = self.socket_factory(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
-            connection.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-            bind_option = getattr(socket, "SO_BINDTODEVICE", None)
-            if bind_option is None:
-                raise DhcpClientError("transport_unsupported", "SO_BINDTODEVICE is unavailable.")
-            connection.setsockopt(socket.SOL_SOCKET, bind_option, self.interface.encode() + b"\0")
-            connection.bind(("0.0.0.0", DHCP_CLIENT_PORT))
+            if not hasattr(socket, "AF_PACKET"):
+                raise DhcpClientError("transport_unsupported", "Linux packet sockets are unavailable.")
+            sender = self.socket_factory(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(ETH_P_IP))
+            receiver = self.socket_factory(
+                socket.AF_PACKET, socket.SOCK_DGRAM, socket.htons(ETH_P_IP)
+            )
+            connection = _LinuxPacketSocket(sender, receiver, self.interface, self.client_mac)
+            connection.bind((self.interface, ETH_P_IP))
             connection.settimeout(self.timeout_seconds)
             return connection
         except DhcpClientError:
-            if connection is not None:
-                connection.close()
+            if sender is not None:
+                sender.close()
+            if receiver is not None and receiver is not sender:
+                receiver.close()
             raise
         except OSError as exc:
-            if connection is not None:
-                connection.close()
-            raise DhcpClientError("transport_failed", f"Could not bind DHCP to {self.interface}: {exc}") from exc
+            if sender is not None:
+                sender.close()
+            if receiver is not None and receiver is not sender:
+                receiver.close()
+            raise DhcpClientError(
+                "transport_failed", f"Could not bind DHCP packet transport to {self.interface}: {exc}"
+            ) from exc
 
     def _send(
         self,
-        connection: DatagramSocket,
+        connection: DhcpTransport,
         packet: bytes,
         destination: tuple[str, int],
     ) -> None:
         try:
             connection.sendto(packet, destination)
+        except DhcpClientError:
+            raise
         except OSError as exc:
             raise DhcpClientError("transport_failed", f"Could not send DHCP on {self.interface}: {exc}") from exc
 
     def _receive(
         self,
-        connection: DatagramSocket,
+        connection: DhcpTransport,
         xid: int,
         accepted_types: set[DhcpMessageType],
     ) -> DhcpPacket:
         deadline = self.monotonic() + self.timeout_seconds
         ignored_packets = 0
+        last_ignored_detail = "no DHCP reply received"
         while True:
             remaining = deadline - self.monotonic()
             if remaining <= 0:
@@ -134,12 +259,19 @@ class DhcpClient:
                 connection.settimeout(remaining)
                 raw, _source = connection.recvfrom(DHCP_MAX_PACKET_BYTES + 1)
             except socket.timeout as exc:
-                raise DhcpClientError("dhcp_timeout", "No matching DHCP server response arrived in time.") from exc
+                diagnostics = getattr(connection, "receive_diagnostics", None)
+                receive_detail = diagnostics() if callable(diagnostics) else ""
+                raise DhcpClientError(
+                    "dhcp_timeout",
+                    "No matching DHCP server response arrived in time. "
+                    f"{receive_detail} Last DHCP packet check: {last_ignored_detail}.",
+                ) from exc
             except OSError as exc:
                 raise DhcpClientError("transport_failed", f"Could not receive DHCP on {self.interface}: {exc}") from exc
             try:
                 packet = parse_packet(raw)
-            except DhcpPacketError:
+            except DhcpPacketError as exc:
+                last_ignored_detail = f"malformed DHCP reply ({exc})"
                 ignored_packets += 1
                 if ignored_packets >= MAX_IGNORED_PACKETS:
                     raise DhcpClientError(
@@ -148,6 +280,12 @@ class DhcpClient:
                 continue
             if matches_client(packet, xid, self.client_mac) and packet.message_type in accepted_types:
                 return packet
+            last_ignored_detail = (
+                f"reply xid={packet.xid:#010x}, client MAC={packet.client_mac.hex(':')}, "
+                f"type={packet.message_type.name} did not match xid={xid:#010x}, "
+                f"client MAC={self.client_mac.hex(':')}, expected type(s)="
+                f"{','.join(item.name for item in sorted(accepted_types))}"
+            )
             ignored_packets += 1
             if ignored_packets >= MAX_IGNORED_PACKETS:
                 raise DhcpClientError(
@@ -179,7 +317,7 @@ class DhcpClient:
             ) from exc
         return DhcpLeaseGrant(lease, packet.server_identifier)
 
-    def _decline(self, connection: DatagramSocket, xid: int, packet: DhcpPacket) -> None:
+    def _decline(self, connection: DhcpTransport, xid: int, packet: DhcpPacket) -> None:
         if packet.server_identifier is None or packet.offered_address.is_unspecified:
             return
         decline = build_packet(
@@ -259,6 +397,21 @@ class DhcpClient:
                 self._decline(connection, xid, reply)
                 raise DhcpClientError("lease_rejected", "DHCP ACK changed the offered address.")
             return grant
+        finally:
+            connection.close()
+
+    def inspect_offer(self, relay_ip: str) -> DhcpLeaseGrant:
+        """Observe and validate one OFFER without requesting or applying a lease."""
+        xid = self.xid_factory()
+        connection = self._open_socket()
+        try:
+            self._send(
+                connection,
+                build_packet(DhcpMessageType.DISCOVER, xid, self.client_mac),
+                DHCP_SERVER,
+            )
+            offer = self._receive(connection, xid, {DhcpMessageType.OFFER})
+            return self._validate_packet_lease(offer, relay_ip)
         finally:
             connection.close()
 

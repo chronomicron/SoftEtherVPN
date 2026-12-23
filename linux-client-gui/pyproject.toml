@@ -17,7 +17,19 @@ files = [
   "formatters.py",
   "state.py",
   "storage.py",
+  "sentry_controller.py",
+  "sentry/client.py",
+  "sentry/dhcp_address.py",
+  "sentry/dhcp_client.py",
+  "sentry/dhcp_lifecycle.py",
+  "sentry/dhcp_packet.py",
+  "sentry/lifecycle.py",
+  "sentry/manual_dhcp_transport_probe.py",
+  "sentry/monitor.py",
+  "sentry/process_logging.py",
+  "sentry/protocol.py",
   "sentry/vpncmd_parsers.py",
+  "sentry/lease.py",
 ]
 check_untyped_defs = true
 warn_unused_configs = true

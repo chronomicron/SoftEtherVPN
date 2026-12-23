@@ -17,14 +17,10 @@ OFFERED = ipaddress.IPv4Address("10.211.2.4")
 class FakeSocket:
     def __init__(self, replies=()):
         self.replies = list(replies)
-        self.options = []
         self.bound = None
         self.timeout = None
         self.sent = []
         self.closed = False
-
-    def setsockopt(self, level, option, value):
-        self.options.append((level, option, value))
 
     def bind(self, address):
         self.bound = address
@@ -32,14 +28,29 @@ class FakeSocket:
     def settimeout(self, value):
         self.timeout = value
 
-    def sendto(self, data, address):
-        self.sent.append((data, address))
-        return len(data)
+    def sendto(self, packet, address):
+        self.sent.append((packet, address))
+        return len(packet)
 
     def recvfrom(self, _buffer_size):
         if not self.replies:
             raise socket.timeout()
-        return self.replies.pop(0), (str(SERVER), 67)
+        payload = self.replies.pop(0)
+        udp = struct.pack("!HHHH", 67, 68, 8 + len(payload), 0) + payload
+        header = struct.pack(
+            "!BBHHHBBH4s4s",
+            0x45,
+            0,
+            20 + len(udp),
+            0,
+            0,
+            64,
+            socket.IPPROTO_UDP,
+            0,
+            SERVER.packed,
+            ipaddress.IPv4Address("255.255.255.255").packed,
+        )
+        return header + udp, ("vpn_vpngate", 0, 0, 0, b"\xff" * 6)
 
     def close(self):
         self.closed = True
@@ -86,6 +97,11 @@ def server_reply(
 
 
 def client_packet_type(packet):
+    assert packet[12:14] == b"\x08\x00"
+    packet = packet[14:]
+    assert packet[0] >> 4 == 4
+    header_length = (packet[0] & 0x0F) * 4
+    packet = packet[header_length + 8 :]
     assert packet[:4] == b"\x01\x01\x06\0"
     offset = 240
     while offset < len(packet):
@@ -130,18 +146,32 @@ def test_acquire_binds_socket_to_vpn_interface_and_completes_offer_request_ack()
     assert grant.lease.address == ipaddress.IPv4Interface("10.211.2.4/16")
     assert grant.lease.lifetime_seconds == 3600
     assert grant.server_identifier == SERVER
-    assert connection.bound == ("0.0.0.0", 68)
-    assert (socket.SOL_SOCKET, socket.SO_BROADCAST, 1) in connection.options
-    assert (
-        socket.SOL_SOCKET,
-        socket.SO_BINDTODEVICE,
-        b"vpn_vpngate\0",
-    ) in connection.options
+    assert connection.bound == ("vpn_vpngate", 0x0800)
+    assert all(
+        address == ("vpn_vpngate", 0x0800, 0, 0, b"\xff" * 6)
+        for _, address in connection.sent
+    )
     assert [client_packet_type(packet) for packet, _ in connection.sent] == [
         DhcpMessageType.DISCOVER,
         DhcpMessageType.REQUEST,
     ]
-    assert all(destination == ("255.255.255.255", 67) for _, destination in connection.sent)
+    assert all(packet[30:34] == ipaddress.IPv4Address("255.255.255.255").packed for packet, _ in connection.sent)
+    for packet, _ in connection.sent:
+        assert packet[:6] == b"\xff" * 6
+        assert packet[6:12] == MAC
+        assert packet[26:30] == ipaddress.IPv4Address("0.0.0.0").packed
+    assert connection.closed
+
+
+def test_inspect_offer_sends_only_discover_and_does_not_request_a_lease():
+    client, connection = make_client([server_reply(DhcpMessageType.OFFER)])
+
+    offer = client.inspect_offer("115.179.206.241")
+
+    assert offer.lease.address == ipaddress.IPv4Interface("10.211.2.4/16")
+    assert [client_packet_type(packet) for packet, _ in connection.sent] == [
+        DhcpMessageType.DISCOVER
+    ]
     assert connection.closed
 
 
@@ -174,6 +204,18 @@ def test_acquire_reports_nak_and_timeout():
         timeout_client.acquire(str(ipaddress.IPv4Address("115.179.206.241")))
     assert timeout.value.code == "dhcp_timeout"
     assert timeout_socket.closed
+
+
+def test_inspect_offer_timeout_reports_ignored_reply_identity():
+    client, connection = make_client([server_reply(xid=XID + 1)])
+
+    with pytest.raises(DhcpClientError) as error:
+        client.inspect_offer("115.179.206.241")
+
+    assert error.value.code == "dhcp_timeout"
+    assert "AF_PACKET saw 1 frame(s)" in str(error.value)
+    assert f"xid={XID + 1:#010x}" in str(error.value)
+    assert connection.closed
 
 
 def test_acquire_rejects_ack_from_a_different_server():
@@ -241,10 +283,11 @@ def test_renew_is_unicast_with_bound_client_address_and_reuses_validated_lease()
 
     renewed = client.renew(grant, "115.179.206.241")
 
-    packet, destination = connection.sent[0]
+    packet, _destination = connection.sent[0]
     assert client_packet_type(packet) is DhcpMessageType.REQUEST
-    assert packet[12:16] == OFFERED.packed
-    assert destination == (str(SERVER), 67)
+    assert packet[42 + 12 : 42 + 16] == OFFERED.packed
+    assert packet[26:30] == OFFERED.packed
+    assert packet[30:34] == SERVER.packed
     assert renewed.lease == grant.lease
     assert connection.closed
 
@@ -281,13 +324,13 @@ def test_rebind_broadcasts_and_release_is_unicast():
 
     rebind_client.rebind(grant, "115.179.206.241")
 
-    assert rebind_socket.sent[0][1] == ("255.255.255.255", 67)
+    assert rebind_socket.sent[0][0][30:34] == ipaddress.IPv4Address("255.255.255.255").packed
     release_client, release_socket = make_client([])
 
     release_client.release(grant)
 
     assert client_packet_type(release_socket.sent[0][0]) is DhcpMessageType.RELEASE
-    assert release_socket.sent[0][1] == (str(SERVER), 67)
+    assert release_socket.sent[0][0][30:34] == SERVER.packed
     assert release_socket.closed
 
 

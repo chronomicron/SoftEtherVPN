@@ -14,6 +14,9 @@ DHCP_COOKIE = b"\x63\x82\x53\x63"
 DHCP_MIN_PACKET_BYTES = 300
 DHCP_MAX_PACKET_BYTES = 1500
 _BOOTP_HEADER = struct.Struct("!BBBBIHH4s4s4s4s16s64s128s")
+# A reply can omit subnet/lifetime options (for example a NAK) and need not be
+# padded to the 300-byte size used by our outgoing request packets.
+DHCP_MIN_REPLY_BYTES = _BOOTP_HEADER.size + len(DHCP_COOKIE) + 3 + 6 + 1
 
 OPTION_PAD = 0
 OPTION_SUBNET_MASK = 1
@@ -165,7 +168,7 @@ def _parse_options(raw: bytes) -> dict[int, bytes]:
 
 def parse_packet(data: bytes) -> DhcpPacket:
     """Parse one bounded BOOTP reply; no unknown options are returned."""
-    if not DHCP_MIN_PACKET_BYTES <= len(data) <= DHCP_MAX_PACKET_BYTES:
+    if not DHCP_MIN_REPLY_BYTES <= len(data) <= DHCP_MAX_PACKET_BYTES:
         raise DhcpPacketError("DHCP packet length is outside supported bounds.")
     try:
         fields = _BOOTP_HEADER.unpack_from(data)

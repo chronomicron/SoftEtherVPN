@@ -22,25 +22,25 @@ import uuid
 from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import cast
 
 if __package__:
-    from .protocol import PROTOCOL_VERSION, socket_path as default_socket_path
-    from .process_logging import create_rotating_logger, redirect_process_output
-    from .vpncmd_parsers import (
-        certificate_was_rejected,
-        connection_is_established,
-        connection_text_state,
-        vpncmd_has_table_value,
-    )
+    from . import process_logging as _process_logging
+    from . import protocol as _protocol
+    from . import vpncmd_parsers as _vpncmd_parsers
 else:
-    from protocol import PROTOCOL_VERSION, socket_path as default_socket_path
-    from process_logging import create_rotating_logger, redirect_process_output
-    from vpncmd_parsers import (
-        certificate_was_rejected,
-        connection_is_established,
-        connection_text_state,
-        vpncmd_has_table_value,
-    )
+    import process_logging as _process_logging  # type: ignore[import-not-found, no-redef]
+    import protocol as _protocol  # type: ignore[import-not-found, no-redef]
+    import vpncmd_parsers as _vpncmd_parsers  # type: ignore[import-not-found, no-redef]
+
+PROTOCOL_VERSION = _protocol.PROTOCOL_VERSION
+default_socket_path = _protocol.socket_path
+create_rotating_logger = _process_logging.create_rotating_logger
+redirect_process_output = _process_logging.redirect_process_output
+certificate_was_rejected = _vpncmd_parsers.certificate_was_rejected
+connection_is_established = _vpncmd_parsers.connection_is_established
+connection_text_state = _vpncmd_parsers.connection_text_state
+vpncmd_has_table_value = _vpncmd_parsers.vpncmd_has_table_value
 
 MAX_MESSAGE_BYTES = 4096
 MAX_RESPONSE_BYTES = 32768
@@ -777,6 +777,8 @@ class MonitorState:
 
 class SentryRequestHandler(socketserver.StreamRequestHandler):
     def handle(self) -> None:
+        server = cast(SentryServer, self.server)
+        state = server.state
         peer_credentials = self._peer_credentials()
         if peer_credentials is None or peer_credentials[1] != os.getuid():
             self._send_error("unauthorized", "Sentry preview accepts only same-user clients.")
@@ -832,7 +834,6 @@ class SentryRequestHandler(socketserver.StreamRequestHandler):
             return
 
         if message_type in {"start_client", "stop_client", *CONNECTION_MESSAGES}:
-            state = self.server.state
             status = state.receive("get_status")
             if not state._action_lock.acquire(blocking=False):
                 status["action_result"] = {
@@ -858,18 +859,18 @@ class SentryRequestHandler(socketserver.StreamRequestHandler):
                     state._action_lock.release()
         else:
             if message_type in {"hello", "heartbeat"}:
-                status = self.server.state.receive(
+                status = state.receive(
                     message_type,
                     gui_instance_id=str(request["gui_instance_id"]),
                     peer_pid=peer_credentials[0],
                 )
             else:
-                status = self.server.state.receive(message_type)
+                status = state.receive(message_type)
         if message_type in {"start_client", "stop_client", *CONNECTION_MESSAGES}:
-            with self.server.state._events_lock:
-                status["sentry_events"] = list(self.server.state._events)[-24:]
-            with self.server.state._softether_status_lock:
-                self.server.state._softether_status_checked_at = 0.0
+            with state._events_lock:
+                status["sentry_events"] = list(state._events)[-24:]
+            with state._softether_status_lock:
+                state._softether_status_checked_at = 0.0
         self.wfile.write(json.dumps(status, separators=(",", ":")).encode("utf-8") + b"\n")
 
     def _peer_credentials(self) -> tuple[int, int, int] | None:

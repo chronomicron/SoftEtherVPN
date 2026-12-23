@@ -17,7 +17,45 @@ The GUI-side `SentryController` classifies VPN Gate action results into typed ou
 
 An isolated manual DHCP experiment helper, `dhclient_address_hook.py`, is evaluated separately from the monitor and is not enabled by the GUI. Its lease rules are in the backend-independent `lease.py` module. It requires a relay address, rejects local/relay subnet overlap and stale `REBOOT`/`TIMEOUT` lease events, rejects leases shorter than five minutes, and caps applied address lifetime at 24 hours. It changes only the VPN adapter address and ignores DHCP routes and DNS. One relay's address apply, gateway ping, and release were validated manually. Actual dhclient hook integration was not completed because the installed AppArmor profile denied the checkout path; the selected product backend is the built-in Sentry client described below.
 
-The initial built-in DHCPv4 core is in `dhcp_packet.py` and `dhcp_client.py`. It encodes and parses a strict DHCP subset and uses an injected datagram socket in tests; the real socket binds to one interface with `SO_BINDTODEVICE`. Fake-socket tests cover acquire, NAK/timeout, invalid-lease decline, renewal, rebind, and release; deterministic fuzz-style tests feed arbitrary and mutated packets to the decoder. `dhcp_address.py` applies only the validated address to the selected adapter, verifies it with `ip`, and records write-ahead recovery state in an atomic mode-0600 journal. `dhcp_lifecycle.py` schedules renewal at T1, rebind at T2, bounded retries, and local address removal at expiry using an injected clock; the future installed Sentry event loop must call its polling interface. Fake-runner and fake-clock tests cover address and lifecycle behavior. This code is not yet connected to the GUI or current per-user monitor, and it has not sent live packets or changed a live adapter. Transport capability testing under the installed service sandbox and installed-Sentry integration remain future steps.
+The initial built-in DHCPv4 core is in `dhcp_packet.py` and `dhcp_client.py`. It encodes and parses a strict DHCP subset, including shorter unpadded server replies. The first UDP socket experiment received a valid Offer on `vpn_vpngate`, but did not deliver it to the application and emitted DISCOVER with the physical LAN source address. A first `AF_PACKET` datagram attempt produced no packets in simultaneous captures. The current transport uses an `AF_PACKET` raw socket to send a full Ethernet/IPv4/UDP Discover frame with source `0.0.0.0`, plus a separate cooked packet socket to receive IPv4 frames on the same adapter. Live capture confirmed Discover/Offer on `vpn_vpngate` and no DHCP packets on `eno1`. The receive issue was a double byte-order conversion in the AF_PACKET address tuples; after correcting it, the offer-only probe successfully reported `10.240.244.238/16` from `10.240.254.254`, offered lifetime 3600 seconds, via relay `219.100.37.118`. No lease was requested or applied. Fake-socket tests cover acquire, NAK/timeout, invalid-lease decline, renewal, rebind, and release; deterministic fuzz-style tests feed arbitrary and mutated packets to the decoder. `dhcp_address.py` applies only the validated address to the selected adapter, verifies it with `ip`, and records write-ahead recovery state in an atomic mode-0600 journal. `dhcp_lifecycle.py` schedules renewal at T1, rebind at T2, bounded retries, and local address removal at expiry using an injected clock; the future installed Sentry event loop must call its polling interface. Fake-runner and fake-clock tests cover address and lifecycle behavior. This code is not yet connected to the GUI or current per-user monitor. Transport capability testing under the installed service sandbox and installed-Sentry integration remain future steps.
+
+For a manual transport spike, `manual_dhcp_transport_probe.py` sends one DHCPDISCOVER and validates the returned DHCPOFFER on exactly the named `vpn_*` adapter. The default mode does not send DHCPREQUEST. It requires `CAP_NET_RAW` (the documented `sudo` command provides it) and uses interface-bound `AF_PACKET` sockets. It does not modify routes, DNS, firewall, or interface configuration. Use it only while the selected SoftEther session is connected. The capture has confirmed Discover source `0.0.0.0`, a matching Offer on the VPN adapter, and no DHCP packets leaving `eno1`.
+
+To test the complete built-in exchange without assigning the address, use the opt-in `--acquire-release` mode. It sends DISCOVER/OFFER/REQUEST/ACK, validates the acknowledged lease, then sends DHCPRELEASE. The lease is briefly granted by the server, but no address, route, or DNS is configured locally. Run from `linux-client-gui/`:
+
+```bash
+sudo .venv/bin/python -m sentry.manual_dhcp_transport_probe \
+  --interface vpn_vpngate --relay 219.100.37.118 --acquire-release
+```
+
+If DHCPRELEASE fails, the address is still not applied locally; the server's reservation will expire according to its lease timer.
+
+To also test address application, add `--apply-address`:
+
+```bash
+sudo .venv/bin/python -m sentry.manual_dhcp_transport_probe \
+  --interface vpn_vpngate --relay 219.100.37.118 \
+  --acquire-release --apply-address
+```
+
+This requires `sudo`. It recovers any previous journaled address from this
+manual helper, completes the DHCP handshake, journals and applies the validated
+IPv4 address with its lease lifetime, then sends DHCPRELEASE and removes exactly
+that journaled address. It was validated on relay `219.100.37.118`; the address
+was applied and verified, DHCPRELEASE succeeded, and the address was removed.
+Linux may add a connected subnet route while the address is present; the helper
+does not change the default route or DNS. It cleans up the address even if
+DHCPRELEASE fails. If local cleanup itself fails, the root-owned journal remains
+for recovery and the address has its lease-time expiry.
+
+For offer-only mode, omit both options:
+
+```bash
+sudo .venv/bin/python -m sentry.manual_dhcp_transport_probe \
+  --interface vpn_vpngate --relay 115.179.206.241
+```
+
+Replace the relay with the IPv4 address of the server currently connected in the GUI. Do not run the probe while another DHCP client is bound to port 68 for `vpn_vpngate`.
 
 When the GUI starts this preview monitor, stdout and stderr are redirected to the per-user `sentry-process.log`, which rotates at 1 MiB and retains one backup. This bounds process-output storage to roughly 2 MiB.
 

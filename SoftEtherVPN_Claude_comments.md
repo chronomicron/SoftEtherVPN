@@ -742,3 +742,68 @@ Move the hook's rules into a pure module `sentry/lease.py` and apply them before
 - **Keep `vpncmd` for SoftEther control for now;** plan the move to the client RPC in `src/Cedar/Client.h` when the management password handoff (design doc, section 6.1 above) is designed.
 - **Network ownership order stays:** address only, then relay host route and split default route, then DNS, then watcher, then lockdown. No route, DNS or firewall change is part of the DHCP work.
 - **Pause new GUI features** until the address-only milestone is integrated.
+
+---
+
+# Implementation status addendum — 2026-12-21
+
+The following updates supersede the proposed/future-tense status above; the
+recommendations and their rationale are retained as review history.
+
+- **DHCP backend decision:** accepted. The canonical decision is recorded in
+  [`docs/linux-client-gui/SENTRY_DESIGN.md`](docs/linux-client-gui/SENTRY_DESIGN.md):
+  a small DHCPv4 client inside the future installed Sentry, with interface
+  binding and address-only ownership in the first network stage.
+- **Offline WP4 prototype:** implemented in `linux-client-gui/sentry/lease.py`,
+  `dhcp_packet.py`, `dhcp_client.py`, `dhcp_address.py`, and
+  `dhcp_lifecycle.py`. It validates leases; exchanges DHCP discover/request,
+  renew, rebind, decline, and release messages; journals and verifies the exact
+  adapter address; and schedules renewal, retry, rebind, and expiry cleanup.
+  Tests use fake sockets, runners, and clocks. The decoder also has deterministic
+  fuzz-style tests for arbitrary, mutated, and truncated packets.
+- **Static checks:** pytest reports 163 passing tests; Ruff passes; configured
+  mypy now covers 18 source files, including the Sentry monitor/controller and
+  DHCP modules.
+- **Transport probe partially exercised:** the first live run showed that the
+  relay returns a 290-byte valid offer and the original UDP send selected
+  `192.168.1.116` as its source. The parser's too-large minimum was corrected,
+  and sends now include interface-specific `IP_PKTINFO` as well as
+  `SO_BINDTODEVICE`. The probe now stops after DISCOVER/OFFER, so it does not
+  request or leave a lease active. The updated transport needs another live
+  capture to verify `0.0.0.0` source behavior and confirm no DHCP packets leave
+  via `eno1`.
+- **Still outstanding:** the privileged transport/capability spike, a physical
+  interface capture proving DHCP does not leave through `eno1`, live
+  renew/rebind/release and unclean-expiry checks on multiple relays, and
+  integration into the installed Sentry service with distinct connection
+  outcomes. Route, DNS, egress verification, firewall, and lockdown remain
+  separate later stages.
+- The installed service design still needs decisions on SoftEther management
+  authentication, `vpnclient` lifecycle ownership, and GUI-to-Sentry IPC. None
+  of the offline DHCP modules are wired into the current unprivileged preview
+  monitor.
+
+### 2026-12-23 transport-spike update
+
+The next live capture showed the UDP probe's DISCOVER on `vpn_vpngate` with
+source `192.168.1.116`, plus a matching DHCPOFFER (xid and client MAC matched)
+that the UDP socket did not consume. The simultaneous capture on `eno1` saw no
+DHCP traffic. A first interface-bound `AF_PACKET` datagram revision then
+produced no captured packets. The current transport uses `AF_PACKET` raw and
+builds the complete Ethernet/IPv4/UDP frame, with source `0.0.0.0`. The latest
+live capture confirms Discover source `0.0.0.0` and a matching Offer on
+`vpn_vpngate`, with no DHCP packets on `eno1`, but the probe still times out.
+The first raw receiver reported zero frames despite the capture. The root cause
+was applying `htons()` to Python AF_PACKET address-tuple protocol values, which
+Python converts internally. Bind and send tuples now use the host-order Ethernet
+protocol value while socket construction still uses `htons()`. The offer-only
+probe succeeds on relay `219.100.37.118`, reporting `10.240.244.238/16` from
+`10.240.254.254` with a 3600-second offered lifetime. No lease was requested or
+applied. The opt-in `--acquire-release` mode was subsequently live-tested on
+that relay: it received ACK `10.240.73.204/16` and sent DHCPRELEASE successfully
+without applying the address. The opt-in `--apply-address` mode was also
+live-tested on relay `219.100.37.118`: it applied and verified `10.240.89.118/16`,
+sent DHCPRELEASE, then removed the journaled address. It did not change the
+default route or DNS; Linux may add a connected subnet route while the address
+is present. Still outstanding are live renewal/rebind, another relay, unclean
+expiry, and integration into the installed Sentry service.

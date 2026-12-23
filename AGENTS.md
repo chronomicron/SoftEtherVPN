@@ -29,6 +29,7 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/sentry/dhcp_client.py` — injected-socket DHCPv4 acquire/renew/rebind/release protocol, bound to one selected interface.
 - `linux-client-gui/sentry/dhcp_address.py` — journaled application, verification, release, and recovery of the exact IPv4 address owned by a DHCP lease.
 - `linux-client-gui/sentry/dhcp_lifecycle.py` — injected-clock lease renewal/rebind/expiry supervisor for the installed Sentry event loop.
+- `linux-client-gui/sentry/manual_dhcp_transport_probe.py` — opt-in development probe that sends DHCPDISCOVER and observes a DHCPOFFER on one named VPN adapter without requesting a lease or changing routes/DNS.
 - `linux-client-gui/widgets/activity_log.py` — activity log panel with clear and debug signals.
 - `linux-client-gui/widgets/details.py` — server details form and favorite/connect/disconnect signals.
 - `linux-client-gui/widgets/server_browser.py` — country/favorites trees, refresh/search/sort controls, and their signals.
@@ -55,6 +56,7 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/tests/test_dhcp_client.py` — fake-socket tests for interface binding and DHCP acquire, renew, rebind, decline, NAK, and release.
 - `linux-client-gui/tests/test_dhcp_address.py` — fake-runner tests for write-ahead journaling, address verification, exact-address release, and recovery.
 - `linux-client-gui/tests/test_dhcp_lifecycle.py` — fake-clock tests for T1/T2 scheduling, retry, rebind, NAK, expiry, and cleanup.
+- `linux-client-gui/tests/test_manual_dhcp_transport_probe.py` — read-only local address/route snapshot parsing tests for the manual transport probe.
 - `linux-client-gui/tests/test_vpncmd_parsers.py` — tests for SoftEther output parsing using redacted user-provided fixtures.
 - `linux-client-gui/tests/fixtures/` — small SoftEther output excerpts used by parser tests; provenance and omissions are documented in its README.
 - `linux-client-gui/requirements-dev.txt` and `linux-client-gui/pyproject.toml` — GUI test/lint/type-check dependencies and tool configuration.

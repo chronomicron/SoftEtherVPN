@@ -99,6 +99,26 @@ This is a user-facing record of notable fixes and behavior changes. It is not a 
 - The test uses only Python's standard library and fixed seeds, so it is repeatable and adds no runtime or development dependency. It is a regression-oriented fuzz-style smoke test, not a replacement for a coverage-guided fuzzer.
 - Verification: all 157 GUI tests pass; Ruff and configured mypy pass. A direct mypy run also passes for all five DHCP source modules.
 
+## 2026-12-21 — Expand Sentry mypy coverage
+
+- Added the GUI-side Sentry controller, local client/protocol, monitor, lifecycle/logging, and DHCP modules to the configured mypy source set.
+- Fixed type-only issues surfaced by the wider check: JSON status version narrowing, stream redirection typing, package/script import aliases, and the Unix server state cast. Runtime behavior is unchanged.
+- Added the manual DHCP transport probe to check UDP/68 binding on one named SoftEther interface. It sends DISCOVER and validates OFFER only; it does not request/apply a lease or alter routes/DNS. Its network snapshot parser has fake-command tests.
+- Verification: all 160 GUI tests pass; Ruff and configured mypy pass across 18 source files. The manual probe was not run live.
+
+## 2026-12-21 — Fix DHCP reply minimum and constrain UDP output
+
+- The manual transport capture showed the relay's valid DHCPOFFER was 290 bytes, shorter than the decoder's incorrect 300-byte receive minimum. The decoder now accepts the smallest reply containing the required DHCP message type and server identifier; tests cover the observed 290-byte offer and a minimal unpadded NAK.
+- The same capture showed DHCPDISCOVER on `vpn_vpngate` with source IPv4 `192.168.1.116`. The UDP client now supplies Linux `IP_PKTINFO` with the VPN adapter's interface index on every send, alongside `SO_BINDTODEVICE`, to constrain output-interface/source selection. This needs a new live capture to verify the resulting packet source and physical-interface isolation.
+- The first probe timed out because its parser ignored the short offer. No DHCPREQUEST was sent and no IP address, route, or DNS was changed. The updated transport has not yet been live-tested.
+- Verification after these fixes: all 162 GUI tests pass; Ruff and configured mypy pass across 18 source files. The new packet-source behavior still requires the live capture.
+
+## 2026-12-21 — Make the manual DHCP probe offer-only
+
+- Changed the manual transport probe to stop after a valid DHCPOFFER. It sends no DHCPREQUEST and does not allocate or release a server-side lease, apply an address, or change routes/DNS.
+- Added a fake-socket test proving the probe path sends DISCOVER only. The next live capture should verify the packet's IPv4 source is `0.0.0.0` and that no DHCP packet leaves through `eno1`.
+- Verification: all 163 GUI tests pass; Ruff and configured mypy pass across 18 source files. The updated probe has not yet been run live.
+
 ## 2026-12-21 — Sentry installed-service design
 
 - Added `docs/linux-client-gui/SENTRY_DESIGN.md` to define the planned threat model, fixed GUI-to-Sentry API, SoftEther management boundary, root-owned state, systemd hardening, staged network ownership, and install/upgrade/uninstall behavior.
@@ -199,3 +219,31 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
 - Sentry is still a per-user development process, not the planned systemd-managed installed service with persistent scoped authorization.
 - VPN Gate entries can be stale or unavailable. A CSV listing is not an endpoint check; a completed VPN session does not prove that regular system traffic uses the tunnel.
 - Certificate pinning is trust-on-first-use. It records the certificate the user approved but does not independently verify the first certificate's identity.
+
+## 2026-12-23 — Use interface-bound packet sockets for DHCP transport
+
+- A live offer-only probe received a valid 290-byte DHCPOFFER on `vpn_vpngate` (matching xid and adapter MAC), while the Python UDP socket timed out. The captured DISCOVER used source `192.168.1.116`, the physical LAN address. A simultaneous outbound capture on `eno1` saw no DHCP packets.
+- Replaced the UDP/IP_PKTINFO transport with an interface-bound Linux `AF_PACKET` datagram socket. The first live capture during that revision showed no packets on either interface, so the sender now uses `AF_PACKET` raw and constructs the complete Ethernet/IPv4/UDP frame with source `0.0.0.0` before lease configuration. A separate cooked `AF_PACKET` socket is bound to the adapter for receiving.
+- The manual probe remains offer-only: it never requests a lease or applies an address. No live adapter, route, or DNS changes were made during this implementation.
+- The reason the split receiver saw no frames was a protocol number passed through `htons()` twice in Python's AF_PACKET address tuple. Corrected the bind and send address tuples to use the host-order Ethernet protocol value; Python performs the conversion for those tuples. The socket constructor still receives the network-order protocol value.
+- Verification: the user's live capture confirms raw-frame Discover egress on `vpn_vpngate` with source `0.0.0.0`, a matching Offer from `10.240.254.254`, and zero DHCP packets on `eno1`. After correcting the double byte-order conversion, the probe successfully reported Offer `10.240.244.238/16` from `10.240.254.254` (3600-second offered lifetime) via relay `219.100.37.118`. This was DISCOVER/OFFER only; no lease was requested or applied. All 164 GUI tests pass; Ruff and mypy pass.
+
+## 2026-12-23 — Add opt-in full DHCP exchange probe
+
+- Added `--acquire-release` to the manual probe. It runs built-in DISCOVER/OFFER/REQUEST/ACK, validates the lease, and sends DHCPRELEASE without applying the address or changing routes/DNS. The existing default remains offer-only.
+- Added CLI coverage for successful acquire/release ordering and explicit no-configuration output.
+- Verification: all 165 GUI tests pass; Ruff, mypy, and `git diff --check` pass. Live acquire/ACK/release has not yet been run.
+
+## 2026-12-23 — Verify full DHCP exchange on VPN Gate
+
+- User ran the built-in `--acquire-release` mode against relay `219.100.37.118`. It received and validated ACK `10.240.73.204/16` from DHCP server `10.240.254.254` with lifetime 3600 seconds, then sent DHCPRELEASE successfully.
+- No address was applied, and no route or DNS settings were changed during this run.
+- Added the next opt-in `--apply-address` mode to apply the acknowledged address with the journal and lease lifetime, then release the DHCP lease and remove only that journaled address. Its live check is still outstanding.
+- Verification: all 166 GUI tests pass; Ruff and mypy pass. No live address apply was performed.
+
+## 2026-12-23 — Verify address-only DHCP apply and cleanup
+
+- User ran `--acquire-release --apply-address` on relay `219.100.37.118`. The helper validated ACK `10.240.89.118/16` from `10.240.254.254`, applied and verified that address on `vpn_vpngate`, sent DHCPRELEASE, then removed the exact journaled address.
+- The helper did not change the default route or DNS. A connected subnet route may be added automatically by Linux while the adapter address is present.
+- Corrected the apply-mode startup message so it accurately describes the temporary address application and cleanup.
+- Verification: all 166 GUI tests pass; Ruff and mypy pass. Live renewal, another relay, unclean expiry, and installed-Sentry integration remain outstanding.

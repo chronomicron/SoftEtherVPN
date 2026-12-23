@@ -7,6 +7,7 @@ import pytest
 from sentry.dhcp_packet import (
     DHCP_COOKIE,
     DHCP_MIN_PACKET_BYTES,
+    DHCP_MIN_REPLY_BYTES,
     DhcpMessageType,
     DhcpPacketError,
     build_packet,
@@ -95,6 +96,44 @@ def test_parses_offer_and_matches_transaction_and_client_mac():
     assert not matches_client(packet, XID, bytes.fromhex("5e1064e05758"))
 
 
+def test_parses_unpadded_vpngate_sized_offer():
+    options = {
+        1: ipaddress.IPv4Address("255.255.0.0").packed,
+        3: ipaddress.IPv4Address("10.240.254.254").packed,
+        6: ipaddress.IPv4Address("10.240.254.254").packed
+        + ipaddress.IPv4Address("8.8.8.8").packed,
+        51: struct.pack("!I", 3600),
+        53: bytes((DhcpMessageType.OFFER,)),
+        54: ipaddress.IPv4Address("10.240.254.254").packed,
+        58: struct.pack("!I", 850),
+        59: struct.pack("!I", 1700),
+    }
+    unpadded = reply_packet(
+        offered=ipaddress.IPv4Address("10.240.207.108"), options=options
+    )[:290]
+
+    packet = parse_packet(unpadded)
+
+    assert len(unpadded) == 290
+    assert packet.message_type is DhcpMessageType.OFFER
+    assert packet.offered_address == ipaddress.IPv4Address("10.240.207.108")
+    assert packet.server_identifier == ipaddress.IPv4Address("10.240.254.254")
+    assert packet.subnet_mask == ipaddress.IPv4Address("255.255.0.0")
+    assert packet.lease_seconds == 3600
+
+
+def test_parses_minimal_unpadded_nak():
+    options = {53: bytes((DhcpMessageType.NAK,)), 54: SERVER.packed}
+    unpadded = reply_packet(DhcpMessageType.NAK, options=options)[:250]
+
+    packet = parse_packet(unpadded)
+
+    assert packet.message_type is DhcpMessageType.NAK
+    assert packet.server_identifier == SERVER
+    assert packet.subnet_mask is None
+    assert packet.lease_seconds is None
+
+
 @pytest.mark.parametrize("message_type", [DhcpMessageType.ACK, DhcpMessageType.NAK])
 def test_parses_ack_and_nak(message_type):
     packet = parse_packet(reply_packet(message_type))
@@ -105,7 +144,7 @@ def test_rejects_oversized_short_or_wrong_cookie_packets():
     packet = reply_packet()
 
     with pytest.raises(DhcpPacketError):
-        parse_packet(packet[: DHCP_MIN_PACKET_BYTES - 1])
+        parse_packet(packet[: DHCP_MIN_REPLY_BYTES - 1])
     with pytest.raises(DhcpPacketError):
         parse_packet(packet + b"x" * (1501 - len(packet)))
     wrong_cookie = packet[:236] + b"bad!" + packet[240:]
@@ -158,7 +197,7 @@ def _assert_reject_or_valid_packet(raw):
     except DhcpPacketError:
         return
 
-    assert DHCP_MIN_PACKET_BYTES <= len(raw) <= 1500
+    assert DHCP_MIN_REPLY_BYTES <= len(raw) <= 1500
     assert 0 <= parsed.xid <= 0xFFFFFFFF
     assert len(parsed.client_mac) == 6
     assert parsed.message_type in {

@@ -7,13 +7,13 @@ import sys
 import threading
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import TextIO
+from typing import TextIO, cast
 
 DEFAULT_LOG_MAX_BYTES = 1024 * 1024
 DEFAULT_LOG_BACKUP_COUNT = 1
 
 
-class _LogStream(TextIO):
+class _LogStream:
     def __init__(self, logger: logging.Logger, level: int) -> None:
         self._logger = logger
         self._level = level
@@ -81,5 +81,5 @@ def create_rotating_logger(
 
 def redirect_process_output(logger: logging.Logger) -> None:
     """Route Python stdout/stderr (including tracebacks) through log rotation."""
-    sys.stdout = _LogStream(logger, logging.INFO)
-    sys.stderr = _LogStream(logger, logging.ERROR)
+    sys.stdout = cast(TextIO, _LogStream(logger, logging.INFO))
+    sys.stderr = cast(TextIO, _LogStream(logger, logging.ERROR))

@@ -237,10 +237,8 @@ def cleanup_obsolete_monitors(
         if status.get("gui_process_alive") is True:
             events.append(("WARN", f"Kept stale-heartbeat Sentry monitor {path.name}; its GUI process still exists."))
             continue
-        if (
-            status.get("version", 0) >= 14
-            and status.get("gui_process_alive") is not False
-        ):
+        status_version = status.get("version", 0)
+        if type(status_version) is int and status_version >= 14 and status.get("gui_process_alive") is not False:
             events.append(("WARN", f"Kept stale-heartbeat Sentry monitor {path.name}; its GUI process state could not be verified."))
             continue
 
