@@ -6,13 +6,18 @@
   prints its specific reason to standard error for the system journal, and
   removes only the socket it created before returning failure. This keeps the
   control API closed when recovery is incomplete.
-- Added a regression test for the failed-recovery startup path and socket
-  cleanup. Verification: all 240 GUI tests pass; Ruff and mypy pass;
-  `systemd-analyze verify systemd/softether-sentry.service` passes. No service
-  was installed or started, and no live network settings changed.
+- Added regression tests for the failed-recovery startup path, orderly stop
+  cleanup, cleanup failure logging, and owned-socket removal. Verification: all
+  242 GUI tests pass; Ruff and mypy pass; `systemd-analyze verify
+  systemd/softether-sentry.service` passes. No service was installed or
+  started, and no live network settings changed.
 - The unit's socket-family allowlist now also includes `AF_NETLINK`, required
   by the `ip` subprocess used for adapter inspection and address ownership.
   The unit test checks for both `AF_NETLINK` and DHCP's `AF_PACKET`.
+- On orderly systemd shutdown, Sentry now stops its owned network session,
+  attempts DHCP release, and removes the exact journaled adapter address before
+  closing the control socket. A cleanup failure is sent to the system journal;
+  abrupt-crash recovery remains a separate host-test item.
 
 ## 2026-12-24 — Make managed Sentry find SoftEther tools
 

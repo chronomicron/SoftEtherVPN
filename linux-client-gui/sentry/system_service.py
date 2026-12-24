@@ -84,6 +84,21 @@ def _require_recovered_network_session(server: SentryServer) -> None:
         raise RuntimeError(f"DHCP startup recovery did not complete: {detail}")
 
 
+def _stop_owned_network_session(server: SentryServer) -> None:
+    """Release this service's DHCP lease and exact journaled address."""
+    network_session = server.state.network_session
+    if network_session is None:
+        return
+    try:
+        status = network_session.stop()
+    except Exception as exc:
+        print(f"Could not clean up managed DHCP state during shutdown: {exc}", file=sys.stderr)
+        return
+    if status.phase != "idle":
+        detail = status.detail or status.phase
+        print(f"Could not clean up managed DHCP state during shutdown: {detail}", file=sys.stderr)
+
+
 def main() -> int:
     if os.geteuid() != 0:
         print("The managed Sentry service must run as root under systemd.", file=sys.stderr)
@@ -139,6 +154,7 @@ def main() -> int:
         pass
     finally:
         signal.signal(signal.SIGTERM, previous_handler)
+        _stop_owned_network_session(server)
         server.server_close()
         if socket_identity is not None:
             try:

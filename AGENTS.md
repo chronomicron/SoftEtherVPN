@@ -52,7 +52,7 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/tests/test_process_logging.py` — tests for bounded Sentry process-log rotation and recent-output retention.
 - `linux-client-gui/tests/test_sentry_lifecycle.py` — tests for stale socket cleanup and same-user monitor process verification.
 - `linux-client-gui/tests/test_monitor_requests.py` — tests for Sentry API validation, message bounds, same-user checks, and action-lock responses.
-- `linux-client-gui/tests/test_system_service.py` — tests for root and dedicated-group authorization in the managed Sentry entry point.
+- `linux-client-gui/tests/test_system_service.py` — tests for managed Sentry authorization, recovery failure, and DHCP/address cleanup on shutdown.
 - `linux-client-gui/tests/test_systemd_unit.py` — checks the managed service unit's SoftEther executable search path and narrowly scoped network capabilities.
 - `linux-client-gui/tests/test_monitor_connect.py` — tests for Sentry VPN profile setup, certificate probing, service control, disconnect, batch result handling, and read-only IPv4/IPv6 route diagnostics.
 - `linux-client-gui/tests/test_dhclient_address_hook.py` — fake-runner tests for the manual address-only dhclient hook experiment.
@@ -78,7 +78,7 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/settings.ini.example` — documented example of supported per-user settings. Runtime settings and data are stored outside the source/install folder using Qt/XDG per-user locations.
 - `linux-client-gui/sentry/client.py` — GUI-side heartbeat/action client for the local Sentry socket.
 - `linux-client-gui/sentry/protocol.py` — protocol version, socket path, and message framing helpers. Coordinate any protocol change with the monitor and GUI client.
-- `linux-client-gui/sentry/system_service.py` — draft root-owned system Sentry entry point, group-based peer authorization, managed DHCP owner, and root-owned journal. It is not installed or enabled by the preview.
+- `linux-client-gui/sentry/system_service.py` — draft root-owned system Sentry entry point, group-based peer authorization, managed DHCP owner, root-owned journal, and orderly shutdown cleanup. It is not installed or enabled by the preview.
 - `linux-client-gui/systemd/softether-sentry.service` — draft systemd unit and sandbox profile for managed Sentry. Installation/package behavior is not implemented.
 - `linux-client-gui/sentry/monitor.py` — development Sentry monitor, request validation, SoftEther service/profile actions, VPN status checks, and optional injected DHCP session actions/status polling.
 - `linux-client-gui/sentry/process_logging.py` — rotating per-user Sentry process-output logger used for stdout and stderr.

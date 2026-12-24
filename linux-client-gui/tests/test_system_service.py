@@ -77,12 +77,83 @@ def test_managed_service_reports_recovery_failure_and_removes_its_socket(
             pass
 
     monkeypatch.setattr(system_service.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(system_service.os, "chown", lambda *_args: None)
     monkeypatch.setattr(system_service, "_prepare_runtime", lambda: 2401)
     monkeypatch.setattr(system_service, "SOCKET_PATH", socket_path)
     monkeypatch.setattr(system_service, "SentryServer", RecoveryFailedServer)
 
     assert system_service.main() == 1
     assert "DHCP startup recovery did not complete: stale address remains" in capsys.readouterr().err
+    assert not socket_path.exists()
+
+
+def test_managed_service_cleans_up_owned_dhcp_state_on_orderly_shutdown(
+    tmp_path: Path, monkeypatch, capsys
+):
+    socket_path = tmp_path / "control.sock"
+    events = []
+
+    class StoppableSession:
+        status = SimpleNamespace(phase="idle", detail="")
+
+        def stop(self):
+            events.append("stop-dhcp")
+            return SimpleNamespace(phase="idle", detail="lease released")
+
+    class StoppingServer:
+        def __init__(self, path, **_kwargs):
+            path.touch()
+            self.state = SimpleNamespace(network_session=StoppableSession())
+
+        def serve_forever(self, poll_interval):
+            assert poll_interval == 0.5
+            events.append("serve")
+
+        def server_close(self):
+            events.append("close-server")
+
+    monkeypatch.setattr(system_service.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(system_service.os, "chown", lambda *_args: None)
+    monkeypatch.setattr(system_service, "_prepare_runtime", lambda: 2401)
+    monkeypatch.setattr(system_service, "SOCKET_PATH", socket_path)
+    monkeypatch.setattr(system_service, "SentryServer", StoppingServer)
+
+    assert system_service.main() == 0
+    assert events == ["serve", "stop-dhcp", "close-server"]
+    assert not socket_path.exists()
+    assert capsys.readouterr().err == ""
+
+
+def test_managed_service_logs_dhcp_cleanup_failure_without_leaving_socket(
+    tmp_path: Path, monkeypatch, capsys
+):
+    socket_path = tmp_path / "control.sock"
+
+    class FailedStopSession:
+        status = SimpleNamespace(phase="idle", detail="")
+
+        def stop(self):
+            return SimpleNamespace(phase="failed", detail="address cleanup failed")
+
+    class StoppingServer:
+        def __init__(self, path, **_kwargs):
+            path.touch()
+            self.state = SimpleNamespace(network_session=FailedStopSession())
+
+        def serve_forever(self, poll_interval):
+            pass
+
+        def server_close(self):
+            pass
+
+    monkeypatch.setattr(system_service.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(system_service.os, "chown", lambda *_args: None)
+    monkeypatch.setattr(system_service, "_prepare_runtime", lambda: 2401)
+    monkeypatch.setattr(system_service, "SOCKET_PATH", socket_path)
+    monkeypatch.setattr(system_service, "SentryServer", StoppingServer)
+
+    assert system_service.main() == 0
+    assert "Could not clean up managed DHCP state during shutdown: address cleanup failed" in capsys.readouterr().err
     assert not socket_path.exists()
 
 
