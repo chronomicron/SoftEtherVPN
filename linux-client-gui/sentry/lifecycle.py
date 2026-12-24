@@ -10,7 +10,7 @@ import socket
 import stat
 import time
 from pathlib import Path
-from typing import Callable
+from collections.abc import Callable
 
 _SOCKET_NAME = re.compile(r"^monitor-v([0-9]+)\.sock$")
 _MAX_RESPONSE_BYTES = 32768
@@ -233,6 +233,9 @@ def cleanup_obsolete_monitors(
             continue
         if status.get("gui") != "heartbeat_lost":
             events.append(("INFO", f"Kept active or not-yet-used per-user Sentry monitor {path.name}."))
+            continue
+        if status.get("action_in_progress") is True:
+            events.append(("WARN", f"Kept stale-heartbeat Sentry monitor {path.name}; an action is still in progress."))
             continue
         if status.get("gui_process_alive") is True:
             events.append(("WARN", f"Kept stale-heartbeat Sentry monitor {path.name}; its GUI process still exists."))

@@ -258,7 +258,7 @@ class DhcpClient:
             try:
                 connection.settimeout(remaining)
                 raw, _source = connection.recvfrom(DHCP_MAX_PACKET_BYTES + 1)
-            except socket.timeout as exc:
+            except TimeoutError as exc:
                 diagnostics = getattr(connection, "receive_diagnostics", None)
                 receive_detail = diagnostics() if callable(diagnostics) else ""
                 raise DhcpClientError(
@@ -276,7 +276,7 @@ class DhcpClient:
                 if ignored_packets >= MAX_IGNORED_PACKETS:
                     raise DhcpClientError(
                         "invalid_response", "Too many malformed DHCP replies were received."
-                    )
+                    ) from exc
                 continue
             if matches_client(packet, xid, self.client_mac) and packet.message_type in accepted_types:
                 return packet

@@ -10,7 +10,7 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 from typing import Protocol
 
 from .dhcp_address import AddressManagerError, DhcpAddressManager
@@ -34,7 +34,7 @@ class LeaseClient(Protocol):
     def release(self, grant: DhcpLeaseGrant) -> None: ...
 
 
-class LifecycleEvent(str, Enum):
+class LifecycleEvent(StrEnum):
     ACQUIRED = "acquired"
     RENEWED = "renewed"
     REBOUND = "rebound"

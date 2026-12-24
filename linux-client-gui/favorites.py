@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import asdict
-from typing import Any, Iterable
+from typing import Any
+from collections.abc import Iterable
 
 from catalog import Server
 from storage import CatalogStorage

@@ -247,3 +247,33 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
 - The helper did not change the default route or DNS. A connected subnet route may be added automatically by Linux while the adapter address is present.
 - Corrected the apply-mode startup message so it accurately describes the temporary address application and cleanup.
 - Verification: all 166 GUI tests pass; Ruff and mypy pass. Live renewal, another relay, unclean expiry, and installed-Sentry integration remain outstanding.
+
+## 2026-12-23 — Add IPv6 route diagnostics and align the Sentry plan
+
+- Added read-only IPv6 adapter-address and default-route reporting alongside the existing IPv4 diagnostics. The output keeps the families separate and does not claim traffic is protected; the prototype still neither routes nor blocks IPv6.
+- Added an `action_in_progress` status bit and made startup cleanup preserve an obsolete monitor while it is still finishing a state-changing request. A lifecycle regression test verifies that cleanup does not signal it.
+- Bumped the local Sentry protocol/socket to v15 for the added status field, keeping GUI and monitor schema versions aligned.
+- Before connecting, Sentry now disables automatic retries and startup connection for the app-managed VPN Gate profile. SoftEther creates new profiles with infinite retries by default; the explicit settings prevent a failed UI attempt from retrying in the background and prevent that profile from auto-connecting at boot.
+- Added opt-in `--renew-once` to the built-in manual DHCP probe. It performs one immediate renewal REQUEST/ACK before release, with optional repeated address verification via `--apply-address`. It does not wait for T1 and has not yet been run against a live relay.
+- Updated the installed Sentry design to use a group-restricted Unix socket with `SO_PEERCRED` authorization as the first installed API, and documented per-user pins, an idempotent write-ahead undo journal, and a package-owned SoftEther Client service unit as design decisions.
+- Updated the roadmap and handoff to record that the built-in probe's live offer, full ACK/Release, and address apply/release stages have succeeded on one relay. Live renewal/rebind, another relay, unclean expiry, installed sandbox/capability checks, and installed-Sentry integration remain open.
+- Updated the Agent Guide and Sentry/GUI READMEs to match the current probe modes and IPv6 diagnostic scope.
+- Verification: all 170 GUI tests pass; Ruff passes with the added Bugbear, pyupgrade, and simplification rules; mypy passes across 18 source files. Local Markdown link and diff checks pass.
+
+## 2026-12-23 — Exclude the VPN adapter's own connected route during renewal
+
+- The user's first live `--renew-once --apply-address` attempt applied `10.240.118.142/16`, then rejected its renewal because the kernel's connected `10.240.0.0/16` route on `vpn_vpngate` was mistaken for an overlapping external network. DHCPRELEASE succeeded and the journaled address was removed.
+- Updated the DHCP probe's network snapshot to exclude only the target adapter's connected route when it exactly matches an address on that adapter. Other routes on the VPN adapter and routes on every other interface remain part of overlap checks.
+- Verification: all 170 GUI tests pass, including the snapshot regression; Ruff and mypy pass. The live renewal command should be rerun to confirm the fix against the relay.
+
+## 2026-12-23 — Verify immediate DHCP renewal and cleanup
+
+- User reran `--acquire-release --renew-once --apply-address` on relay `219.100.37.118`. It applied and verified `10.240.136.178/16`, received a renewal ACK for the same address with a 3600-second lease, sent DHCPRELEASE successfully, then removed the exact journaled address.
+- No default route or DNS was configured. Linux may add the connected subnet route while the lease address is present.
+- This confirms one immediate renewal exchange, not wall-clock T1/T2 timing, rebind, another relay, or crash expiry; those checks remain outstanding.
+
+## 2026-12-23 — Verify immediate DHCP renewal on a second relay
+
+- User ran `--acquire-release --renew-once --apply-address` on VPN Gate relay `219.100.37.104`. The helper applied and verified `10.239.223.224/16`, received a renewal ACK for that address with a 3600-second lease, sent DHCPRELEASE successfully, and removed the exact journaled address.
+- No default route or DNS was configured. Linux may add the connected subnet route while the lease address is present.
+- The same immediate renewal/apply/release flow now has successful live results on two relays (`219.100.37.118` and `219.100.37.104`). Timed T1/T2 behavior, rebind, and unclean expiry remain unverified; the second-relay check does not exercise those lifecycle paths.

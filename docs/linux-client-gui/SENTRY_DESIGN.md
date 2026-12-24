@@ -72,6 +72,14 @@ command-line arguments, debug output, or an ordinary readable file. If the
 client cannot provide this boundary, document that Sentry coordinates the
 client but cannot enforce exclusive control over local account changes.
 
+The checked SoftEther source defines `PasswordSet [password]` with an
+interactive prompt when the argument is omitted. Passing a password as that
+optional argument would expose it in the `vpncmd` process command line. The
+authorized experiment must therefore test a prompt-based or otherwise protected
+handoff, confirm unauthorized management is rejected, and verify rollback from
+a protected copy of the current client configuration before the root service
+uses this mechanism.
+
 ## Privilege and one-time setup
 
 ### User requirement
@@ -93,11 +101,15 @@ require logging out and back in before the permission takes effect.
 ### Recommended installed model
 
 - Run `softether-sentry.service` as a root-owned system service under systemd.
-- Expose a narrow system D-Bus interface. Restrict method calls to a dedicated
-  `softether-sentry` group or an equivalent reviewed Polkit policy. Grant the
-  group to the selected local user at install/setup time.
-- Use D-Bus peer credentials and authorization policy as defense in depth.
-  Authorization applies to fixed methods, not to arbitrary commands.
+- Expose a versioned, group-restricted Unix socket below a root-owned `/run`
+  directory with mode `0660` and a dedicated `softether-sentry` group. Grant
+  access during install/setup; support multiple authorized local users through
+  group membership, without inspecting or changing another user's session.
+- Verify Unix-socket peer credentials and authorize each caller UID in
+  Sentry. Filesystem permissions and peer credentials are both required;
+  neither replaces request validation. Consider system D-Bus only if
+  per-action Polkit authorization or desktop-session discovery becomes a
+  concrete requirement.
 - Do not use broad passwordless sudo rules, run the GUI as root, or ask the
   user to type a password each time a service action is requested.
 - Keep systemd restart/supervision independent of the GUI process. The service
@@ -109,9 +121,10 @@ expected to prompt and do not meet the installed-product experience above.
 
 ## GUI-to-Sentry API
 
-The installed API should be a versioned system D-Bus interface with structured
-arguments and results. The current versioned newline JSON Unix socket is a
-development protocol, not the installed security boundary.
+The installed API should initially use a versioned newline-framed JSON Unix
+socket with structured arguments and results. This matches the already-tested
+protocol and avoids adding a D-Bus stack to the service. The current per-user
+socket is still a development protocol, not the installed security boundary.
 
 Initial fixed methods:
 
@@ -158,21 +171,30 @@ or connect an account. A VPN session being established is not proof that the
 adapter has an address, routes use the tunnel, DNS is private, or traffic is
 protected. Report those states separately.
 
+The app-managed VPN Gate profile is explicitly configured with zero automatic
+retries and startup connection disabled before each connection attempt. This
+keeps a failed connection from silently retrying after the GUI has reported
+failure, and prevents that profile from connecting automatically at boot.
+
 ## State, files, and ownership
 
 | Data | Planned location and owner | Policy |
 | --- | --- | --- |
-| Sentry executable and D-Bus policy | System package paths, root-owned | Read-only to ordinary users. Fixed absolute paths in service configuration. |
-| Runtime socket / D-Bus name | systemd runtime under `/run` | Created by the service; removed automatically when the service stops. No user-writable parent directory. |
+| Sentry executable and socket group policy | System package paths, root-owned | Read-only to ordinary users. Fixed absolute paths in service configuration. |
+| Runtime socket | systemd runtime under `/run` | Created by the service below a root-owned directory; mode `0660`, dedicated group, removed automatically when the service stops. |
 | Network-change journal | `/var/lib/softether-sentry/`, root-owned, mode `0700` | Records only changes Sentry made, such as interface/address, relay route, tunnel routes, DNS state, and firewall table identifier. Write atomically before/after operations as designed. |
-| Certificate pin store | Root-owned Sentry state, mode `0600` or stricter | GUI can request an explicit trust decision but cannot edit the store directly. Pin is keyed by endpoint and port and stores the fingerprint and approval time. |
+| Certificate pin store | Root-owned Sentry state, mode `0600` or stricter | GUI can request an explicit trust decision but cannot edit the store directly. Pin is keyed by authorized user UID, endpoint, and port, and stores the fingerprint and approval time. |
 | Logs | systemd journal | Structured, bounded, and redacted. Never log passwords, secret material, full authentication payloads, or user traffic contents. |
 | User preferences and favorites | Per-user XDG config/data paths | GUI-owned; never used as authority for privileged Sentry state. |
 
 The journal is a recovery record, not a source of permission to make broad
-changes. On startup, Sentry validates its version, ownership, paths, interface,
-and rule identifiers before acting. It removes or restores only entries it can
-prove it created. If the record is corrupt or ownership is wrong, it reports an
+changes. For every network change, write a versioned intent record atomically,
+flush it to disk, perform the exact operation, verify the result, and atomically
+mark the entry complete. Recovery must be idempotent: repeating undo after a
+crash or partial cleanup has the same result as undoing once. On startup,
+Sentry validates journal version, ownership, paths, interface, and rule
+identifiers before acting. It removes or restores only entries it can prove it
+created. If the record is corrupt or ownership is wrong, it reports an
 uncertain state and does not flush global routes or firewall rules.
 
 ## systemd service hardening
@@ -193,17 +215,24 @@ options are compatible without exercising them on target distributions.
 Sentry must not change routes, DNS, or firewall policy as a side effect of the
 current service-control milestone. Add network ownership in stages:
 
-1. Complete the built-in DHCP packet, exchange, and address-journal code review.
-   Test socket binding and required capabilities under the planned installed
-   service sandbox on supported distributions. Treat the remote lease as
-   untrusted; ignore routes and DNS in the first address-only step.
+1. The built-in DHCP packet codec, exchange, address journal, lease lifecycle,
+   and fuzz-style decoder checks are implemented. A live probe on one relay
+   confirmed interface-bound Discover/Offer, full ACK/Release, and address
+   apply/release; a simultaneous physical-interface capture saw no DHCP
+   egress. An immediate renewal REQUEST/ACK has now succeeded on that relay.
+   Still verify timed T1/T2 behavior, rebind, another relay, unclean expiry,
+   and socket/capability behavior under the installed service sandbox. Treat
+   the remote lease as untrusted; ignore routes and DNS in the first
+   address-only step.
 2. Integrate address acquisition, supervised renewal/rebind, release, and crash
    cleanup into the installed Sentry using a root-owned journal and distinct
    `session`, `adapter`, `dhcp`, and `reachability` status outcomes. Keep the UI
    at “connected, routing unverified.”
 3. Design and test relay host routes, tunnel routes, DNS, IPv6, rollback, and
-   egress verification independently. Never delete the existing default route
-   without a proven rollback design.
+   egress verification independently. IPv6 must be explicitly routed through
+   the VPN or blocked before any future “protected” claim; current IPv6
+   diagnostics are read-only and do not establish protection. Never delete the
+   existing default route without a proven rollback design.
 4. Only after route, DNS, egress, and failure handling pass, design lockdown.
    Detect supported firewall managers and refuse lockdown when safe coexistence
    is uncertain. Use a clearly named Sentry-owned nftables table, never flush
@@ -222,9 +251,10 @@ depending on the existing SoftEther VPN Client package or a supported bundled
 client component. Debian/Ubuntu packaging is the first target.
 
 At install/setup, the administrator authorizes the package operation once and
-chooses the local user who can control Sentry. Installation creates the group
-or policy, installs the systemd unit and D-Bus policy, and enables Sentry. It
-does not connect to a VPN or enable lockdown. After setup, normal application
+chooses the local users who can control Sentry. Installation creates the
+dedicated group and socket-directory policy, installs the systemd units, and
+enables Sentry. It does not connect to a VPN or enable lockdown. After setup,
+normal application
 launch, status refresh, SoftEther service Start/Stop, and VPN Connect/Disconnect
 use the authorized API without repeated administrator password prompts.
 
@@ -238,11 +268,12 @@ not remove unrelated users or files.
 
 ## Decisions and release gates
 
-### Proposed decisions
+### Accepted decisions
 
-- **Installed transport:** system D-Bus, authorized by a dedicated group or
-  equivalent Polkit rule. Keep the current Unix socket for the development
-  preview only.
+- **Installed transport:** group-restricted Unix socket under `/run`, with
+  `SO_PEERCRED`, per-request UID authorization, strict versioned messages, and
+  fixed methods. Move to D-Bus only if a concrete need for per-action Polkit
+  authorization appears.
 - **Installed privilege model:** root-owned systemd service, auto-started and
   supervised; one administrator authorization during installation/setup grants
   the selected user persistent access to fixed methods. No repeated password
@@ -257,6 +288,18 @@ not remove unrelated users or files.
 - **Credential storage:** no password-authenticated profiles in the first
   network milestone. Later use the desktop Secret Service and a protected
   Sentry handoff.
+- **DHCP:** small built-in DHCPv4 client in installed Sentry, only on the
+  correlated SoftEther adapter; the validated address and lease lifetime are
+  the only accepted configuration in the first network stage.
+- **Pins:** store trust-on-first-use pins per authorized Linux user in
+  root-owned state keyed by peer UID, so users do not silently share trust
+  decisions.
+- **VPN Client lifecycle:** the Linux source currently documents direct
+  `vpnclient start/stop` commands and does not install a systemd unit. The
+  product package will provide a dedicated `softether-vpnclient.service` for
+  the existing binary; Sentry will call that fixed unit through systemd rather
+  than spawn or stop arbitrary processes. The package-owned unit still needs
+  implementation and target-distribution validation.
 
 ### Accepted decision
 
@@ -283,10 +326,10 @@ not remove unrelated users or files.
 
 - Confirm the SoftEther Client management-password capability and how to
   prevent local bypass of Sentry without disrupting existing users.
-- Choose the D-Bus object/interface names, method signatures, group name, and
-  policy behavior for multiple desktop users.
-- Decide whether pins are shared system-wide or namespaced by Linux user, and
-  how the GUI receives an explicit trust prompt result.
+- Define the exact socket-directory ownership/mode, group name, and peer-UID
+  authorization behavior for multiple desktop users during package design.
+- Define how the GUI receives an explicit trust prompt result in the fixed
+  socket API; the service, not the GUI, records the accepted pin.
 - Define reboot behavior for active lockdown and how recovery handles stale or
   partially applied state.
 - Define supported firewall manager combinations and behavior when detection

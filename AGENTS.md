@@ -29,7 +29,7 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/sentry/dhcp_client.py` — injected-socket DHCPv4 acquire/renew/rebind/release protocol, bound to one selected interface.
 - `linux-client-gui/sentry/dhcp_address.py` — journaled application, verification, release, and recovery of the exact IPv4 address owned by a DHCP lease.
 - `linux-client-gui/sentry/dhcp_lifecycle.py` — injected-clock lease renewal/rebind/expiry supervisor for the installed Sentry event loop.
-- `linux-client-gui/sentry/manual_dhcp_transport_probe.py` — opt-in development probe that sends DHCPDISCOVER and observes a DHCPOFFER on one named VPN adapter without requesting a lease or changing routes/DNS.
+- `linux-client-gui/sentry/manual_dhcp_transport_probe.py` — opt-in development probe with offer-only, full acquire/release, one immediate renewal, and journaled address apply/release modes on one named VPN adapter; it does not change the default route or DNS.
 - `linux-client-gui/widgets/activity_log.py` — activity log panel with clear and debug signals.
 - `linux-client-gui/widgets/details.py` — server details form and favorite/connect/disconnect signals.
 - `linux-client-gui/widgets/server_browser.py` — country/favorites trees, refresh/search/sort controls, and their signals.
@@ -49,7 +49,7 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/tests/test_process_logging.py` — tests for bounded Sentry process-log rotation and recent-output retention.
 - `linux-client-gui/tests/test_sentry_lifecycle.py` — tests for stale socket cleanup and same-user monitor process verification.
 - `linux-client-gui/tests/test_monitor_requests.py` — tests for Sentry API validation, message bounds, same-user checks, and action-lock responses.
-- `linux-client-gui/tests/test_monitor_connect.py` — tests for Sentry VPN profile setup, certificate probing, service control, disconnect, and batch result handling.
+- `linux-client-gui/tests/test_monitor_connect.py` — tests for Sentry VPN profile setup, certificate probing, service control, disconnect, batch result handling, and read-only IPv4/IPv6 route diagnostics.
 - `linux-client-gui/tests/test_dhclient_address_hook.py` — fake-runner tests for the manual address-only dhclient hook experiment.
 - `linux-client-gui/tests/test_lease.py` — tests for strict lease address, prefix, relay, overlap, and lifetime validation.
 - `linux-client-gui/tests/test_dhcp_packet.py` — bounded packet encoding/decoding, malformed-option, and deterministic fuzz-style input tests.

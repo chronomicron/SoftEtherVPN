@@ -1,93 +1,84 @@
 # Linux GUI development handoff
 
-Updated: 2026-12-21
+Updated: 2026-12-23
 
-This is a short current-status handoff for the next development session. The
-repository rules and file map remain in the root [AGENTS.md](../../AGENTS.md).
+This is a short current-status handoff. The root [Agent Guide](../../AGENTS.md)
+remains the standing rules and file map; the [fix log](FIX_LOG.md) is the
+chronological record.
 
 ## Current state
 
-- Work is on the local branch `codex/linux-client-gui`. `origin` is upstream and
-  `myfork` is the user's fork. Do not push unless the user asks; never push to
-  `origin`.
+- Work is on local branch `codex/linux-client-gui`. `origin` is upstream and
+  `myfork` is the user's fork. Never push to `origin`; do not access GitHub
+  unless the user explicitly asks.
 - The Linux-first PySide6 preview browses VPN Gate servers, keeps per-user
   settings/cache/favorites, supports favorite notes and catalog-presence marks,
-  and uses the existing SoftEther VPN Client through Sentry.
-- Sentry uses protocol/socket v14. It reports SoftEther service and app-managed
-  VPN Gate session state, associates its latest GUI heartbeat with a random GUI
-  instance ID and kernel-reported PID, and cleans up only verified obsolete
-  same-user monitors.
+  and uses the existing SoftEther VPN Client through the development Sentry.
+- Sentry uses protocol/socket v15. It reports service and VPN session state,
+  pairs GUI heartbeats with a random launch ID and kernel-reported PID, and
+  limits stale-monitor cleanup to verified processes in the current user's
+  runtime directory.
 - `SentryController` classifies VPN action results and reconciles connection
   state. The main window still owns visible messages, prompts, and status
   rendering.
-- The selected DHCP backend direction is a minimal built-in DHCPv4 client in
-  the installed privileged Sentry. Packet codec, fake-socket exchange, and
-  journaled address-apply/release/recovery and fake-clock renewal lifecycle
-  modules now exist. They are not integrated into the unprivileged preview
-  monitor. A live capture confirmed a valid Offer reaches `vpn_vpngate`, but
-  the original UDP transport didn't consume it and sent DISCOVER with source
-  `192.168.1.116`. A first interface-bound `AF_PACKET` datagram attempt
-  produced no packets. The raw-frame revision now sends DISCOVER with source
-  `0.0.0.0`; a live capture showed the matching Offer arrive on the VPN link
-  and none on `eno1`. The receive issue was a double byte-order conversion in
-  the AF_PACKET address tuples. After correcting it, the offer-only probe
-  succeeded with `10.240.244.238/16` from `10.240.254.254` through relay
-  `219.100.37.118`. No lease was requested or applied.
-- Development checks are in `linux-client-gui/.venv`. The current GUI suite
-  passes (163 tests), Ruff passes, and mypy passes its expanded 18-file source
-  set.
-  This environment is for development only; the installed app should not
-  require `.venv`.
+- The selected product DHCP backend is a small built-in DHCPv4 client in the
+  future installed Sentry. Its packet codec, fake-socket client, lease
+  validation, address journal/recovery, renewal lifecycle, and malformed-packet
+  fuzz-style tests are implemented. They are not integrated into the current
+  unprivileged preview monitor.
+- Live tests on VPN Gate relays `219.100.37.118` and `219.100.37.104` succeeded
+  for offer-only, full DHCP ACK/Release, address-only apply/release, and one
+  immediate renewal. The latest test applied and verified `10.239.223.224/16`
+  on `vpn_vpngate`, received a renewal ACK with a 3600-second lease, released
+  it, and removed the exact journaled address. Captures showed DHCP on the VPN
+  adapter and no DHCP packets on `eno1`. The system default route and DNS were
+  not changed; Linux may create a connected subnet route while the address
+  exists.
+- The current GUI suite passes (170 tests); Ruff and mypy pass, with mypy
+  covering 18 source files. `linux-client-gui/.venv` is for development only;
+  the installed app should not require it.
+- The user authorized a management-password experiment on the installed client.
+  It has not run yet: the client config is root-protected and this session has
+  no noninteractive admin access. At the user's computer, first make and verify
+  a protected configuration backup/restore procedure; never pass the password
+  as a process argument.
 
 ## Important limits
 
-- A connected SoftEther session does not mean that the VPN adapter has an IP,
-  the system routes or DNS use the tunnel, or traffic egress is protected.
-- The address-only hook is not connected to the GUI or Sentry. On relay
-  `115.179.206.241`, its apply and release paths were manually exercised through
-  Python after dhclient's AppArmor profile denied executing the checkout hook;
-  gateway ping succeeded 3/3. Actual hook integration, renewal, and another
-  relay remain unverified. The hook is an experiment, not the selected product
-  backend.
-- No route, DNS, egress verification, firewall integration, or kill switch is
-  implemented. Keep the dashboard and docs explicit about this.
+- A connected SoftEther session does not mean that the VPN adapter is fully
+  configured, system routes or DNS use the tunnel, or traffic egress is
+  protected.
+- Immediate renewal REQUEST/ACK, DHCPRELEASE, and journaled address cleanup
+  have succeeded live on two relays. Timed T1/T2 behavior, rebind, unclean
+  Sentry exit/lease expiry, and socket/capability behavior under the
+  installed-service sandbox remain unverified.
+- No route management, DNS management, egress verification, firewall
+  integration, or kill switch is implemented. The current status text must
+  remain explicit about this.
 - VPN Gate relays are untrusted and may observe traffic not protected
   end-to-end. Certificate pinning is trust-on-first-use.
 
 ## Next work
 
-The manual address-only apply, gateway ping, and release succeeded on one relay.
-The default route remained on `eno1`; Linux created the adapter's connected
-`10.211.0.0/16` route while the address was present and removed it on release.
-DNS was unchanged. The built-in packet, exchange, address journal, recovery,
-and T1/T2/expiry lifecycle code now pass fake-socket/fake-runner/fake-clock
-checks. Next, verify socket binding and capability needs under an
-installed-service sandbox, then integrate through the installed Sentry
-boundary. No live adapter, route, or DNS changes were made during the code work.
-Do not change the default route or DNS in this milestone.
+1. With the user present, prepare and verify rollback, then perform the
+   authorized SoftEther management-password experiment without exposing a
+   password in process arguments.
+2. Review the remaining recommendations in
+   [`SoftEtherVPN_Claude_comments.md`](../../SoftEtherVPN_Claude_comments.md)
+   against current code and docs; completed historical findings should not be
+   repeated as open work.
+3. Complete timed T1/T2, rebind, and unclean-expiry checks when the user can
+   monitor the machine. Immediate renewal has been confirmed on two relays. No
+   further `dhclient` instances are needed; use the built-in probe described in
+   the Sentry README.
+4. Design and implement the installed system Sentry and its systemd service
+   boundary. Integrate the address stage there before adding routes or DNS.
+5. Keep IPv6, route/DNS rollback, egress verification, and firewall lockdown as
+   separate stages. Do not call the app protected until those gates pass.
 
-The offer-only probe, full DHCP handshake, and address-only apply/release all
-succeeded on relay `219.100.37.118`. The address-only mode applied and verified
-`10.240.89.118/16`, sent DHCPRELEASE, and removed the exact journaled address.
-It did not change the default route or DNS; Linux may create a connected subnet
-route while the address is present. The next network checks are renewal, a
-second relay, and unclean expiry. Address setup is still not integrated into the
-GUI or Sentry monitor.
-
-```bash
-cd ~/workspace/SoftEtherVPN/linux-client-gui
-sudo .venv/bin/python -m sentry.manual_dhcp_transport_probe \
-  --interface vpn_vpngate --relay 219.100.37.118 \
-  --acquire-release --apply-address
-```
-
-See `linux-client-gui/sentry/README.md` for details and limitations.
-
-Do not begin route, DNS, or firewall implementation based only on the earlier
-DHCP ACK capture. The Claude review's validation and privilege notes remain in
-[`SoftEtherVPN_Claude_comments.md`](../../SoftEtherVPN_Claude_comments.md); its
-older status sections are historical, while this handoff and the roadmap carry
-the current project state.
+Do not change the default route or DNS in the address-only milestone. The
+current source checkout has no installed system Sentry; the design and probe
+code are not a claim that the GUI currently configures traffic.
 
 ## Development commands
 
@@ -100,9 +91,9 @@ python -m ruff check .
 python -m mypy
 ```
 
-Run the preview from the same directory with `python main.py` after installing
-the runtime dependencies. Check `git status` before editing or committing, and
-keep all changes local unless the user explicitly asks to push.
+Run the preview with `python main.py` after installing its runtime dependencies.
+Check `git status` before editing or committing. Work locally; do not access
+GitHub or push unless the user explicitly asks.
 
 ## Read first
 

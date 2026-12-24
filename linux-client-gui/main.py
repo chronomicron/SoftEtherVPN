@@ -3,9 +3,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import sys
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 
@@ -67,7 +68,7 @@ class CatalogFetchThread(QThread):
                     )
             except Exception as port_error:
                 port_summary = f"SoftEther port lookup failed; using default ports where available ({port_error})."
-            fetched_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            fetched_at = datetime.now(UTC).isoformat(timespec="seconds")
             self.succeeded.emit(servers, fetched_at, port_summary)
         except Exception as error:  # surfaced in the UI; last good cache is retained
             self.failed.emit(str(error))
@@ -333,7 +334,7 @@ class ServerBrowser(QMainWindow):
         gui_status = status.get("gui", "unknown")
         gui_instance_id = str(status.get("gui_instance_id", "unknown"))
         gui_pid = status.get("gui_pid", "unknown")
-        gui_process_alive = status.get("gui_process_alive", None)
+        gui_process_alive = status.get("gui_process_alive")
         gui_process_text = (
             "alive"
             if gui_process_alive is True
@@ -486,10 +487,8 @@ class ServerBrowser(QMainWindow):
 
     def _clear_log(self) -> None:
         self.log_output.clear()
-        try:
+        with contextlib.suppress(OSError):
             self.log_path.write_text("", encoding="utf-8")
-        except OSError:
-            pass
         self._debug_log("GUI button click: Clear activity log.")
 
     def _connect_selected_server(self) -> None:

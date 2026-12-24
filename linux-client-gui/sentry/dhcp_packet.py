@@ -26,6 +26,7 @@ OPTION_MESSAGE_TYPE = 53
 OPTION_SERVER_IDENTIFIER = 54
 OPTION_PARAMETER_REQUEST_LIST = 55
 OPTION_END = 255
+ZERO_IP = ipaddress.IPv4Address("0.0.0.0")
 
 
 class DhcpPacketError(ValueError):
@@ -66,7 +67,7 @@ def build_packet(
     *,
     requested_ip: ipaddress.IPv4Address | None = None,
     server_identifier: ipaddress.IPv4Address | None = None,
-    client_ip: ipaddress.IPv4Address = ipaddress.IPv4Address("0.0.0.0"),
+    client_ip: ipaddress.IPv4Address = ZERO_IP,
     broadcast: bool = True,
 ) -> bytes:
     """Build a bounded BOOTP request containing only DHCP fields we use."""
@@ -93,9 +94,10 @@ def build_packet(
         raise DhcpPacketError("REQUEST must be a selecting or a bound-client renewal request.")
     if selecting_request and (requested_ip is None or server_identifier is None):
         raise DhcpPacketError("Selecting REQUEST requires address and server ID options.")
-    if message_type is DhcpMessageType.DECLINE:
-        if requested_ip is None or server_identifier is None:
-            raise DhcpPacketError("DECLINE requires address and server ID options.")
+    if message_type is DhcpMessageType.DECLINE and (
+        requested_ip is None or server_identifier is None
+    ):
+        raise DhcpPacketError("DECLINE requires address and server ID options.")
     if message_type is DhcpMessageType.RELEASE and server_identifier is None:
         raise DhcpPacketError("RELEASE requires a server ID option.")
     if message_type is DhcpMessageType.RELEASE and client_ip.is_unspecified:

@@ -23,7 +23,8 @@ def test_network_snapshot_ignores_probe_adapter_and_default_route():
             completed(
                 '[{"dst":"default","dev":"eno1"},'
                 '{"dst":"192.168.1.0/24","dev":"eno1"},'
-                '{"dst":"10.211.0.0/16","dev":"vpn_vpngate"}]'
+                '{"dst":"10.211.0.0/16","dev":"vpn_vpngate"},'
+                '{"dst":"10.240.0.0/16","dev":"vpn_vpngate"}]'
             ),
         ]
     )
@@ -36,7 +37,7 @@ def test_network_snapshot_ignores_probe_adapter_and_default_route():
     networks = network_snapshot("vpn_vpngate", runner=runner, ip_command="ip")
 
     assert networks == (
-        ipaddress.IPv4Network("10.211.0.0/16"),
+        ipaddress.IPv4Network("10.240.0.0/16"),
         ipaddress.IPv4Network("172.17.0.0/16"),
         ipaddress.IPv4Network("192.168.1.0/24"),
     )
@@ -111,6 +112,70 @@ def test_acquire_release_mode_completes_handshake_then_releases_without_configur
     assert "ACK received: address=10.240.244.238/16" in output
     assert "DHCPRELEASE sent successfully" in output
     assert "no address, route, or DNS will be configured" in output
+
+
+def test_renew_once_mode_renews_before_releasing(monkeypatch, capsys):
+    events = []
+    grant = SimpleNamespace(
+        lease=SimpleNamespace(
+            address=ipaddress.IPv4Interface("10.240.244.238/16"),
+            lifetime_seconds=3600,
+        ),
+        server_identifier=ipaddress.IPv4Address("10.240.254.254"),
+    )
+    renewed = SimpleNamespace(
+        lease=SimpleNamespace(
+            address=ipaddress.IPv4Interface("10.240.244.238/16"),
+            lifetime_seconds=3600,
+        ),
+        server_identifier=ipaddress.IPv4Address("10.240.254.254"),
+    )
+
+    class StubClient:
+        def __init__(self, _interface, _mac, _network_snapshot):
+            pass
+
+        def acquire(self, _relay):
+            events.append("acquire")
+            return grant
+
+        def renew(self, current, relay):
+            events.append(("renew", current, relay))
+            return renewed
+
+        def release(self, current):
+            events.append(("release", current))
+
+    monkeypatch.setattr(probe, "DhcpClient", StubClient)
+    monkeypatch.setattr(
+        probe,
+        "_run_ip",
+        lambda _argv: completed(
+            '[{"ifname":"vpn_vpngate","flags":["UP"],'
+            '"address":"5e:10:64:e0:57:57"}]'
+        ),
+    )
+
+    result = probe.main(
+        [
+            "--interface",
+            "vpn_vpngate",
+            "--relay",
+            "115.179.206.241",
+            "--acquire-release",
+            "--renew-once",
+        ]
+    )
+
+    output = capsys.readouterr().out
+    assert result == 0
+    assert events == [
+        "acquire",
+        ("renew", grant, "115.179.206.241"),
+        ("release", renewed),
+    ]
+    assert "DHCP renewal ACK received" in output
+    assert "DHCPRELEASE sent successfully" in output
 
 
 def test_apply_address_mode_applies_and_removes_only_after_full_exchange(monkeypatch, capsys, tmp_path):

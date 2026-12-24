@@ -1,9 +1,10 @@
-"""Manual, non-configuring probe for the built-in DHCP packet transport.
+"""Manual probe for the built-in DHCP packet transport.
 
 By default, this helper sends one DISCOVER and observes a valid OFFER on one
 explicitly named SoftEther adapter. Its opt-in acquire-release mode completes a
-full DHCP exchange and sends DHCPRELEASE. Neither mode applies an address or
-changes routes, DNS, firewall rules, or interface state.
+full DHCP exchange and sends DHCPRELEASE; an additional option performs one
+immediate renewal. Address application is separately opt-in. The helper never
+changes the default route or DNS.
 """
 
 from __future__ import annotations
@@ -44,24 +45,37 @@ def _acquire_release(
     relay_ip: str,
     *,
     address_manager: DhcpAddressManager | None = None,
+    renew_once: bool = False,
 ) -> None:
     """Acquire and release a lease, optionally applying only its adapter address."""
     grant = client.acquire(relay_ip)
+    release_grant = grant
     errors: list[str] = []
     try:
         if address_manager is not None:
             address_manager.apply(interface, grant)
             print(f"Address applied and verified: {grant.lease.address} on {interface}.")
+        if renew_once:
+            renewed = client.renew(grant, relay_ip)
+            release_grant = renewed
+            if address_manager is not None:
+                address_manager.apply(interface, renewed)
+                print(f"Renewed address applied and verified: {renewed.lease.address} on {interface}.")
+            print(
+                f"DHCP renewal ACK received: address={renewed.lease.address}, "
+                f"lease={renewed.lease.lifetime_seconds}s."
+            )
         print(
-            f"ACK received: address={grant.lease.address}, "
-            f"server={grant.server_identifier}, lease={grant.lease.lifetime_seconds}s."
+            f"ACK received: address={release_grant.lease.address}, "
+            f"server={release_grant.server_identifier}, "
+            f"lease={release_grant.lease.lifetime_seconds}s."
         )
-    except AddressManagerError as exc:
-        errors.append(f"Address apply failed: {exc}")
+    except (AddressManagerError, DhcpClientError) as exc:
+        errors.append(f"DHCP renewal or address apply failed: {exc}")
 
     try:
         print("Sending DHCPRELEASE.")
-        client.release(grant)
+        client.release(release_grant)
         print("DHCPRELEASE sent successfully.")
     except DhcpClientError as exc:
         errors.append(f"DHCPRELEASE failed: {exc}")
@@ -104,9 +118,11 @@ def network_snapshot(
         raise OSError("The ip utility returned an unexpected JSON structure.")
 
     networks: set[ipaddress.IPv4Network] = set()
+    target_interface_networks: set[ipaddress.IPv4Network] = set()
     for device in devices:
-        if not isinstance(device, dict) or device.get("ifname") == interface:
+        if not isinstance(device, dict):
             continue
+        is_target_interface = device.get("ifname") == interface
         addresses = device.get("addr_info", [])
         if not isinstance(addresses, list):
             raise OSError("The ip utility returned malformed address data.")
@@ -114,11 +130,13 @@ def network_snapshot(
             if not isinstance(address, dict) or address.get("family") != "inet":
                 continue
             try:
-                networks.add(
-                    ipaddress.IPv4Interface(
-                        f"{address['local']}/{address['prefixlen']}"
-                    ).network
-                )
+                address_network = ipaddress.IPv4Interface(
+                    f"{address['local']}/{address['prefixlen']}"
+                ).network
+                if is_target_interface:
+                    target_interface_networks.add(address_network)
+                else:
+                    networks.add(address_network)
             except (KeyError, ValueError, TypeError) as exc:
                 raise OSError("Could not parse a local IPv4 address.") from exc
 
@@ -135,6 +153,11 @@ def network_snapshot(
         except ValueError as exc:
             raise OSError("Could not parse a local route destination.") from exc
         if isinstance(network, ipaddress.IPv4Network):
+            # The address-only probe may already have applied this lease. Ignore
+            # only the matching kernel-connected route for that address; other
+            # routes on the VPN adapter still participate in overlap checks.
+            if route.get("dev") == interface and network in target_interface_networks:
+                continue
             networks.add(network)
     return tuple(sorted(networks, key=lambda item: (int(item.network_address), item.prefixlen)))
 
@@ -161,11 +184,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             "VPN adapter, then remove that exact address after DHCPRELEASE"
         ),
     )
+    parser.add_argument(
+        "--renew-once",
+        action="store_true",
+        help=(
+            "with --acquire-release, perform one immediate DHCP renewal before release; "
+            "use with --apply-address to verify address refresh too"
+        ),
+    )
     args = parser.parse_args(argv)
     if _VPN_INTERFACE_RE.fullmatch(args.interface) is None:
         parser.error("interface must be a vpn_* SoftEther adapter name")
     if args.apply_address and not args.acquire_release:
         parser.error("--apply-address requires --acquire-release")
+    if args.renew_once and not args.acquire_release:
+        parser.error("--renew-once requires --acquire-release")
     try:
         relay_ip = ipaddress.IPv4Address(args.relay)
     except ipaddress.AddressValueError:
@@ -222,6 +255,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.interface,
                 str(relay_ip),
                 address_manager=manager,
+                renew_once=args.renew_once,
             )
         else:
             offer = client.inspect_offer(str(relay_ip))

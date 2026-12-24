@@ -12,6 +12,7 @@ MAC = bytes.fromhex("5e1064e05757")
 XID = 0x12345678
 SERVER = ipaddress.IPv4Address("10.211.254.254")
 OFFERED = ipaddress.IPv4Address("10.211.2.4")
+ZERO = ipaddress.IPv4Address("0.0.0.0")
 
 
 class FakeSocket:
@@ -34,7 +35,7 @@ class FakeSocket:
 
     def recvfrom(self, _buffer_size):
         if not self.replies:
-            raise socket.timeout()
+            raise TimeoutError()
         payload = self.replies.pop(0)
         udp = struct.pack("!HHHH", 67, 68, 8 + len(payload), 0) + payload
         header = struct.pack(
@@ -62,7 +63,7 @@ def server_reply(
     xid=XID,
     mac=MAC,
     yiaddr=OFFERED,
-    ciaddr=ipaddress.IPv4Address("0.0.0.0"),
+    ciaddr=ZERO,
     server=SERVER,
     lifetime=3600,
 ):

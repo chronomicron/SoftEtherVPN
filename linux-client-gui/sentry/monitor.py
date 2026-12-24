@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import ipaddress
 import json
@@ -20,7 +21,7 @@ import threading
 import time
 import uuid
 from collections import deque
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import cast
 
@@ -80,7 +81,7 @@ class MonitorState:
                     "id": f"{self.instance_id}:{self._event_number}",
                     "level": level,
                     "message": message[:800],
-                    "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    "timestamp": datetime.now(UTC).isoformat(timespec="seconds"),
                 }
             )
 
@@ -99,9 +100,11 @@ class MonitorState:
         context.verify_mode = ssl.CERT_NONE
         context.minimum_version = ssl.TLSVersion.TLSv1
         context.set_ciphers("ALL:@SECLEVEL=0")
-        with socket.create_connection((server_ip, port), timeout=5.0) as connection:
-            with context.wrap_socket(connection, server_hostname=server_ip) as tls_connection:
-                certificate_der = tls_connection.getpeercert(binary_form=True)
+        with (
+            socket.create_connection((server_ip, port), timeout=5.0) as connection,
+            context.wrap_socket(connection, server_hostname=server_ip) as tls_connection,
+        ):
+            certificate_der = tls_connection.getpeercert(binary_form=True)
         if not certificate_der:
             raise ssl.SSLError("The server did not return a leaf certificate.")
         return ssl.DER_cert_to_PEM_cert(certificate_der)
@@ -159,12 +162,13 @@ class MonitorState:
             "gui_instance_id": self.gui_instance_id,
             "gui_pid": self.gui_pid,
             "gui_process_alive": self._gui_process_alive(),
+            "action_in_progress": self._action_lock.locked(),
             **softether_status,
             "firewall": "not_managed",
             "protection": "not_implemented",
             "uptime_seconds": int(now - self.started_at),
             "heartbeat_count": self.heartbeat_count,
-            "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "updated_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "sentry_events": events,
         }
 
@@ -234,7 +238,7 @@ class MonitorState:
 
     @staticmethod
     def _vpn_network_summary() -> str:
-        """Report adapter IPv4 and default-route state without changing networking."""
+        """Report adapter address and IPv4/IPv6 default routes without changing networking."""
         ip_binary = shutil.which("ip")
         if not ip_binary:
             return "Network check unavailable because the ip command was not found."
@@ -243,8 +247,7 @@ class MonitorState:
             address_result = subprocess.run(
                 [ip_binary, "-j", "-4", "address", "show", "dev", interface],
                 stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                capture_output=True,
                 text=True,
                 timeout=3.0,
                 check=False,
@@ -252,8 +255,23 @@ class MonitorState:
             route_result = subprocess.run(
                 [ip_binary, "-j", "route", "show", "default"],
                 stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                capture_output=True,
+                text=True,
+                timeout=3.0,
+                check=False,
+            )
+            ipv6_address_result = subprocess.run(
+                [ip_binary, "-j", "-6", "address", "show", "dev", interface],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=3.0,
+                check=False,
+            )
+            ipv6_route_result = subprocess.run(
+                [ip_binary, "-j", "-6", "route", "show", "default"],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
                 text=True,
                 timeout=3.0,
                 check=False,
@@ -298,7 +316,52 @@ class MonitorState:
             route_text = f"The system default route uses {interface}; DNS and actual egress remain unverified."
         else:
             route_text = f"The system default route uses {', '.join(default_devices)}, not {interface}."
-        return f"{address_text} {route_text}"
+
+        if ipv6_address_result.returncode == 0 and ipv6_route_result.returncode == 0:
+            try:
+                ipv6_address_data = json.loads(ipv6_address_result.stdout or "[]")
+                ipv6_route_data = json.loads(ipv6_route_result.stdout or "[]")
+            except json.JSONDecodeError:
+                ipv6_text = "IPv6 route and adapter diagnostics are unavailable."
+            else:
+                ipv6_addresses: list[str] = []
+                if isinstance(ipv6_address_data, list):
+                    for link in ipv6_address_data:
+                        if not isinstance(link, dict) or link.get("ifname") != interface:
+                            continue
+                        info = link.get("addr_info", [])
+                        if isinstance(info, list):
+                            ipv6_addresses.extend(
+                                str(address["local"])
+                                for address in info
+                                if isinstance(address, dict)
+                                and address.get("family") == "inet6"
+                                and isinstance(address.get("local"), str)
+                            )
+                ipv6_devices = sorted(
+                    {
+                        str(route["dev"])
+                        for route in ipv6_route_data
+                        if isinstance(route, dict) and isinstance(route.get("dev"), str)
+                    }
+                ) if isinstance(ipv6_route_data, list) else []
+                ipv6_address_text = (
+                    f"VPN adapter {interface} has IPv6 address(es) {', '.join(ipv6_addresses)}."
+                    if ipv6_addresses
+                    else f"VPN adapter {interface} has no IPv6 address."
+                )
+                if not ipv6_devices:
+                    ipv6_route_text = "No IPv6 default route was found."
+                elif ipv6_devices == [interface]:
+                    ipv6_route_text = f"The IPv6 default route uses {interface}."
+                else:
+                    ipv6_route_text = (
+                        f"The IPv6 default route uses {', '.join(ipv6_devices)}, not {interface}."
+                    )
+                ipv6_text = f"{ipv6_address_text} {ipv6_route_text}"
+        else:
+            ipv6_text = "IPv6 route and adapter diagnostics are unavailable."
+        return f"{address_text} {route_text} {ipv6_text}"
 
     def control_softether_client(self, action: str) -> dict[str, object]:
         """Request authorization, then run one fixed SoftEther client command."""
@@ -683,6 +746,15 @@ class MonitorState:
                 "/USERNAME:vpn",
                 f"/NICNAME:{VPNGATE_NIC}",
             ], ["AccountAnonymousSet", VPNGATE_PROFILE]])
+        # AccountCreate defaults to infinite retries and older profiles may
+        # carry a startup flag. Keep this app-owned profile under explicit GUI
+        # control so a failed attempt does not reconnect after the UI gives up.
+        commands.extend(
+            [
+                ["AccountRetrySet", VPNGATE_PROFILE, "/NUM:0", "/INTERVAL:15"],
+                ["AccountStartupRemove", VPNGATE_PROFILE],
+            ]
+        )
 
         cert_path: Path | None = None
         try:
@@ -954,10 +1026,8 @@ def main() -> int:
     finally:
         if server is not None:
             server.server_close()
-        try:
+        with contextlib.suppress(OSError):
             path.unlink(missing_ok=True)
-        except OSError:
-            pass
     return 0
 
 

@@ -807,3 +807,56 @@ sent DHCPRELEASE, then removed the journaled address. It did not change the
 default route or DNS; Linux may add a connected subnet route while the address
 is present. Still outstanding are live renewal/rebind, another relay, unclean
 expiry, and integration into the installed Sentry service.
+
+### 2026-12-23 code and plan review update
+
+- The one-relay live address-only apply/release result above is confirmed by
+  the user's latest run. It does not mean DHCP renewal/rebind or installed
+  service integration is complete.
+- Added read-only IPv6 adapter-address and default-route diagnostics alongside
+  IPv4 diagnostics. The preview still does not route or block IPv6; it must
+  remain unprotected/unknown until a separate explicit IPv6 policy is built.
+- Before starting a connection, Sentry now sets the app-owned SoftEther profile
+  to zero automatic retries and removes its startup-connection flag. This
+  addresses the source default of infinite retries without changing other
+  SoftEther profiles.
+- Startup cleanup now preserves an obsolete monitor when it reports a
+  state-changing action in progress. The status includes that bit and a
+  regression test confirms cleanup does not signal the process in that case.
+- Ruff coverage now includes Bugbear (`B`), pyupgrade (`UP`), and simplification
+  (`SIM`) rules, with the findings fixed. Mypy remains configured for 18 source
+  files. The full suite is now 170 passing tests.
+- `SENTRY_DESIGN.md` now chooses a group-restricted `/run` Unix socket with
+  `SO_PEERCRED` checks as the initial installed transport, with D-Bus deferred
+  unless per-action Polkit is needed. It also records idempotent write-ahead
+  undo, per-user pins keyed by authorized UID, and a package-owned systemd unit
+  for the existing SoftEther Client. The unit still needs implementation and
+  distribution validation.
+- The current open DHCP items are timed T1/T2 behavior, rebind, another relay,
+  unclean expiry, and installed-service sandbox/capability validation. The
+  built-in DHCP modules are not connected to the current preview monitor.
+- Added `--renew-once` to the manual probe so a live renewal REQUEST/ACK can be
+  checked before release without waiting for the lease T1 timer. The first
+  successful run below confirms one immediate renewal; fake-clock tests still
+  cover T1/T2 scheduling.
+- The first user's live renewal attempt applied the address but failed the
+  second overlap check because it counted the VPN adapter's own connected
+  route. DHCPRELEASE and address cleanup succeeded. The snapshot now excludes
+  only the connected route that exactly matches an address on that adapter;
+  other VPN-adapter routes and all other interfaces remain checked. The user
+  reran it successfully: renewed address `10.240.136.178/16`, received a
+  3600-second ACK, sent DHCPRELEASE, and removed the exact journaled address.
+  Timed T1/T2, rebind, other relay, and unclean expiry checks remain outstanding.
+- The installed-client management-password experiment was authorized by the
+  user, but was not run in this unattended session: the installed config is
+  root-protected and no noninteractive administrative access is available.
+  Do not substitute a `vpncmd` password on a process command line. Before the
+  experiment, prepare and verify a root-protected backup/restore procedure
+  while the user is present.
+- Source review found `PasswordSet [password]`; omitting the optional argument
+  makes the command prompt interactively. Passing the password as an argument
+  is unsafe because it is visible in process arguments. Test only the prompt
+  or another protected handoff and verify that rollback restores access.
+- `main.py` remains about 990 lines. Pause unrelated GUI features until the
+  address stage is integrated into installed Sentry; use a below-700-line
+  review target for later tested extractions.

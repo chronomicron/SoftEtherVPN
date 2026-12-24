@@ -123,6 +123,21 @@ class TestSentryRequest:
         assert live["gui_process_alive"] is True
         assert gone["gui_process_alive"] is False
 
+    def test_monitor_status_reports_state_changing_action(self):
+        state = MonitorState()
+        state._get_softether_status = Mock(return_value={})  # type: ignore[method-assign]
+
+        idle = state.receive("get_status")
+        assert idle["action_in_progress"] is False
+
+        assert state._action_lock.acquire(blocking=False)
+        try:
+            busy = state.receive("get_status")
+        finally:
+            state._action_lock.release()
+
+        assert busy["action_in_progress"] is True
+
     def test_rejects_unknown_action_and_extra_fields(self):
         unknown = request_response(encoded_request(type="execute_shell"))
         extra = request_response(encoded_request(type="get_status", command="vpnclient stop"))

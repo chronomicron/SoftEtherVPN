@@ -109,9 +109,16 @@ def test_connect_builds_anonymous_pinned_profile_and_waits_for_session():
     assert ["AccountSet", "SoftEtherGUI", f"/SERVER:{SERVER_IP}:443", "/HUB:VPNGATE"] in commands
     assert ["AccountNicSet", "SoftEtherGUI", "/NICNAME:VPNGate"] in commands
     assert ["AccountAnonymousSet", "SoftEtherGUI"] in commands
+    retry_command = ["AccountRetrySet", "SoftEtherGUI", "/NUM:0", "/INTERVAL:15"]
+    startup_command = ["AccountStartupRemove", "SoftEtherGUI"]
+    connect_command = ["AccountConnect", "SoftEtherGUI"]
+    assert retry_command in commands
+    assert startup_command in commands
+    assert commands.index(retry_command) < commands.index(connect_command)
+    assert commands.index(startup_command) < commands.index(connect_command)
     assert ["AccountEncryptEnable", "SoftEtherGUI"] in commands
     assert ["AccountServerCertEnable", "SoftEtherGUI"] in commands
-    assert ["AccountConnect", "SoftEtherGUI"] in commands
+    assert connect_command in commands
 
 
 def test_connect_reports_failed_profile_batch():
@@ -229,3 +236,26 @@ def test_certificate_probe_reads_a_leaf_without_trusting_it():
     assert context.minimum_version.name == "TLSv1"
     context.set_ciphers.assert_called_once_with("ALL:@SECLEVEL=0")
     context.wrap_socket.assert_called_once_with(raw_connection, server_hostname=SERVER_IP)
+
+
+def test_network_summary_reports_ipv6_default_route_separately():
+    outputs = [
+        '[{"ifname":"vpn_vpngate","addr_info":[{"family":"inet","local":"10.0.0.2"}]}]',
+        '[{"dev":"eno1","gateway":"192.168.1.1"}]',
+        '[{"ifname":"vpn_vpngate","addr_info":[{"family":"inet6","local":"fe80::1234"}]}]',
+        '[{"dev":"eno1","gateway":"fe80::1"}]',
+    ]
+    completed = [SimpleNamespace(returncode=0, stdout=output) for output in outputs]
+
+    with patch("sentry.monitor.shutil.which", return_value="/usr/sbin/ip"), patch(
+        "sentry.monitor.subprocess.run", side_effect=completed
+    ) as run:
+        summary = MonitorState._vpn_network_summary()
+
+    assert "VPN adapter vpn_vpngate has IPv4 address 10.0.0.2." in summary
+    assert "The system default route uses eno1, not vpn_vpngate." in summary
+    assert "VPN adapter vpn_vpngate has IPv6 address(es) fe80::1234." in summary
+    assert "The IPv6 default route uses eno1, not vpn_vpngate." in summary
+    assert run.call_count == 4
+    assert run.call_args_list[2].args[0][1:4] == ["-j", "-6", "address"]
+    assert run.call_args_list[3].args[0][1:5] == ["-j", "-6", "route", "show"]
