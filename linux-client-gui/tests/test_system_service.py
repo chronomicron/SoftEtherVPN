@@ -3,12 +3,34 @@ from __future__ import annotations
 import grp
 import pwd
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
-from sentry.system_service import user_in_control_group
+from sentry.system_service import _require_recovered_network_session, user_in_control_group
 
 
 class SystemServiceAuthorizationTests(unittest.TestCase):
+    def test_managed_service_requires_successful_address_recovery(self):
+        server = SimpleNamespace(
+            state=SimpleNamespace(
+                network_session=SimpleNamespace(
+                    status=SimpleNamespace(phase="idle", detail="")
+                )
+            )
+        )
+        _require_recovered_network_session(server)
+
+        server.state.network_session.status = SimpleNamespace(
+            phase="recovery_failed", detail="address remains on vpn0"
+        )
+        with self.assertRaisesRegex(RuntimeError, "address remains on vpn0"):
+            _require_recovered_network_session(server)
+
+    def test_managed_service_requires_session_owner(self):
+        server = SimpleNamespace(state=SimpleNamespace(network_session=None))
+        with self.assertRaisesRegex(RuntimeError, "did not create its DHCP session owner"):
+            _require_recovered_network_session(server)
+
     def test_root_is_authorized_without_group_lookup(self):
         with patch("sentry.system_service.grp.getgrnam") as get_group:
             self.assertTrue(user_in_control_group(0))

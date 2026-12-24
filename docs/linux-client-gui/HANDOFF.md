@@ -36,7 +36,10 @@ chronological record.
   dedicated-group peer authorization, root-owned DHCP journal, systemd unit
   template, and GUI selection of the system socket when that unit is installed.
   This is source-only. No unit/group package setup exists, and systemd sandbox
-  and capability behavior have not been tested on the host.
+  and capability behavior have not been tested on the host. Startup now fails
+  closed when recovery of a previously journaled DHCP address does not reach
+  the idle state. The DHCP session lock serializes timer polling with start
+  and stop calls.
 - Packaging direction is agreed: one `amd64` Debian `.deb` will include the
   GUI with a bundled Python/PySide runtime, Sentry, and SoftEther Client,
   `vpncmd`, and required common files. CMake and compiler tools stay on the
@@ -49,6 +52,10 @@ chronological record.
   pieces behind service-owned start, poll, stop, and startup-recovery methods.
   It is not integrated into the current unprivileged preview monitor or a
   packaged system service.
+- DHCP replies now retain the first advertised router as validated metadata
+  after checking it is in the lease subnet and differs from the client address.
+  Renewals preserve it when the server omits option 3. No route or DNS change
+  has been wired to this value.
 - Live tests on VPN Gate relays `219.100.37.118` and `219.100.37.104` succeeded
   for offer-only, full DHCP ACK/Release, address-only apply/release, and one
   immediate renewal. The latest test applied and verified `10.239.223.224/16`
@@ -57,7 +64,7 @@ chronological record.
   adapter and no DHCP packets on `eno1`. The system default route and DNS were
   not changed; Linux may create a connected subnet route while the address
   exists.
-- The current GUI suite passes (210 tests); Ruff and mypy pass, with mypy
+- The current GUI suite passes (224 tests); Ruff and mypy pass, with mypy
   covering 21 source files. `linux-client-gui/.venv` is for development only;
   the installed app should not require it.
 - The user authorized a management-password experiment on the installed client.
@@ -85,8 +92,8 @@ chronological record.
 
 1. With the user present, connect through the GUI once and confirm the log
    resolves the SoftEther `VPNGate` adapter MAC to the expected Linux TAP link.
-2. Finish integrating address acquisition into the managed Sentry service and
-   validate its permissions, DHCP interface binding, and recovery behavior.
+2. Validate managed Sentry on a host under its systemd sandbox, including
+   group/socket permissions, DHCP capabilities, adapter binding, and recovery.
    Complete timed T1/T2, rebind, and unclean-expiry checks. Immediate renewal
    has been confirmed on two relays. No extra `dhclient` instances are needed.
 3. Design and implement the route stage, including a persistent physical route

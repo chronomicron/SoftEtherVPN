@@ -89,3 +89,28 @@ def validate_no_subnet_overlap(
                 "subnet_overlap",
                 f"Lease subnet {lease.address.network} overlaps existing network {network}.",
             )
+
+
+def validate_default_gateway(
+    lease: IPv4Lease, gateway: ipaddress.IPv4Address
+) -> ipaddress.IPv4Address:
+    """Validate a relay-advertised gateway without installing any route."""
+    network = lease.address.network
+    if (
+        gateway.is_unspecified
+        or gateway.is_multicast
+        or gateway.is_loopback
+        or gateway.is_link_local
+        or gateway not in network
+        or gateway
+        in {
+            network.network_address,
+            network.broadcast_address,
+            lease.address.ip,
+        }
+    ):
+        raise LeaseValidationError(
+            "invalid_gateway",
+            f"DHCP gateway {gateway} is not a usable address in lease subnet {network}.",
+        )
+    return gateway

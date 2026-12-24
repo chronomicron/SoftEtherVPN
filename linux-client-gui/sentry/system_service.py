@@ -73,6 +73,17 @@ def _prepare_runtime() -> int:
     return group.gr_gid
 
 
+def _require_recovered_network_session(server: SentryServer) -> None:
+    """Keep the managed API closed if a previous owned address remains."""
+    network_session = server.state.network_session
+    if network_session is None:
+        raise RuntimeError("Managed Sentry did not create its DHCP session owner.")
+    status = network_session.status
+    if status.phase != "idle":
+        detail = status.detail or status.phase
+        raise RuntimeError(f"DHCP startup recovery did not complete: {detail}")
+
+
 def main() -> int:
     if os.geteuid() != 0:
         print("The managed Sentry service must run as root under systemd.", file=sys.stderr)
@@ -99,6 +110,7 @@ def main() -> int:
         )
         socket_info = SOCKET_PATH.lstat()
         socket_identity = (socket_info.st_dev, socket_info.st_ino)
+        _require_recovered_network_session(server)
         os.chown(SOCKET_PATH, 0, group_gid)
         os.chmod(SOCKET_PATH, 0o660)
     except (OSError, KeyError, ValueError) as exc:

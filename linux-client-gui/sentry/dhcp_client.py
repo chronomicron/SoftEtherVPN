@@ -21,7 +21,13 @@ from .dhcp_packet import (
     matches_client,
     parse_packet,
 )
-from .lease import IPv4Lease, LeaseValidationError, parse_ipv4_lease, validate_no_subnet_overlap
+from .lease import (
+    IPv4Lease,
+    LeaseValidationError,
+    parse_ipv4_lease,
+    validate_default_gateway,
+    validate_no_subnet_overlap,
+)
 
 DHCP_SERVER = ("255.255.255.255", 67)
 DHCP_SERVER_PORT = 67
@@ -170,6 +176,7 @@ class DhcpClientError(RuntimeError):
 class DhcpLeaseGrant:
     lease: IPv4Lease
     server_identifier: ipaddress.IPv4Address
+    default_gateway: ipaddress.IPv4Address | None = None
 
 
 class DhcpClient:
@@ -308,6 +315,8 @@ class DhcpClient:
                 str(packet.lease_seconds),
                 relay_ip,
             )
+            if packet.default_gateway is not None:
+                validate_default_gateway(lease, packet.default_gateway)
             validate_no_subnet_overlap(lease, self.network_snapshot())
         except LeaseValidationError as exc:
             raise DhcpClientError("lease_rejected", str(exc)) from exc
@@ -315,7 +324,20 @@ class DhcpClient:
             raise DhcpClientError(
                 "network_inspect_failed", f"Could not validate local network state: {exc}"
             ) from exc
-        return DhcpLeaseGrant(lease, packet.server_identifier)
+        return DhcpLeaseGrant(lease, packet.server_identifier, packet.default_gateway)
+
+    @staticmethod
+    def _retain_omitted_gateway(
+        renewed: DhcpLeaseGrant, previous: DhcpLeaseGrant
+    ) -> DhcpLeaseGrant:
+        """Keep the known router when a renewal ACK omits option 3."""
+        if renewed.default_gateway is not None or previous.default_gateway is None:
+            return renewed
+        try:
+            gateway = validate_default_gateway(renewed.lease, previous.default_gateway)
+        except LeaseValidationError as exc:
+            raise DhcpClientError("lease_rejected", str(exc)) from exc
+        return DhcpLeaseGrant(renewed.lease, renewed.server_identifier, gateway)
 
     def _decline(self, connection: DhcpTransport, xid: int, packet: DhcpPacket) -> None:
         if packet.server_identifier is None or packet.offered_address.is_unspecified:
@@ -436,7 +458,9 @@ class DhcpClient:
             )
             if reply.message_type is DhcpMessageType.NAK:
                 raise DhcpClientError("dhcp_nak", "DHCP server rejected lease renewal.")
-            renewed = self._validate_packet_lease(reply, relay_ip)
+            renewed = self._retain_omitted_gateway(
+                self._validate_packet_lease(reply, relay_ip), grant
+            )
             if renewed.server_identifier != grant.server_identifier:
                 raise DhcpClientError("server_changed", "A different DHCP server answered renewal.")
             if renewed.lease.address.ip != grant.lease.address.ip:
@@ -466,7 +490,9 @@ class DhcpClient:
             )
             if reply.message_type is DhcpMessageType.NAK:
                 raise DhcpClientError("dhcp_nak", "DHCP server rejected lease rebind.")
-            rebound = self._validate_packet_lease(reply, relay_ip)
+            rebound = self._retain_omitted_gateway(
+                self._validate_packet_lease(reply, relay_ip), grant
+            )
             if rebound.lease.address.ip != grant.lease.address.ip:
                 self._decline(connection, xid, reply)
                 raise DhcpClientError("lease_rejected", "DHCP rebind changed the bound address.")

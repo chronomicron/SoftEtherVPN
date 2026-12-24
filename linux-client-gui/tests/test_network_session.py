@@ -1,4 +1,5 @@
 import ipaddress
+import threading
 
 import pytest
 
@@ -160,6 +161,42 @@ def test_stop_releases_managed_lease_and_clears_session():
     assert lifecycle.stopped == 1
     assert status.phase == "idle"
     assert session.lifecycle is None
+
+
+def test_stop_waits_for_in_progress_lease_poll():
+    session, lifecycle, _manager, _created = make_session()
+    session.start("vpn_vpngate", RELAY)
+    poll_entered = threading.Event()
+    finish_poll = threading.Event()
+    stop_called = threading.Event()
+
+    def blocking_poll():
+        poll_entered.set()
+        finish_poll.wait(timeout=1)
+        return None
+
+    def tracked_stop():
+        stop_called.set()
+        lifecycle.active_grant = None
+        return True
+
+    lifecycle.poll = blocking_poll
+    lifecycle.stop = tracked_stop
+    poll_thread = threading.Thread(target=session.poll)
+    stop_thread = threading.Thread(target=session.stop)
+
+    poll_thread.start()
+    assert poll_entered.wait(timeout=1)
+    stop_thread.start()
+    assert not stop_called.wait(timeout=0.05)
+
+    finish_poll.set()
+    poll_thread.join(timeout=1)
+    stop_thread.join(timeout=1)
+
+    assert not poll_thread.is_alive()
+    assert not stop_thread.is_alive()
+    assert stop_called.is_set()
 
 
 def test_recover_removes_previous_journaled_address_on_service_start():

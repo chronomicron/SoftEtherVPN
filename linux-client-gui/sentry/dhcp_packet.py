@@ -20,6 +20,7 @@ DHCP_MIN_REPLY_BYTES = _BOOTP_HEADER.size + len(DHCP_COOKIE) + 3 + 6 + 1
 
 OPTION_PAD = 0
 OPTION_SUBNET_MASK = 1
+OPTION_ROUTER = 3
 OPTION_REQUESTED_IP = 50
 OPTION_LEASE_TIME = 51
 OPTION_MESSAGE_TYPE = 53
@@ -51,6 +52,7 @@ class DhcpPacket:
     offered_address: ipaddress.IPv4Address
     server_identifier: ipaddress.IPv4Address | None
     subnet_mask: ipaddress.IPv4Address | None
+    default_gateway: ipaddress.IPv4Address | None
     lease_seconds: int | None
 
 
@@ -130,7 +132,7 @@ def build_packet(
         options.extend(
             _encode_option(
                 OPTION_PARAMETER_REQUEST_LIST,
-                bytes((OPTION_SUBNET_MASK, OPTION_LEASE_TIME, OPTION_SERVER_IDENTIFIER)),
+                bytes((OPTION_SUBNET_MASK, OPTION_ROUTER, OPTION_LEASE_TIME, OPTION_SERVER_IDENTIFIER)),
             )
         )
     options.append(OPTION_END)
@@ -195,6 +197,7 @@ def parse_packet(data: bytes) -> DhcpPacket:
 
     server_identifier = _option_ipv4(options, OPTION_SERVER_IDENTIFIER, required=True)
     subnet_mask = _option_ipv4(options, OPTION_SUBNET_MASK, required=False)
+    routers = _option_ipv4_list(options, OPTION_ROUTER)
     raw_lifetime = options.get(OPTION_LEASE_TIME)
     if raw_lifetime is not None and len(raw_lifetime) != 4:
         raise DhcpPacketError("DHCP lease-time option must contain four bytes.")
@@ -209,6 +212,7 @@ def parse_packet(data: bytes) -> DhcpPacket:
         offered_address=offered_address,
         server_identifier=server_identifier,
         subnet_mask=subnet_mask,
+        default_gateway=routers[0] if routers else None,
         lease_seconds=lease_seconds,
     )
 
@@ -224,6 +228,20 @@ def _option_ipv4(
     if len(value) != 4:
         raise DhcpPacketError(f"DHCP option {code} must contain four bytes.")
     return ipaddress.IPv4Address(value)
+
+
+def _option_ipv4_list(
+    options: Mapping[int, bytes], code: int
+) -> tuple[ipaddress.IPv4Address, ...]:
+    value = options.get(code)
+    if value is None:
+        return ()
+    if not value or len(value) % 4:
+        raise DhcpPacketError(f"DHCP option {code} must contain one or more IPv4 addresses.")
+    return tuple(
+        ipaddress.IPv4Address(value[offset : offset + 4])
+        for offset in range(0, len(value), 4)
+    )
 
 
 def matches_client(packet: DhcpPacket, xid: int, client_mac: bytes) -> bool:

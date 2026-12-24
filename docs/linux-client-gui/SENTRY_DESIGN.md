@@ -226,6 +226,9 @@ current service-control milestone. Add network ownership in stages:
    confirmed interface-bound Discover/Offer, full ACK/Release, and address
    apply/release; a simultaneous physical-interface capture saw no DHCP
    egress. An immediate renewal REQUEST/ACK has now succeeded on two relays.
+   The first router from DHCP option 3 is now retained as validated lease
+   metadata for the route stage. It is checked against the lease subnet but is
+   not installed as a route and is never used to change DNS here.
    `DhcpNetworkSession` composes these pieces behind service-owned start, poll,
    stop, and recovery methods. Still verify timed T1/T2 behavior, rebind,
    unclean expiry, and socket/capability behavior under the installed service

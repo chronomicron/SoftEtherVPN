@@ -7,6 +7,7 @@ from sentry.lease import (
     MIN_LEASE_SECONDS,
     LeaseValidationError,
     parse_ipv4_lease,
+    validate_default_gateway,
     validate_no_subnet_overlap,
 )
 
@@ -27,6 +28,24 @@ def test_parses_address_and_lifetime():
 
     assert lease.address == ipaddress.IPv4Interface("10.211.2.4/16")
     assert lease.lifetime_seconds == 3600
+
+
+def test_validates_default_gateway_inside_lease_subnet():
+    lease = valid_lease()
+    gateway = ipaddress.IPv4Address("10.211.254.254")
+
+    assert validate_default_gateway(lease, gateway) == gateway
+
+
+@pytest.mark.parametrize(
+    "gateway",
+    ["10.212.0.1", "10.211.2.4", "10.211.0.0", "10.211.255.255", "0.0.0.0"],
+)
+def test_rejects_default_gateway_outside_subnet_or_not_usable(gateway):
+    lease = valid_lease()
+
+    with pytest.raises(LeaseValidationError, match="not a usable address"):
+        validate_default_gateway(lease, ipaddress.IPv4Address(gateway))
 
 
 def test_requires_valid_relay_and_rejects_relay_in_lease_subnet():

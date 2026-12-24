@@ -78,7 +78,7 @@ def test_discover_and_request_are_bounded_and_only_ask_for_needed_options():
     assert discover[0] == 1
     assert discover[12:20] == b"\0" * 8
     assert b"\x35\x01\x01" in discover
-    assert b"\x37\x03\x01\x33\x36" in discover
+    assert b"\x37\x04\x01\x03\x33\x36" in discover
     assert b"\x32\x04" + OFFERED.packed in request
     assert b"\x36\x04" + SERVER.packed in request
 
@@ -90,6 +90,7 @@ def test_parses_offer_and_matches_transaction_and_client_mac():
     assert packet.offered_address == OFFERED
     assert packet.server_identifier == SERVER
     assert packet.subnet_mask == ipaddress.IPv4Address("255.255.0.0")
+    assert packet.default_gateway is None
     assert packet.lease_seconds == 3600
     assert matches_client(packet, XID, MAC)
     assert not matches_client(packet, XID + 1, MAC)
@@ -119,6 +120,7 @@ def test_parses_unpadded_vpngate_sized_offer():
     assert packet.offered_address == ipaddress.IPv4Address("10.240.207.108")
     assert packet.server_identifier == ipaddress.IPv4Address("10.240.254.254")
     assert packet.subnet_mask == ipaddress.IPv4Address("255.255.0.0")
+    assert packet.default_gateway == ipaddress.IPv4Address("10.240.254.254")
     assert packet.lease_seconds == 3600
 
 
@@ -131,7 +133,22 @@ def test_parses_minimal_unpadded_nak():
     assert packet.message_type is DhcpMessageType.NAK
     assert packet.server_identifier == SERVER
     assert packet.subnet_mask is None
+    assert packet.default_gateway is None
     assert packet.lease_seconds is None
+
+
+@pytest.mark.parametrize("raw_gateway", [b"", b"\x0a\x00\x00", b"\x0a\x00\x00\x01\x0a"])
+def test_rejects_empty_or_malformed_router_option(raw_gateway):
+    options = {
+        53: bytes((DhcpMessageType.OFFER,)),
+        54: SERVER.packed,
+        1: ipaddress.IPv4Address("255.255.0.0").packed,
+        51: struct.pack("!I", 3600),
+        3: raw_gateway,
+    }
+
+    with pytest.raises(DhcpPacketError, match="one or more IPv4 addresses"):
+        parse_packet(reply_packet(options=options))
 
 
 @pytest.mark.parametrize("message_type", [DhcpMessageType.ACK, DhcpMessageType.NAK])

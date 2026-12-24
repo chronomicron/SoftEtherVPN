@@ -66,6 +66,7 @@ def server_reply(
     ciaddr=ZERO,
     server=SERVER,
     lifetime=3600,
+    gateway=None,
 ):
     header = struct.pack(
         "!BBBBIHH4s4s4s4s16s64s128s",
@@ -92,6 +93,9 @@ def server_reply(
     options.extend(ipaddress.IPv4Address("255.255.0.0").packed)
     options.extend((51, 4))
     options.extend(struct.pack("!I", lifetime))
+    if gateway is not None:
+        options.extend((3, 4))
+        options.extend(gateway.packed)
     options.append(255)
     packet = header + options
     return packet + b"\0" * max(0, DHCP_MIN_PACKET_BYTES - len(packet))
@@ -161,6 +165,36 @@ def test_acquire_binds_socket_to_vpn_interface_and_completes_offer_request_ack()
         assert packet[:6] == b"\xff" * 6
         assert packet[6:12] == MAC
         assert packet[26:30] == ipaddress.IPv4Address("0.0.0.0").packed
+    assert connection.closed
+
+
+def test_acquire_retains_validated_gateway_as_metadata_only():
+    gateway = ipaddress.IPv4Address("10.211.254.254")
+    client, connection = make_client(
+        [
+            server_reply(gateway=gateway),
+            server_reply(DhcpMessageType.ACK, gateway=gateway),
+        ]
+    )
+
+    grant = client.acquire("115.179.206.241")
+
+    assert grant.default_gateway == gateway
+    assert connection.closed
+
+
+def test_acquire_declines_offer_with_gateway_outside_lease_subnet():
+    gateway = ipaddress.IPv4Address("10.212.0.1")
+    client, connection = make_client([server_reply(gateway=gateway)])
+
+    with pytest.raises(DhcpClientError) as error:
+        client.acquire("115.179.206.241")
+
+    assert error.value.code == "lease_rejected"
+    assert [client_packet_type(packet) for packet, _ in connection.sent] == [
+        DhcpMessageType.DISCOVER,
+        DhcpMessageType.DECLINE,
+    ]
     assert connection.closed
 
 
@@ -273,7 +307,9 @@ def test_acquire_fails_closed_when_local_network_state_cannot_be_read():
 
 def test_renew_is_unicast_with_bound_client_address_and_reuses_validated_lease():
     grant = DhcpLeaseGrant(
-        IPv4Lease(ipaddress.IPv4Interface("10.211.2.4/16"), 3600), SERVER
+        IPv4Lease(ipaddress.IPv4Interface("10.211.2.4/16"), 3600),
+        SERVER,
+        SERVER,
     )
     ack = server_reply(
         DhcpMessageType.ACK,
@@ -290,6 +326,7 @@ def test_renew_is_unicast_with_bound_client_address_and_reuses_validated_lease()
     assert packet[26:30] == OFFERED.packed
     assert packet[30:34] == SERVER.packed
     assert renewed.lease == grant.lease
+    assert renewed.default_gateway == SERVER
     assert connection.closed
 
 

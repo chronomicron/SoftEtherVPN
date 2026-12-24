@@ -1,5 +1,30 @@
 # Linux Client GUI Fix Log
 
+## 2026-12-24 — Capture validated DHCP gateway metadata for route planning
+
+- The DHCP packet decoder now requests and bounds-checks the standard router
+  option. It retains the first offered IPv4 router as lease metadata and
+  validates that it is a usable host address inside the leased subnet, distinct
+  from the client address.
+- Renewal and rebind preserve the previously validated gateway when an ACK
+  omits the router option, and validate it against the renewed subnet. Invalid
+  router data rejects and declines the offer.
+- This stage does not install a route or change DNS. Added malformed-option,
+  subnet-validation, renewal-retention, and decline tests. All 224 tests pass;
+  Ruff, mypy, and `git diff --check` pass.
+
+## 2026-12-24 — Fail closed on managed Sentry recovery and serialize DHCP lifecycle
+
+- The managed Sentry entry point now checks that startup recovery leaves its
+  DHCP session owner idle before it exposes the system control socket. If a
+  previous journaled adapter address cannot be removed, service startup fails
+  and the socket is cleaned up.
+- `DhcpNetworkSession` already holds one reentrant lock across start, poll,
+  stop, and recovery. Added a concurrency regression test proving that stop
+  waits for an in-progress lease poll instead of racing address cleanup.
+- Added managed-service tests for successful recovery, recovery failure, and a
+  missing session owner. Host systemd/capability validation remains outstanding.
+
 ## 2026-12-24 — Keep SoftEther safety output within its card
 
 - Changed the SoftEther VPN Client card's detail output to a compact,
