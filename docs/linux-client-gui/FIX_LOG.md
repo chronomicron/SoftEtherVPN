@@ -10,6 +10,9 @@
   cleanup. Verification: all 240 GUI tests pass; Ruff and mypy pass;
   `systemd-analyze verify systemd/softether-sentry.service` passes. No service
   was installed or started, and no live network settings changed.
+- The unit's socket-family allowlist now also includes `AF_NETLINK`, required
+  by the `ip` subprocess used for adapter inspection and address ownership.
+  The unit test checks for both `AF_NETLINK` and DHCP's `AF_PACKET`.
 
 ## 2026-12-24 — Make managed Sentry find SoftEther tools
 

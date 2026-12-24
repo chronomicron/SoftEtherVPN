@@ -38,7 +38,8 @@ chronological record.
   dedicated-group peer authorization, root-owned DHCP journal, systemd unit
   template, and GUI selection of the system socket when that unit is installed.
   The unit's search path includes `/usr/local/vpnclient`, where the local
-  SoftEther tools are installed.
+  SoftEther tools are installed. Its allowed socket families include both
+  `AF_NETLINK` for `ip` operations and `AF_PACKET` for the DHCP client.
   This is source-only. No unit/group package setup exists, and systemd sandbox
   and capability behavior have not been tested on the host. Startup now fails
   closed when recovery of a previously journaled DHCP address does not reach

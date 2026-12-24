@@ -29,5 +29,7 @@ def test_managed_service_grants_only_documented_network_capabilities():
 
     assert settings["CapabilityBoundingSet"] == "CAP_NET_ADMIN CAP_NET_RAW"
     assert settings["AmbientCapabilities"] == "CAP_NET_ADMIN CAP_NET_RAW"
-    assert "AF_PACKET" in settings["RestrictAddressFamilies"].split()
+    allowed_families = settings["RestrictAddressFamilies"].split()
+    assert "AF_NETLINK" in allowed_families
+    assert "AF_PACKET" in allowed_families
 
