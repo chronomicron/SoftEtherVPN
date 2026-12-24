@@ -215,6 +215,10 @@ The final settings depend on the selected DHCP and firewall backends. Grant
 `CAP_NET_RAW` only if a chosen DHCP or probe implementation needs it. Use fixed
 absolute paths and timeouts for all child processes. Do not assume sandboxing
 options are compatible without exercising them on target distributions.
+The current unit template supplies a restricted explicit `PATH` containing
+`/usr/local/vpnclient`, `/usr/local/sbin`, `/usr/local/bin`, `/usr/sbin`, and
+`/usr/bin`, so Sentry's SoftEther tool lookup can find the existing Linux
+client installation without inheriting an interactive shell environment.
 
 ## Firewall and network stages
 

@@ -53,6 +53,7 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/tests/test_sentry_lifecycle.py` — tests for stale socket cleanup and same-user monitor process verification.
 - `linux-client-gui/tests/test_monitor_requests.py` — tests for Sentry API validation, message bounds, same-user checks, and action-lock responses.
 - `linux-client-gui/tests/test_system_service.py` — tests for root and dedicated-group authorization in the managed Sentry entry point.
+- `linux-client-gui/tests/test_systemd_unit.py` — checks the managed service unit's SoftEther executable search path and narrowly scoped network capabilities.
 - `linux-client-gui/tests/test_monitor_connect.py` — tests for Sentry VPN profile setup, certificate probing, service control, disconnect, batch result handling, and read-only IPv4/IPv6 route diagnostics.
 - `linux-client-gui/tests/test_dhclient_address_hook.py` — fake-runner tests for the manual address-only dhclient hook experiment.
 - `linux-client-gui/tests/test_lease.py` — tests for strict lease address, prefix, relay, overlap, and lifetime validation.

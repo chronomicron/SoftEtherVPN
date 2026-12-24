@@ -8,6 +8,7 @@ User=root
 SupplementaryGroups=softether-sentry
 WorkingDirectory=/usr/lib/softether-gui
 ExecStart=/usr/bin/python3 -m sentry.system_service
+Environment=PATH=/usr/local/vpnclient:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 Restart=on-failure
 RestartSec=2s
 UMask=0007

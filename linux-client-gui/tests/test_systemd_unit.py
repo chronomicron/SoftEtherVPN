@@ -1,0 +1,33 @@
+from pathlib import Path
+
+
+UNIT_PATH = Path(__file__).parents[1] / "systemd" / "softether-sentry.service"
+
+
+def _unit_settings() -> dict[str, str]:
+    settings = {}
+    for raw_line in UNIT_PATH.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith(("#", "[")) or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        settings[key] = value
+    return settings
+
+
+def test_managed_service_path_includes_softether_client_tools():
+    settings = _unit_settings()
+
+    assert settings["ExecStart"] == "/usr/bin/python3 -m sentry.system_service"
+    path_entries = settings["Environment"].removeprefix("PATH=").split(":")
+    assert "/usr/local/vpnclient" in path_entries
+    assert "/usr/bin" in path_entries
+
+
+def test_managed_service_grants_only_documented_network_capabilities():
+    settings = _unit_settings()
+
+    assert settings["CapabilityBoundingSet"] == "CAP_NET_ADMIN CAP_NET_RAW"
+    assert settings["AmbientCapabilities"] == "CAP_NET_ADMIN CAP_NET_RAW"
+    assert "AF_PACKET" in settings["RestrictAddressFamilies"].split()
+

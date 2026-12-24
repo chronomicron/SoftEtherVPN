@@ -37,6 +37,8 @@ chronological record.
 - Initial managed Sentry wiring is present locally: a root service entry point,
   dedicated-group peer authorization, root-owned DHCP journal, systemd unit
   template, and GUI selection of the system socket when that unit is installed.
+  The unit's search path includes `/usr/local/vpnclient`, where the local
+  SoftEther tools are installed.
   This is source-only. No unit/group package setup exists, and systemd sandbox
   and capability behavior have not been tested on the host. Startup now fails
   closed when recovery of a previously journaled DHCP address does not reach
@@ -70,7 +72,7 @@ chronological record.
   adapter and no DHCP packets on `eno1`. The system default route and DNS were
   not changed; Linux may create a connected subnet route while the address
   exists.
-- The current GUI suite passes (237 tests); Ruff and mypy pass, with mypy
+- The current GUI suite passes (239 tests); Ruff and mypy pass, with mypy
   covering 21 source files. `linux-client-gui/.venv` is for development only;
   the installed app should not require it.
 - The user authorized a management-password experiment on the installed client.

@@ -1,5 +1,18 @@
 # Linux Client GUI Fix Log
 
+## 2026-12-24 — Make managed Sentry find SoftEther tools
+
+- Added a fixed service `PATH` containing `/usr/local/vpnclient` and standard
+  system binary directories. The managed Sentry uses `shutil.which` for
+  `vpnclient` and `vpncmd`, and systemd does not inherit a user's interactive
+  shell environment.
+- Added regression checks for the SoftEther search path, `AF_PACKET`, and the
+  bounded network capabilities declared by the service unit.
+- Verification: all 239 GUI tests pass; Ruff and mypy pass;
+  `systemd-analyze verify systemd/softether-sentry.service` passes. This is a
+  source and unit-template change only. The service has not been installed or
+  started, and no host network settings were changed.
+
 ## 2026-12-24 — Add a no-side-effect IPv4 tunnel route planner
 
 - Added a pure planner for a pinned `/32` route to the VPN relay through the
