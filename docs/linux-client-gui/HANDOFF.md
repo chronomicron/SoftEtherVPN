@@ -39,12 +39,14 @@ chronological record.
   template, and GUI selection of the system socket when that unit is installed.
   The unit's search path includes `/usr/local/vpnclient`, where the local
   SoftEther tools are installed. Its allowed socket families include both
-  `AF_NETLINK` for `ip` operations and `AF_PACKET` for the DHCP client.
-  This is source-only. No unit/group package setup exists, and systemd sandbox
-  and capability behavior have not been tested on the host. Startup now fails
-  closed when recovery of a previously journaled DHCP address does not reach
-  the idle state. The DHCP session lock serializes timer polling with start
-  and stop calls.
+  `AF_NETLINK` for `ip` operations and `AF_PACKET` for the DHCP client. A
+  manual development install is active on the user's host. One live connection
+  acquired/applied `10.239.96.44/16` on `vpn_vpngate` with a 3600-second lease.
+  The default route remained on `eno1`; routes and DNS were untouched.
+  Disconnect cleanup and abrupt-exit recovery still need live checks. No
+  package/install flow exists yet. Startup fails closed when recovery of a
+  previously journaled DHCP address does not reach the idle state. The DHCP
+  session lock serializes timer polling with start and stop calls.
 - Packaging direction is agreed: one `amd64` Debian `.deb` will include the
   GUI with a bundled Python/PySide runtime, Sentry, and SoftEther Client,
   `vpncmd`, and required common files. CMake and compiler tools stay on the
@@ -89,8 +91,9 @@ chronological record.
   protected.
 - Immediate renewal REQUEST/ACK, DHCPRELEASE, and journaled address cleanup
   have succeeded live on two relays. Timed T1/T2 behavior, rebind, unclean
-  Sentry exit/lease expiry, and socket/capability behavior under the
-  installed-service sandbox remain unverified.
+  Sentry exit/lease expiry, and full target-distribution sandbox behavior
+  remain unverified. One live managed-service run acquired/applied a DHCP
+  address under the current unit.
 - No route management, DNS management, egress verification, firewall
   integration, or kill switch is implemented. The current status text must
   remain explicit about this.
@@ -99,13 +102,12 @@ chronological record.
 
 ## Next work
 
-1. **Confirmed live:** the GUI resolved `VPNGate` to `vpn_vpngate`. The current
-   preview has no DHCP owner, so the adapter has no IPv4 address and the
-   default route stays on `eno1`. This is expected and remains unprotected.
-2. Validate managed Sentry on a host under its systemd sandbox, including
-   group/socket permissions, DHCP capabilities, adapter binding, and recovery.
-   Complete timed T1/T2, rebind, and unclean-expiry checks. Immediate renewal
-   has been confirmed on two relays. No extra `dhclient` instances are needed.
+1. On the current managed-service connection, disconnect through the GUI and
+   verify `vpn_vpngate` loses the journaled IPv4 address. Confirm the physical
+   default route remains unchanged.
+2. Validate managed Sentry lease renewal, rebind, and abrupt-exit recovery.
+   Immediate renewal has been confirmed on two relays. No extra `dhclient`
+   instances are needed.
 3. Design and implement the route stage, including a persistent physical route
    to the VPN relay and split default routes through the tunnel, with exact
    rollback on disconnect/failure. Validate actual egress before adding DNS.

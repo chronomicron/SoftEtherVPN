@@ -1,5 +1,18 @@
 # Linux Client GUI Fix Log
 
+## 2026-12-24 — Validate managed Sentry DHCP address acquisition
+
+- The user manually installed and started the development systemd unit, then
+  launched the GUI with access to the dedicated control group. Sentry accepted
+  service and VPN actions over the root-owned system socket.
+- On relay `219.100.37.104`, the managed Sentry received a one-hour lease and
+  applied `10.239.96.44/16` to `vpn_vpngate`. The safety panel reported the
+  physical default route via `eno1`, the adapter's IPv6 link-local address, and
+  no IPv6 default route. The log confirms Sentry left routes and DNS unchanged.
+- This validates one live managed DHCP acquisition under the current unit. It
+  does not validate routing or egress. Next, verify disconnect releases DHCP
+  and removes the exact adapter address while leaving the default route intact.
+
 ## 2026-12-24 — Report managed Sentry startup recovery failures cleanly
 
 - The system-service entry point now catches a failed DHCP-address recovery,

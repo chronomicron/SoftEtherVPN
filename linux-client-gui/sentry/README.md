@@ -11,10 +11,12 @@ socket peer credentials, and instantiates the DHCP session owner with a
 root-owned journal.
 
 The unit template assumes package installation under `/usr/lib/softether-gui`
-and creation of the service group. No package/setup flow installs the unit or
-group yet, and the service has not been started or validated under the proposed
-systemd sandbox. The normal preview continues to use its per-user socket and
-does not configure the adapter.
+and creation of the service group. A manual development install has been
+started on one host, and a live connection acquired/applied a DHCP lease to
+`vpn_vpngate`. The package/setup flow is not implemented. Disconnect cleanup,
+renewal, crash recovery, and target-distribution sandbox behavior still need
+host validation. When no system unit is installed, the GUI uses its per-user
+socket and does not configure the adapter.
 
 SoftEther VPN Sentry is the planned privileged companion service for the Linux Client GUI. It monitors the existing SoftEther VPN Client service and, in a later stage, will own the app's fail-closed firewall policy. It does not implement a VPN protocol or replace `vpnclient`.
 

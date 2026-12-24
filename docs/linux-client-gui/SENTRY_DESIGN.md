@@ -1,12 +1,13 @@
 # SoftEther VPN Sentry — Linux design
 
 This document describes the planned installed Sentry service and its security
-boundary. Source now includes an initial system-service entry point and systemd
-unit template, but these are not packaged, installed, enabled, or validated on a
-host. The normal preview remains a per-user process using a private Unix socket
-and `pkexec` for SoftEther service start/stop; it does not use the system socket
-or manage routes, DNS, or firewall rules. The present behavior is recorded in
-the [Sentry README](../../linux-client-gui/sentry/README.md).
+boundary. The source includes a system-service entry point and systemd unit
+template. A manual development install has passed one live DHCP address
+acquisition on the user's host, but the service is not packaged and its full
+lifecycle and target-distribution behavior remain unvalidated. When no system
+unit is installed, the GUI uses a per-user process and private Unix socket. The
+system-managed path does not manage routes, DNS, or firewall rules. Current
+behavior is recorded in the [Sentry README](../../linux-client-gui/sentry/README.md).
 
 ## Goals and boundaries
 
