@@ -1,6 +1,6 @@
 # Linux GUI development handoff
 
-Updated: 2026-12-23
+Updated: 2026-12-24
 
 This is a short current-status handoff. The root [Agent Guide](../../AGENTS.md)
 remains the standing rules and file map; the [fix log](FIX_LOG.md) is the
@@ -19,14 +19,29 @@ chronological record.
   pairs GUI heartbeats with a random launch ID and kernel-reported PID, and
   limits stale-monitor cleanup to verified processes in the current user's
   runtime directory.
+- The GUI now waits for preview Sentry readiness before heartbeat polling and
+  reports child exit/socket startup errors with the process-log path. The
+  latest `ENOENT` was traced to a package-relative import in `network_session`
+  when the preview monitor was launched as a standalone script. That import
+  path is fixed and covered by a standalone-launch regression test. A live
+  retry is still needed to confirm the monitor socket and service controls.
 - `SentryController` classifies VPN action results and reconciles connection
   state. The main window still owns visible messages, prompts, and status
   rendering.
+- The DHCP path now resolves the Linux TAP interface by matching the MAC from
+  `vpncmd NicGetSetting VPNGate` to exactly one up Linux link. The former
+  `vpn_vpngate` assumption has unit coverage. A live connected check is still
+  needed on the user's host. Route and DNS setup remain later work.
 - Initial managed Sentry wiring is present locally: a root service entry point,
   dedicated-group peer authorization, root-owned DHCP journal, systemd unit
   template, and GUI selection of the system socket when that unit is installed.
   This is source-only. No unit/group package setup exists, and systemd sandbox
   and capability behavior have not been tested on the host.
+- Packaging direction is agreed: one `amd64` Debian `.deb` will include the
+  GUI with a bundled Python/PySide runtime, Sentry, and SoftEther Client,
+  `vpncmd`, and required common files. CMake and compiler tools stay on the
+  package builder. Debian 12/13, Ubuntu 22.04/24.04, and matching Mint releases
+  are proposed validation targets, not yet support claims.
 - The selected product DHCP backend is a small built-in DHCPv4 client in the
   future installed Sentry. Its packet codec, fake-socket client, lease
   validation, address journal/recovery, renewal lifecycle, and malformed-packet
@@ -42,7 +57,7 @@ chronological record.
   adapter and no DHCP packets on `eno1`. The system default route and DNS were
   not changed; Linux may create a connected subnet route while the address
   exists.
-- The current GUI suite passes (198 tests); Ruff and mypy pass, with mypy
+- The current GUI suite passes (210 tests); Ruff and mypy pass, with mypy
   covering 21 source files. `linux-client-gui/.venv` is for development only;
   the installed app should not require it.
 - The user authorized a management-password experiment on the installed client.
@@ -68,22 +83,21 @@ chronological record.
 
 ## Next work
 
-1. With the user present, prepare and verify rollback, then perform the
-   authorized SoftEther management-password experiment without exposing a
-   password in process arguments.
-2. Review the remaining recommendations in
-   [`SoftEtherVPN_Claude_comments.md`](../../SoftEtherVPN_Claude_comments.md)
-   against current code and docs; completed historical findings should not be
-   repeated as open work.
-3. Package and validate the drafted managed system service, including the
-   dedicated group setup, service sandbox, and DHCP capabilities. Then
-   correlate the SoftEther adapter with its Linux TAP link.
-4. Complete timed T1/T2, rebind, and unclean-expiry checks when the user can
-   monitor the machine. Immediate renewal has been confirmed on two relays. No
-   further `dhclient` instances are needed; use the built-in probe described in
-   the Sentry README.
-5. Keep IPv6, route/DNS rollback, egress verification, and firewall lockdown as
-   separate stages. Do not call the app protected until those gates pass.
+1. With the user present, connect through the GUI once and confirm the log
+   resolves the SoftEther `VPNGate` adapter MAC to the expected Linux TAP link.
+2. Finish integrating address acquisition into the managed Sentry service and
+   validate its permissions, DHCP interface binding, and recovery behavior.
+   Complete timed T1/T2, rebind, and unclean-expiry checks. Immediate renewal
+   has been confirmed on two relays. No extra `dhclient` instances are needed.
+3. Design and implement the route stage, including a persistent physical route
+   to the VPN relay and split default routes through the tunnel, with exact
+   rollback on disconnect/failure. Validate actual egress before adding DNS.
+4. Design DNS separately, including the choice of resolver and per-user
+   privacy messaging. Keep IPv6 policy, egress verification, and firewall
+   lockdown as separate stages. Do not call the app protected until those gates
+   pass.
+5. After VPN transport, addressing, routes, and DNS are validated, return to
+   the agreed Debian package goal and test package installation/uninstallation.
 
 Do not change the default route or DNS in the address-only milestone. The
 current source checkout has no installed system Sentry; the design and probe

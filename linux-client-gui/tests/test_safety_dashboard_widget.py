@@ -3,7 +3,8 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QPlainTextEdit
 
 from state import ConnectionPhase
 from widgets.safety_dashboard import SafetyDashboard
@@ -27,6 +28,16 @@ class SafetyDashboardTests(unittest.TestCase):
         self.assertEqual(panel.protection_value.text(), "Unavailable")
         self.assertEqual(panel.sentry_value.text(), "Starting…")
         self.assertEqual(panel.firewall_value.text(), "Not managed")
+        self.assertIsInstance(panel.vpn_detail, QPlainTextEdit)
+        self.assertTrue(panel.vpn_detail.isReadOnly())
+        self.assertEqual(
+            panel.vpn_detail.horizontalScrollBarPolicy(),
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff,
+        )
+        self.assertEqual(
+            panel.vpn_detail.verticalScrollBarPolicy(),
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded,
+        )
         panel.close()
 
     def test_show_phase_updates_status_text_detail_and_indicator(self):

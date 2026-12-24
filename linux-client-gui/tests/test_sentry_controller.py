@@ -80,17 +80,44 @@ class SentryControllerTests(unittest.TestCase):
             controller = SentryController(Path(directory))
             with (
                 patch("sentry_controller.cleanup_obsolete_monitors", return_value=[]),
-                patch("sentry_controller.exchange", side_effect=OSError("missing socket")),
+                patch(
+                    "sentry_controller.exchange",
+                    side_effect=[
+                        OSError("missing socket"),
+                        {"version": PROTOCOL_VERSION, "type": "status"},
+                    ],
+                ),
                 patch("sentry_controller.subprocess.Popen") as popen,
                 patch("sentry_controller.SentryHeartbeatThread", StubHeartbeatThread),
             ):
+                popen.return_value.poll.return_value = None
                 controller.start()
 
             command = popen.call_args.args[0]
             self.assertIn("--log-file", command)
             self.assertEqual(command[command.index("--log-file") + 1], str(Path(directory) / "sentry-process.log"))
-            self.assertEqual(popen.call_args.kwargs["stdout"], subprocess.DEVNULL)
-            self.assertEqual(popen.call_args.kwargs["stderr"], subprocess.DEVNULL)
+            self.assertEqual(popen.call_args.kwargs["stdout"].name, str(Path(directory) / "sentry-process.log"))
+            self.assertEqual(popen.call_args.kwargs["stderr"], subprocess.STDOUT)
+            self.assertTrue(controller._heartbeat_thread.running)
+
+    def test_preview_monitor_startup_reports_child_exit_and_skips_heartbeat(self):
+        with tempfile.TemporaryDirectory() as directory:
+            controller = SentryController(Path(directory))
+            unavailable = []
+            controller.unavailable.connect(unavailable.append)
+            with (
+                patch("sentry_controller.cleanup_obsolete_monitors", return_value=[]),
+                patch("sentry_controller.exchange", side_effect=OSError("no socket")),
+                patch("sentry_controller.subprocess.Popen") as popen,
+                patch("sentry_controller.SentryHeartbeatThread", StubHeartbeatThread),
+            ):
+                popen.return_value.poll.return_value = 2
+                controller.start()
+
+            self.assertEqual(len(unavailable), 1)
+            self.assertIn("exit code 2", unavailable[0])
+            self.assertIn("sentry-process.log", unavailable[0])
+            self.assertIsNone(controller._heartbeat_thread)
 
     def test_managed_service_uses_system_socket_without_starting_preview(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -1,5 +1,69 @@
 # Linux Client GUI Fix Log
 
+## 2026-12-24 — Keep SoftEther safety output within its card
+
+- Changed the SoftEther VPN Client card's detail output to a compact,
+  read-only text area that wraps to the card width and scrolls vertically as
+  needed. Long service and connection messages no longer expand the safety
+  panel width; the text remains selectable for copying.
+- Added widget checks for read-only behavior and both scrollbar policies.
+  Targeted safety-dashboard tests, Ruff, and mypy pass.
+
+## 2026-12-24 — Report Sentry startup failures at the source
+
+- The GUI now waits briefly for the per-user Sentry monitor to answer before
+  starting heartbeat polling. If the child process exits or never creates its
+  control socket, the safety panel receives a startup-specific message with
+  the exit code or last socket error and the Sentry process-log path. Child
+  startup output is captured in that log, including output produced before
+  the monitor's rotating logger initializes.
+- The GUI no longer starts a heartbeat thread against a socket that failed to
+  appear, avoiding repeated `ENOENT` messages and making the service buttons'
+  missing dependency clearer.
+- Startup output exposed the cause on the affected host: standalone
+  `monitor.py` imported `network_session.py`, whose package-relative imports
+  failed without a package context. The preview monitor now imports that
+  service-only type dependency only during static type checking. This keeps
+  direct-script preview startup working while the managed service continues to
+  import the package normally.
+- Added a regression test that runs `monitor.py --help` in the same standalone
+  script mode used by the GUI, alongside the controller early-exit test.
+  Targeted tests, Ruff, and mypy pass. A live desktop retry is still needed to
+  confirm the socket appears and service controls reach Sentry.
+
+## 2026-12-24 — Record Debian package direction
+
+- Set the first installer goal to one `amd64` `softether-gui` Debian package
+  bundling the GUI with its Python/PySide runtime, Sentry, and the existing
+  SoftEther Client, `vpncmd`, and required common SoftEther files.
+- CMake, compiler, and headers are build-machine requirements. End users should
+  not need them or a development virtual environment. Host runtime-library
+  dependencies will be declared for APT.
+- Proposed test targets are Debian 12/13, Ubuntu 22.04/24.04, and matching
+  Linux Mint releases. They are not support claims until package builds and
+  install tests pass. Other architectures and distributions need separate
+  validation.
+- No package was built or installed in this documentation update.
+
+## 2026-12-24 — Correlate SoftEther VPN adapter with Linux TAP link
+
+- Sentry now reads the selected `VPNGate` adapter MAC through `vpncmd
+  NicGetSetting` and matches it against Linux's JSON link data. It accepts only
+  one matching up interface, so DHCP no longer assumes the interface name
+  `vpn_vpngate`.
+- Adapter correlation failure is retained in DHCP status and returned with the
+  SoftEther connection result. The session remains honestly distinct from a
+  successful VPN transport connection.
+- Read-only VPN network diagnostics use the same MAC-based resolution. Added
+  parser, interface matching, ambiguity, down-link, connection-flow, and GUI
+  detail-formatting tests. The safety panel distinguishes a connected SoftEther
+  session from DHCP address setup and keeps routing/egress marked unverified.
+- Verification: all 208 tests pass; Ruff, mypy, and `git diff --check` pass.
+  The local SoftEther Client was stopped and sandbox netlink access is blocked,
+  so live MAC-to-interface confirmation remains for a connected host run.
+- Routes, DNS, firewall, and package behavior are unchanged. The package work
+  is deferred until the VPN connection path is completed.
+
 ## 2026-12-24 — Add initial managed Sentry service wiring
 
 - Added a root-owned service entry point that creates the dedicated-group

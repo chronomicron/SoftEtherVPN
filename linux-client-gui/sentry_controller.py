@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import time
 import uuid
 from dataclasses import dataclass
 from enum import StrEnum
@@ -46,6 +47,8 @@ class VpnGateActionResult:
 class SentryController(QObject):
     """Start Sentry, forward heartbeat status, and serialize GUI actions."""
 
+    MONITOR_START_TIMEOUT_SECONDS = 3.0
+
     status_received = Signal(object)
     unavailable = Signal(str)
     service_action_result = Signal(object)
@@ -77,9 +80,11 @@ class SentryController(QObject):
 
     def start(self) -> None:
         """Connect to managed Sentry or launch the preview monitor, then heartbeat."""
+        monitor_ready = False
         if self.system_managed:
             try:
                 exchange(self.socket_file, "get_status")
+                monitor_ready = True
             except (OSError, ValueError) as error:
                 self.unavailable.emit(f"Managed Sentry service is unavailable: {error}")
         else:
@@ -91,26 +96,33 @@ class SentryController(QObject):
                 self.lifecycle_event.emit("WARN", f"Could not check for stale Sentry monitors: {error}")
             try:
                 exchange(self.socket_file, "get_status")
+                monitor_ready = True
             except (OSError, ValueError):
                 try:
                     log_path = self.data_dir / "sentry-process.log"
-                    self._process = subprocess.Popen(
-                        [
-                            sys.executable,
-                            str(monitor),
-                            "--socket",
-                            str(self.socket_file),
-                            "--log-file",
-                            str(log_path),
-                        ],
-                        stdin=subprocess.DEVNULL,
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        start_new_session=True,
-                        close_fds=True,
-                    )
+                    log_path.parent.mkdir(parents=True, exist_ok=True)
+                    with log_path.open("a", encoding="utf-8") as monitor_output:
+                        self._process = subprocess.Popen(
+                            [
+                                sys.executable,
+                                str(monitor),
+                                "--socket",
+                                str(self.socket_file),
+                                "--log-file",
+                                str(log_path),
+                            ],
+                            stdin=subprocess.DEVNULL,
+                            stdout=monitor_output,
+                            stderr=subprocess.STDOUT,
+                            start_new_session=True,
+                            close_fds=True,
+                        )
                 except OSError as error:
                     self.unavailable.emit(f"Could not start monitor: {error}")
+                else:
+                    monitor_ready = self._wait_for_preview_monitor(log_path)
+        if not monitor_ready:
+            return
         if self._heartbeat_thread is not None and self._heartbeat_thread.isRunning():
             return
         self._heartbeat_thread = SentryHeartbeatThread(
@@ -119,6 +131,35 @@ class SentryController(QObject):
         self._heartbeat_thread.status_received.connect(self.status_received)
         self._heartbeat_thread.unavailable.connect(self.unavailable)
         self._heartbeat_thread.start()
+
+    def _wait_for_preview_monitor(self, log_path: Path) -> bool:
+        """Wait briefly for the preview process to bind its socket."""
+        deadline = time.monotonic() + self.MONITOR_START_TIMEOUT_SECONDS
+        last_error = "the monitor socket did not become available"
+        while True:
+            try:
+                exchange(self.socket_file, "get_status")
+                return True
+            except (OSError, ValueError) as error:
+                last_error = str(error)
+
+            process = self._process
+            exit_code = process.poll() if process is not None else None
+            if exit_code is not None:
+                self.unavailable.emit(
+                    "Sentry monitor exited during startup "
+                    f"(exit code {exit_code}; {last_error}). "
+                    f"Check the process log at {log_path}."
+                )
+                return False
+            if time.monotonic() >= deadline:
+                self.unavailable.emit(
+                    "Sentry monitor did not create its control socket within "
+                    f"{self.MONITOR_START_TIMEOUT_SECONDS:g} seconds ({last_error}). "
+                    f"Check the process log at {log_path}."
+                )
+                return False
+            time.sleep(0.1)
 
     def request(
         self,

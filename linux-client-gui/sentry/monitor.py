@@ -24,18 +24,21 @@ from collections import deque
 from collections.abc import Callable
 from datetime import datetime, UTC
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from .network_session import DhcpNetworkSession, DhcpSessionStatus
 
 if __package__:
     from . import process_logging as _process_logging
     from . import protocol as _protocol
     from . import vpncmd_parsers as _vpncmd_parsers
-    from .network_session import DhcpNetworkSession, DhcpSessionStatus
+    from .network_state import interface_for_mac
 else:
     import process_logging as _process_logging  # type: ignore[import-not-found, no-redef]
     import protocol as _protocol  # type: ignore[import-not-found, no-redef]
     import vpncmd_parsers as _vpncmd_parsers  # type: ignore[import-not-found, no-redef]
-    from network_session import DhcpNetworkSession, DhcpSessionStatus  # type: ignore[import-not-found, no-redef]
+    from network_state import interface_for_mac  # type: ignore[import-not-found, no-redef]
 
 PROTOCOL_VERSION = _protocol.PROTOCOL_VERSION
 default_socket_path = _protocol.socket_path
@@ -45,6 +48,7 @@ certificate_was_rejected = _vpncmd_parsers.certificate_was_rejected
 connection_is_established = _vpncmd_parsers.connection_is_established
 connection_text_state = _vpncmd_parsers.connection_text_state
 vpncmd_has_table_value = _vpncmd_parsers.vpncmd_has_table_value
+vpncmd_nic_mac = _vpncmd_parsers.vpncmd_nic_mac
 
 MAX_MESSAGE_BYTES = 4096
 MAX_RESPONSE_BYTES = 32768
@@ -230,8 +234,25 @@ class MonitorState:
         session = self.network_session
         if session is None:
             return None
-        status = session.start(f"vpn_{VPNGATE_NIC.casefold()}", relay_ip)
+        try:
+            interface = self._vpngate_linux_interface()
+        except OSError as error:
+            return self._observe_network_status(session.report_start_failure(str(error)))
+        status = session.start(interface, relay_ip)
         return self._observe_network_status(status)
+
+    def _vpngate_linux_interface(self) -> str:
+        nic_setting = self._run_vpncmd(
+            ["NicGetSetting", VPNGATE_NIC], privileged=False, timeout=3.0
+        )
+        if not nic_setting["ok"]:
+            raise OSError(
+                str(nic_setting.get("message", "SoftEther adapter settings are unavailable."))
+            )
+        mac = vpncmd_nic_mac(str(nic_setting.get("message", "")), VPNGATE_NIC)
+        if mac is None:
+            raise OSError("SoftEther did not report a valid MAC for its VPNGate adapter.")
+        return interface_for_mac(mac)
 
     def stop_network_session(self) -> DhcpSessionStatus | None:
         session = self.network_session
@@ -303,13 +324,15 @@ class MonitorState:
             self._softether_status_checked_at = time.monotonic()
             return dict(status)
 
-    @staticmethod
-    def _vpn_network_summary() -> str:
+    def _vpn_network_summary(self) -> str:
         """Report adapter address and IPv4/IPv6 default routes without changing networking."""
         ip_binary = shutil.which("ip")
         if not ip_binary:
             return "Network check unavailable because the ip command was not found."
-        interface = f"vpn_{VPNGATE_NIC.casefold()}"
+        try:
+            interface = self._vpngate_linux_interface()
+        except OSError as error:
+            return f"Could not correlate the VPN adapter with Linux: {error}"
         try:
             address_result = subprocess.run(
                 [ip_binary, "-j", "-4", "address", "show", "dev", interface],

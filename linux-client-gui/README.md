@@ -51,7 +51,7 @@ For the installed product, authorization should happen during setup: the install
 
 ## Sentry development preview
 
-When the GUI starts, it connects to a per-user Unix socket and starts the Sentry monitor process if needed. The safety panel displays Sentry health and heartbeat counts. The socket and JSON protocol are described in [sentry/README.md](sentry/README.md). The GUI can now request a VPN Gate session, but firewall status and system-wide route/DNS state remain unmonitored; this is not a kill switch.
+When the GUI starts, it connects to a per-user Unix socket and starts the Sentry monitor process if needed. Startup waits briefly for the monitor socket and reports an early process exit or socket startup failure with the process-log location. Child startup output is captured in that log, including errors before the monitor logger initializes. The SoftEther safety card keeps its detailed output in a compact, read-only area with scrollbars. The safety panel displays Sentry health and heartbeat counts. The socket and JSON protocol are described in [sentry/README.md](sentry/README.md). The GUI can now request a VPN Gate session, but firewall status and system-wide route/DNS state remain unmonitored; this is not a kill switch.
 
 ## Per-user settings and data
 

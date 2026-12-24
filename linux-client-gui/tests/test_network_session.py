@@ -117,6 +117,16 @@ def test_start_failure_leaves_session_idle_and_reports_reason():
     assert session.lifecycle is None
 
 
+def test_pre_start_adapter_correlation_failure_is_visible_in_session_status():
+    session, lifecycle, _manager, _created = make_session()
+
+    status = session.report_start_failure("could not match the SoftEther adapter")
+
+    assert status.phase == "failed"
+    assert "could not match" in status.detail
+    assert lifecycle.started == 0
+
+
 def test_poll_keeps_active_status_when_no_lifecycle_event_is_due():
     session, lifecycle, _manager, _created = make_session()
     session.start("vpn_vpngate", RELAY)

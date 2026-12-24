@@ -150,9 +150,11 @@ The app should provide a system tray icon while minimized, with distinct Protect
 
 ## Installation and deployment
 
-The first packaged release should target Debian/Ubuntu-family systems with a `.deb`. The longer-term goal is a signed apt repository so users can install and update by package name, for example `sudo apt install softether-gui`. Debian package names cannot contain underscores, so use `softether-gui`, not `softether_gui`.
+The first packaged release will be one `softether-gui` Debian package for 64-bit x86 systems. It will bundle the GUI, its Python/PySide runtime, the managed Sentry service, and the existing SoftEther VPN Client plus `vpncmd` and their required SoftEther files. The package build uses CMake and a compiler on the build machine. End users will not need CMake, compiler tools, or a development virtual environment. The `.deb` will declare host runtime-library dependencies for APT to install. The longer-term goal is a signed APT repository so users can install and update by package name, for example `sudo apt install softether-gui`. Debian package names cannot contain underscores, so use `softether-gui`, not `softether_gui`.
 
-The GUI package should install or depend on the SoftEther VPN Client, Sentry service, its local IPC integration, and the required Qt runtime. Installation should request administrator authorization once, configure Sentry as a systemd-managed service, and grant selected local users access to only its fixed service-control API. The GUI should not prompt for an administrator password on every start or stop, and Sentry must not store that password. Installation should create a desktop launcher and configure Sentry so the normal user does not have to start components from a terminal. It should not silently create a VPN connection or enable a tunnel without the user's choice.
+The proposed initial test matrix is Debian 12 and 13, Ubuntu 22.04 and 24.04, and matching Linux Mint releases, all on `amd64`. These are candidate targets until package builds and install tests pass on each. The package can be one `.deb` while placing files in their appropriate system locations. Other CPU architectures and Linux families need separate builds and validation.
+
+The package should configure Sentry as a systemd-managed service, create its dedicated control group, and grant selected local users access to only its fixed service-control API. The exact install-time user authorization flow remains to be implemented. The GUI should not prompt for an administrator password on every start or stop, and Sentry must not store that password. Installation should create a desktop launcher and configure Sentry so the normal user does not have to start components from a terminal. It should not silently create a VPN connection or enable a tunnel without the user's choice.
 
 User configuration and data should remain separate from the installed program files. On Linux, use the per-user XDG config location for an editable `settings.ini` and the per-user XDG data location for the catalog cache and favorites. This keeps settings and favorites independent for users who share one computer. Windows can use the same per-user principle under the user's AppData directories rather than Documents.
 
@@ -160,7 +162,7 @@ Windows and macOS installers are later phases. A future Windows target discussed
 
 ## Open decisions
 
-- Which Debian/Ubuntu-family distributions and architectures are first-class targets?
+- Which install-time flow reliably grants the selected desktop user access to the Sentry control group?
 - Should protection re-arm after a reboot, or only survive GUI closure/crash during the current boot?
 - How should Sentry coexist with UFW and firewalld, and which existing-firewall configurations are supported initially?
 - The DHCP backend is selected: a built-in client in installed Sentry owns address acquisition and lease lifecycle. Its transport/capabilities and the separate route/DNS mechanisms still need validation and design.

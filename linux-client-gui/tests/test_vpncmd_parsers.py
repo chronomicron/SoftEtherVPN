@@ -5,6 +5,7 @@ from sentry.vpncmd_parsers import (
     certificate_was_rejected,
     connection_text_state,
     vpncmd_has_table_value,
+    vpncmd_nic_mac,
 )
 
 
@@ -37,6 +38,25 @@ class VpncmdParserTests(unittest.TestCase):
     def test_detects_certificate_rejection_text(self):
         self.assertTrue(certificate_was_rejected("The server certificate is not trusted."))
         self.assertFalse(certificate_was_rejected("The VPN account is not connected."))
+
+    def test_parses_mac_only_from_matching_nic_get_setting_result(self):
+        output = "Device Name | VPNGate\nMAC Address | 5E:10:64:E0:57:57\n"
+
+        assert vpncmd_nic_mac(output, "VPNGate") == bytes.fromhex("5e1064e05757")
+        assert vpncmd_nic_mac(output, "jp_adapter") is None
+
+    def test_rejects_ambiguous_or_invalid_nic_mac_fields(self):
+        assert vpncmd_nic_mac(
+            "Device Name | VPNGate\nMAC Address | 00:00:00:00:00:00\n", "VPNGate"
+        ) is None
+        assert vpncmd_nic_mac(
+            "Device Name | VPNGate\nMAC Address | 01:00:5e:00:00:01\n", "VPNGate"
+        ) is None
+        assert vpncmd_nic_mac(
+            "Device Name | VPNGate\nMAC Address | 5e:10:64:e0:57:57\n"
+            "MAC Address | 5e:10:64:e0:57:58\n",
+            "VPNGate",
+        ) is None
 
 
 if __name__ == "__main__":

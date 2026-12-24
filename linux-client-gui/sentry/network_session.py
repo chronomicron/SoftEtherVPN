@@ -101,6 +101,14 @@ class DhcpNetworkSession:
             self._status = DhcpSessionStatus("idle", detail=detail)
             return self._status
 
+    def report_start_failure(self, detail: str) -> DhcpSessionStatus:
+        """Retain a pre-DHCP setup failure in Sentry status for the GUI."""
+        with self._lock:
+            if self.lifecycle is not None or not self._recovered:
+                return self._status
+            self._status = DhcpSessionStatus("failed", detail=detail)
+            return self._status
+
     def start(self, interface: str, relay_ip: str) -> DhcpSessionStatus:
         """Acquire and apply one validated address on the selected VPN adapter."""
         with self._lock:

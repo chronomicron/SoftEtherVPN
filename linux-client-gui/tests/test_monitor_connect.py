@@ -1,4 +1,6 @@
 import hashlib
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
@@ -14,6 +16,21 @@ SERVER_IP = "192.0.2.10"
 CERTIFICATE_PEM = "-----BEGIN CERTIFICATE-----\nZm9v\n-----END CERTIFICATE-----\n"
 CERTIFICATE_DER = b"fixture certificate"
 FINGERPRINT = hashlib.sha256(CERTIFICATE_DER).hexdigest()
+
+
+def test_monitor_starts_as_standalone_script():
+    monitor_script = Path(__file__).parents[1] / "sentry" / "monitor.py"
+    result = subprocess.run(
+        [sys.executable, str(monitor_script), "--help"],
+        cwd=monitor_script.parents[1],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=5,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "Sentry local development preview" in result.stdout
 
 
 def fixture(name: str) -> str:
@@ -34,6 +51,11 @@ def connected_state() -> MonitorState:
             return {
                 "ok": True,
                 "message": "Virtual Network Adapter Name | VPNGate\n",
+            }
+        if arguments[0] == "NicGetSetting":
+            return {
+                "ok": True,
+                "message": "Device Name | VPNGate\nMAC Address | 5E:10:64:E0:57:57\n",
             }
         if arguments[0] == "AccountList":
             return {
@@ -75,6 +97,11 @@ class FakeNetworkSession:
         self.status = DhcpSessionStatus(
             "active", interface, relay_ip, "10.211.2.4/16", 3600, "lease acquired"
         )
+        return self.status
+
+    def report_start_failure(self, detail):
+        self.calls.append(("failure", detail))
+        self.status = DhcpSessionStatus("failed", detail=detail)
         return self.status
 
     def poll(self):
@@ -127,7 +154,9 @@ def test_connect_builds_anonymous_pinned_profile_and_waits_for_session():
     state = connected_state()
     get_certificate, decode_certificate = patch_certificate_probe()
 
-    with get_certificate, decode_certificate:
+    with get_certificate, decode_certificate, patch(
+        "sentry.monitor.interface_for_mac", return_value="vpn_vpngate"
+    ):
         result = state.connect_vpngate(SERVER_IP, FINGERPRINT, 443)
 
     assert result["ok"] is True
@@ -157,13 +186,28 @@ def test_connect_starts_dhcp_after_softether_session_establishes():
     state.network_session = network
     get_certificate, decode_certificate = patch_certificate_probe()
 
-    with get_certificate, decode_certificate:
+    with get_certificate, decode_certificate, patch(
+        "sentry.monitor.interface_for_mac", return_value="vpn_vpngate"
+    ):
         result = state.connect_vpngate(SERVER_IP, FINGERPRINT, 443)
 
     assert result["ok"] is True
     assert result["dhcp_status"] == "active"
     assert result["dhcp_address"] == "10.211.2.4/16"
     assert network.calls == [("start", "vpn_vpngate", SERVER_IP)]
+
+
+def test_linux_interface_is_resolved_from_softether_adapter_mac():
+    state = connected_state()
+
+    with patch("sentry.monitor.interface_for_mac", return_value="renamed_vpn0") as resolve:
+        interface = state._vpngate_linux_interface()
+
+    assert interface == "renamed_vpn0"
+    state._run_vpncmd.assert_called_once_with(  # type: ignore[attr-defined]
+        ["NicGetSetting", "VPNGate"], privileged=False, timeout=3.0
+    )
+    resolve.assert_called_once_with(bytes.fromhex("5e1064e05757"))
 
 
 def test_reconnect_releases_previous_adapter_lease_before_changing_server():
@@ -174,7 +218,9 @@ def test_reconnect_releases_previous_adapter_lease_before_changing_server():
     state.network_session = network
     get_certificate, decode_certificate = patch_certificate_probe()
 
-    with get_certificate, decode_certificate:
+    with get_certificate, decode_certificate, patch(
+        "sentry.monitor.interface_for_mac", return_value="vpn_vpngate"
+    ):
         result = state.connect_vpngate(SERVER_IP, FINGERPRINT, 443)
 
     assert result["ok"] is True
@@ -182,6 +228,23 @@ def test_reconnect_releases_previous_adapter_lease_before_changing_server():
         ("stop",),
         ("start", "vpn_vpngate", SERVER_IP),
     ]
+
+
+def test_connect_reports_adapter_correlation_failure_without_starting_dhcp():
+    state = connected_state()
+    network = FakeNetworkSession()
+    state.network_session = network
+    get_certificate, decode_certificate = patch_certificate_probe()
+
+    with get_certificate, decode_certificate, patch(
+        "sentry.monitor.interface_for_mac", side_effect=OSError("no matching Linux link")
+    ):
+        result = state.connect_vpngate(SERVER_IP, FINGERPRINT, 443)
+
+    assert result["ok"] is True
+    assert result["dhcp_status"] == "failed"
+    assert "no matching Linux link" in result["dhcp_detail"]
+    assert network.calls == [("failure", "no matching Linux link")]
 
 
 def test_connect_fails_closed_when_previous_address_recovery_failed():
@@ -356,10 +419,12 @@ def test_network_summary_reports_ipv6_default_route_separately():
     ]
     completed = [SimpleNamespace(returncode=0, stdout=output) for output in outputs]
 
+    state = MonitorState()
+    state._vpngate_linux_interface = Mock(return_value="vpn_vpngate")  # type: ignore[method-assign]
     with patch("sentry.monitor.shutil.which", return_value="/usr/sbin/ip"), patch(
         "sentry.monitor.subprocess.run", side_effect=completed
     ) as run:
-        summary = MonitorState._vpn_network_summary()
+        summary = state._vpn_network_summary()
 
     assert "VPN adapter vpn_vpngate has IPv4 address 10.0.0.2." in summary
     assert "The system default route uses eno1, not vpn_vpngate." in summary

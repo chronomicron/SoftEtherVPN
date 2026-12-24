@@ -24,7 +24,13 @@ from PySide6.QtWidgets import (
 
 from catalog import CSV_URL, Server, fetch_catalog, fetch_softether_ports
 from favorites import FavoritesModel
-from formatters import format_number, format_speed, format_timestamp, format_uptime
+from formatters import (
+    format_number,
+    format_speed,
+    format_timestamp,
+    format_uptime,
+    format_vpn_status_detail,
+)
 from sentry_controller import SentryController, VpnGateActionResult, VpnGateOutcome
 from settings_store import SettingsStore
 from state import ConnectionPhase, ConnectionStateMachine
@@ -249,6 +255,7 @@ class ServerBrowser(QMainWindow):
             "QLabel#safetyCardTitle { color: #bdcde0; font-size: 9pt; font-weight: bold; }"
             "QLabel#safetyCardValue { color: #ffffff; font-size: 11pt; font-weight: bold; }"
             "QLabel#safetyCardDetail { color: #e2eaf3; font-size: 9pt; }"
+            "QPlainTextEdit#safetyCardDetail { background-color: #263a50; color: #e2eaf3; border: none; font-size: 9pt; padding: 0; }"
             "QFrame#detailsPanel { background-color: #172638; border: 1px solid #40556d; border-radius: 8px; }"
             "QLabel#detailsHeading { color: #ffffff; }"
             "QLabel#detailsFieldLabel { color: #bdcde0; font-weight: bold; }"
@@ -371,7 +378,15 @@ class ServerBrowser(QMainWindow):
         else:
             self.vpn_value.setText("Service state unknown")
             self.vpn_dot.setStyleSheet("color: #ffd166; font-size: 13pt;")
-        self.vpn_detail.setText(vpn_detail)
+        self.vpn_detail.setPlainText(
+            format_vpn_status_detail(
+                vpn_detail,
+                status.get("dhcp_status", "not_managed"),
+                status.get("dhcp_interface"),
+                status.get("dhcp_address"),
+                status.get("dhcp_detail", ""),
+            )
+        )
         self._debug_log(
             f"Sentry heartbeat reply: gui={gui_status}, gui_instance={gui_instance_id[:8]}, "
             f"gui_pid={gui_pid}, gui_process_alive={gui_process_alive}, "
@@ -624,7 +639,7 @@ class ServerBrowser(QMainWindow):
             return
         if result.get("ok") is True:
             self.vpn_value.setText("Running" if is_start else "Stopped")
-            self.vpn_detail.setText(message)
+            self.vpn_detail.setPlainText(message)
             self.vpn_dot.setStyleSheet(
                 "color: #62d98c; font-size: 13pt;" if is_start else "color: #b2c2d1; font-size: 13pt;"
             )
@@ -638,7 +653,7 @@ class ServerBrowser(QMainWindow):
             self._finish_sentry_action()
         else:
             self.vpn_value.setText("Start failed" if is_start else "Stop failed")
-            self.vpn_detail.setText(message)
+            self.vpn_detail.setPlainText(message)
             self.vpn_dot.setStyleSheet("color: #ff7474; font-size: 13pt;")
             self._append_log(
                 f"Sentry could not {'start' if is_start else 'stop'} SoftEther: {message}", "ERROR"
@@ -669,9 +684,26 @@ class ServerBrowser(QMainWindow):
                 )
                 self.settings_store.sync()
             self.vpn_value.setText("Running")
-            self.vpn_detail.setText(f"VPN Gate session connected: {result.endpoint}")
+            self.vpn_detail.setPlainText(
+                format_vpn_status_detail(
+                    f"VPN Gate session connected: {result.endpoint}.",
+                    result.raw.get("dhcp_status", "not_managed"),
+                    result.raw.get("dhcp_interface"),
+                    result.raw.get("dhcp_address"),
+                    result.raw.get("dhcp_detail", ""),
+                )
+            )
             self.vpn_dot.setStyleSheet("color: #62d98c; font-size: 13pt;")
             self._append_log(f"Sentry connected to VPN Gate: {message}")
+            if str(result.raw.get("dhcp_status", "not_managed")) in {
+                "failed",
+                "recovery_failed",
+            }:
+                self._append_log(
+                    f"VPN session is connected, but tunnel address setup failed: "
+                    f"{result.raw.get('dhcp_detail', 'No details returned.')}",
+                    "ERROR",
+                )
             self._finish_vpngate_action_ui()
             return
         if result.outcome is VpnGateOutcome.DISCONNECTED:
@@ -723,7 +755,7 @@ class ServerBrowser(QMainWindow):
         action = self.connection_state.pending_action or "start_client"
         is_start = action == "start_client"
         self.vpn_value.setText("Start failed" if is_start else "Stop failed")
-        self.vpn_detail.setText(message)
+        self.vpn_detail.setPlainText(message)
         self.vpn_dot.setStyleSheet("color: #ff7474; font-size: 13pt;")
         self._append_log(
             f"Could not reach Sentry to {'start' if is_start else 'stop'} SoftEther: {message}",

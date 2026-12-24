@@ -1,6 +1,12 @@
 import unittest
 
-from formatters import format_number, format_speed, format_timestamp, format_uptime
+from formatters import (
+    format_number,
+    format_speed,
+    format_timestamp,
+    format_uptime,
+    format_vpn_status_detail,
+)
 
 
 class FormatterTests(unittest.TestCase):
@@ -30,6 +36,26 @@ class FormatterTests(unittest.TestCase):
     def test_format_timestamp_valid(self) -> None:
         result = format_timestamp("2026-12-20T12:34:56+00:00")
         self.assertRegex(result, r"^2026-12-20 \d{2}:\d{2}:\d{2} .+$")
+
+    def test_vpn_status_detail_distinguishes_address_failure_and_unverified_routes(self) -> None:
+        active = format_vpn_status_detail(
+            "SoftEther session connected.", "active", "renamed_vpn0", "10.2.3.4/16"
+        )
+        failed = format_vpn_status_detail(
+            "SoftEther session connected.", "failed", dhcp_detail="No matching adapter."
+        )
+        preview = format_vpn_status_detail(
+            "SoftEther session connected.",
+            "not_managed",
+            dhcp_detail="DHCP is not managed by this Sentry process.",
+        )
+
+        self.assertIn("10.2.3.4/16 on renamed_vpn0", active)
+        self.assertIn("Routes and DNS are not configured", active)
+        self.assertIn("Tunnel address setup failed: No matching adapter.", failed)
+        self.assertIn("DHCP is not managed", preview)
+        for detail in (active, failed, preview):
+            self.assertIn("egress remain unverified", detail)
 
 
 if __name__ == "__main__":

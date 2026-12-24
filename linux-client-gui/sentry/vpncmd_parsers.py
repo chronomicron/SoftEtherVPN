@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 ConnectionTextState = Literal["connected", "connecting", "disconnected", "unknown"]
@@ -52,3 +53,31 @@ def vpncmd_has_table_value(output: str, field_name: str, expected_value: str) ->
         if separator and left.strip().casefold() == field and right.strip().casefold() == expected:
             return True
     return False
+
+
+def vpncmd_table_value(output: str, field_name: str) -> str | None:
+    """Return one exact SoftEther Item|Value field when it occurs once."""
+    field = field_name.strip().casefold()
+    if not field:
+        return None
+    values = [
+        right.strip()
+        for line in output.splitlines()
+        for left, separator, right in (line.partition("|"),)
+        if separator and left.strip().casefold() == field
+    ]
+    return values[0] if len(values) == 1 and values[0] else None
+
+
+def vpncmd_nic_mac(output: str, nic_name: str) -> bytes | None:
+    """Extract the unicast MAC for the requested `NicGetSetting` result."""
+    device_name = vpncmd_table_value(output, "Device Name")
+    address = vpncmd_table_value(output, "MAC Address")
+    if device_name is None or device_name.casefold() != nic_name.strip().casefold():
+        return None
+    if address is None or re.fullmatch(r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}", address) is None:
+        return None
+    mac = bytes.fromhex(address.replace(":", ""))
+    if mac == b"\0" * 6 or mac[0] & 1:
+        return None
+    return mac

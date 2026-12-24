@@ -120,8 +120,10 @@ require logging out and back in before the permission takes effect.
 The development preview's per-user `pkexec` calls are temporary. They are
 expected to prompt and do not meet the installed-product experience above. The
 draft unit assumes a package installs the application under
-`/usr/lib/softether-gui` and creates the `softether-sentry` group. Those package
-steps and the one-time user authorization flow do not exist yet.
+`/usr/lib/softether-gui` and creates the `softether-sentry` group. The agreed
+first package is one `amd64` Debian package containing the GUI with bundled
+Python/PySide runtime, Sentry, and the SoftEther Client components. Exact build
+staging paths and the one-time user authorization flow remain to be implemented.
 
 ## GUI-to-Sentry API
 

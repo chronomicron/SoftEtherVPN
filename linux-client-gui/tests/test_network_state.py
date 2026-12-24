@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from sentry.network_state import interface_mac, network_snapshot
+from sentry.network_state import interface_for_mac, interface_mac, network_snapshot
 
 
 def completed(stdout="", returncode=0, stderr=""):
@@ -22,6 +22,43 @@ def test_interface_mac_requires_exact_up_unicast_adapter():
     assert interface_mac("vpn_vpngate", runner=runner, ip_command="ip") == bytes.fromhex(
         "5e1064e05757"
     )
+
+
+def test_interface_for_mac_finds_exact_up_link_without_assuming_its_name():
+    def runner(_argv):
+        return completed(
+            json.dumps(
+                [
+                    {"ifname": "eno1", "flags": ["UP"], "address": "f8:32:e4:70:2d:a7"},
+                    {"ifname": "vpn_jp_adapter", "flags": ["UP"], "address": "5e:69:fb:15:75:a8"},
+                    {"ifname": "custom_vpn_link", "flags": ["UP"], "address": "5e:10:64:e0:57:57"},
+                ]
+            )
+        )
+
+    assert interface_for_mac(
+        bytes.fromhex("5e1064e05757"), runner=runner, ip_command="ip"
+    ) == "custom_vpn_link"
+
+
+@pytest.mark.parametrize(
+    "devices",
+    [
+        [{"ifname": "vpn_vpngate", "flags": [], "address": "5e:10:64:e0:57:57"}],
+        [
+            {"ifname": "vpn_vpngate", "flags": ["UP"], "address": "5e:10:64:e0:57:57"},
+            {"ifname": "other0", "flags": ["UP"], "address": "5e:10:64:e0:57:57"},
+        ],
+        [{"ifname": "vpn_vpngate", "flags": ["UP"], "address": "bad"}],
+    ],
+)
+def test_interface_for_mac_fails_closed_when_link_is_down_ambiguous_or_malformed(devices):
+    with pytest.raises(OSError):
+        interface_for_mac(
+            bytes.fromhex("5e1064e05757"),
+            runner=lambda _argv: completed(json.dumps(devices)),
+            ip_command="ip",
+        )
 
 
 @pytest.mark.parametrize(

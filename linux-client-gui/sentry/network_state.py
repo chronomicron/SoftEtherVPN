@@ -47,6 +47,44 @@ def interface_mac(
         raise OSError(f"Could not read a usable MAC address for {interface}: {exc}") from exc
 
 
+def interface_for_mac(
+    mac: bytes,
+    *,
+    runner: Callable[[Sequence[str]], Any] = _run_ip,
+    ip_command: str = IP_COMMAND,
+) -> str:
+    """Find exactly one up Linux interface matching a SoftEther adapter MAC."""
+    if len(mac) != 6 or mac == b"\0" * 6 or mac[0] & 1:
+        raise OSError("SoftEther returned an invalid virtual adapter MAC address.")
+    result = runner([ip_command, "-j", "link", "show"])
+    if result.returncode != 0:
+        raise OSError(result.stderr.strip() or "Could not list Linux network interfaces.")
+    try:
+        data = json.loads(result.stdout)
+        if not isinstance(data, list):
+            raise ValueError("unexpected interface data")
+        matches = []
+        for device in data:
+            if not isinstance(device, dict):
+                raise ValueError("malformed interface data")
+            if not isinstance(device.get("address"), str):
+                continue
+            device_mac = bytes.fromhex(device["address"].replace(":", ""))
+            if device_mac != mac:
+                continue
+            if "UP" not in device.get("flags", []):
+                raise ValueError("matching VPN adapter is not up")
+            name = device.get("ifname")
+            if not isinstance(name, str) or not name:
+                raise ValueError("matching VPN adapter has no interface name")
+            matches.append(name)
+        if len(matches) != 1:
+            raise ValueError("expected exactly one up Linux interface with the VPN adapter MAC")
+        return matches[0]
+    except (TypeError, ValueError, KeyError) as exc:
+        raise OSError(f"Could not correlate SoftEther adapter to a Linux interface: {exc}") from exc
+
+
 def network_snapshot(
     interface: str,
     *,

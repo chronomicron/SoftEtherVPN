@@ -16,6 +16,7 @@ The planned installed Sentry privilege and lifecycle design is documented in [SE
 - **Done:** serialize Sentry service/connect/disconnect actions so they cannot interleave changes to the shared profile.
 - **Done:** run SoftEther command output with a fixed locale and check batch command success markers.
 - **Done:** report the VPN adapter's IPv4 state and current system default-route interface as read-only status when connected.
+- **Done (source and UI):** resolve the SoftEther adapter to a Linux link by exact MAC match, and display DHCP/address state separately from the SoftEther session. The UI explicitly keeps routes and egress unverified.
 - **Verified on one VPN Gate relay:** `vpn_vpngate` received a DHCP ACK for `10.211.1.152/16`, gateway `10.211.254.254`, DNS `10.211.254.254` and `8.8.8.8`, with a 3600-second lease. The diagnostic used `/bin/true`, so it observed the lease without applying address, route, or DNS configuration; other relays may differ.
 - **Done (manual address-only validation on one relay):** on relay `115.179.206.241`, DHCP ACKed `10.211.2.4/16`; the gateway replied to 3/3 pings through `vpn_vpngate`; release removed the address. The default route stayed on `eno1`, DNS was unchanged, and Linux created/removed the connected `10.211.0.0/16` adapter route with the address. AppArmor denied the dhclient hook from the checkout, so the hook remains an experiment, not the product backend.
 - **Built-in DHCP core implemented; address apply, immediate renewal, and release live-validated on two relays:** `sentry/dhcp_packet.py` encodes/decodes a bounded DHCPv4 subset; `sentry/dhcp_client.py` sends on an interface-bound `AF_PACKET` raw socket using source `0.0.0.0` and receives on a cooked packet socket. On relay `219.100.37.118`, live tests confirmed Discover/Offer, no packets on `eno1`, full ACK/Release, then applied and verified `10.240.89.118/16`, released the lease, and removed the journaled address. Immediate renewal also succeeded on that relay and on `219.100.37.104`, where `10.239.223.224/16` was applied, renewed, released, and removed. The default route and DNS were unchanged; Linux may add a connected subnet route while the address is present. A false overlap with the VPN adapter's own connected route was fixed by excluding only a connected route that exactly matches an address on that adapter; other routes remain checked. Fake-socket/fake-runner/fake-clock and fuzz-style checks cover protocol and lifecycle behavior. Live timed T1/T2 behavior, rebind, unclean expiry, installed-service sandbox/capability checks, and integration into installed Sentry remain outstanding.
@@ -26,7 +27,7 @@ The planned installed Sentry privilege and lifecycle design is documented in [SE
 - **Done (WP5 dashboard phase rendering):** the safety protection card renders from `ConnectionPhase`; phase changes are logged once in the terminal-style activity log, with source and state details added in Debug mode. The state machine derives connected state from the observed VPN status, uses a `ConnectionAction` enum, and rejects overlapping or phase-invalid operations. All dashboard phases have offscreen presentation coverage.
 - **Done:** VPN Gate certificate probing can read legacy relay certificates for fingerprint display; SoftEther still performs certificate verification against the approved pin during connection.
 - **Done (WP2 log rotation):** the GUI-launched Sentry monitor rotates `sentry-process.log` at 1 MiB and keeps one backup, bounding the per-user process output to about 2 MiB.
-- **Not implemented:** verified system routes, DNS, egress path, firewall lockdown, installed system Sentry, or kill-switch behavior.
+- **Not implemented:** verified system routes, DNS, egress path, firewall lockdown, installed system Sentry, or kill-switch behavior. Managed-service source exists but has not been installed or host-validated.
 - **Done (design only):** [Sentry installed-service design](SENTRY_DESIGN.md), including the one-time installation authorization goal and the unresolved SoftEther management-password boundary. No system service has been installed by this design work.
 
 ## Next: validate connection behavior across Linux installations
@@ -52,14 +53,14 @@ The planned installed Sentry privilege and lifecycle design is documented in [SE
 - **Done (Sentry path):** `MonitorState` and `SentryServer` accept an injected owner. Sentry starts DHCP after SoftEther confirms a session, stops and cleans up DHCP before disconnect, exposes lease status separately, and polls renewal/expiry on a worker thread. Protocol/socket v16 carries DHCP status.
 - **Initial source wiring done:** `sentry/system_service.py` instantiates the DHCP session owner with a root-owned journal, creates a dedicated-group system socket, and authorizes peers from kernel-provided Unix-socket credentials. The GUI selects that socket if the unit is installed and does not fall back to launching a per-user monitor.
 - **Unit template added:** `systemd/softether-sentry.service` describes the root-owned service and a restricted capability/filesystem profile. Its install path and group creation are package assumptions.
-- **Still needed:** packaging and setup for the unit and `softether-sentry` group; validate startup and behavior under systemd sandboxing; verify DHCP socket capabilities; correlate the Linux TAP link with the app-managed SoftEther adapter; serialize service actions against lease polling; and fail startup if journal recovery cannot remove a prior owned address. The default per-user preview supplies no owner and leaves adapter, routes, and DNS untouched.
+- **Still needed:** packaging and setup for the unit and `softether-sentry` group; validate startup and behavior under systemd sandboxing and verify DHCP socket capabilities; live-confirm the adapter correlation on the user's host; serialize service actions against lease polling; and fail startup if journal recovery cannot remove a prior owned address. The default per-user preview supplies no owner and leaves adapter, routes, and DNS untouched.
 - Live immediate renewal is confirmed on two relays. Timed T1/T2 behavior, rebind, unclean Sentry exit/address-expiry behavior, and installed-service sandbox/capability checks still need hands-on validation.
 - Keep routes and DNS untouched until address ownership is integrated and validated in the managed service.
 
 ## Address-stage acceptance details
 
 - **Address-only work is prototyped and manually exercised on two relays.** Do not route user traffic through it yet. Remaining address-stage checks are:
-  1. Identify which OS TAP interface belongs to the app-managed SoftEther adapter. This was `vpn_vpngate` for the current `VPNGate` adapter; keep correlating `vpncmd` adapter output with Linux link data instead of assuming the name on other installations.
+  1. **Source implemented, live confirmation pending:** read `NicGetSetting VPNGate` from SoftEther, validate its MAC, and match it to exactly one up Linux interface. Never assume the derived name `vpn_vpngate` on other installations. A connected live run on the user's host still needs to confirm that the reported MAC matches the expected TAP link.
   2. Use the Windows Client Manager in `src/Cedar/CM.c` and its `src/vpncmgr/` launcher as a comparison for account, server, and virtual-adapter selection. On a connected Windows client, compare those settings with the adapter's `ipconfig /all` output, DHCP state, and routes (or a packet trace) to learn whether Windows networking performs address acquisition automatically. Do not assume the Windows GUI itself sends a DHCP command.
   3. Follow SoftEther's [Linux client guidance](https://www.softether.org/%40api/deki/pages/252/pdf#page=2): the Linux client does not automatically rewrite routes, and its TAP device needs a properly configured DHCP client daemon. Confirm the remote hub actually offers DHCP; a client-side daemon cannot obtain a lease from a hub with no DHCP server.
   4. DHCP was confirmed on the tested relay: `10.211.254.254` ACKed `10.211.1.152/16` and supplied gateway/DNS options. Treat the remembered `10.10.10.10` address as a hypothesis; do not configure a fixed address manually.
@@ -82,9 +83,15 @@ The planned installed Sentry privilege and lifecycle design is documented in [SE
 
 ## Package the Linux release
 
-- Decide supported distributions and architectures.
-- Package the GUI, Sentry, and required SoftEther client components with clear dependency and service setup behavior.
-- Build and validate a Debian package first; later host a signed apt repository if release and update distribution is desired.
+Packaging is deferred until the connection path, DHCP service behavior, routes,
+and DNS are implemented and validated. The agreed first-package goal below is
+retained for the later release phase.
+
+- **Agreed first package goal:** one `softether-gui` `.deb` for `amd64`, containing the GUI with a bundled Python/PySide runtime, the managed Sentry service, and SoftEther's existing Client, `vpncmd`, and common required files. Build-time CMake, compiler, and headers stay on the package builder. Declare host runtime-library dependencies for APT.
+- **Candidate validation matrix:** Debian 12/13, Ubuntu 22.04/24.04, and corresponding Linux Mint releases. These are proposed targets, not support claims, until build and install tests pass.
+- Implement package staging and install/uninstall hooks for the GUI launcher, Sentry unit, SoftEther Client files/unit, and dedicated `softether-sentry` group. Define how the installer grants the chosen desktop user access without repeated authorization prompts.
+- Build and validate the Debian package first; later host a signed APT repository if release and update distribution is desired.
+- Keep other architectures and Linux package formats as later builds. An `amd64` package will not run on ARM systems or every Linux distribution.
 - Keep configuration and user data in per-user XDG locations and add clean install/uninstall behavior.
 
 ## Later work

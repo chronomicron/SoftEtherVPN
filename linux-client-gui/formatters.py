@@ -39,3 +39,30 @@ def format_timestamp(value: str | None) -> str:
         return stamp.astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
     except ValueError:
         return value
+
+
+def format_vpn_status_detail(
+    vpn_detail: str,
+    dhcp_status: object = "not_managed",
+    dhcp_interface: object = None,
+    dhcp_address: object = None,
+    dhcp_detail: object = "",
+) -> str:
+    """Explain tunnel address state without implying system routing is active."""
+    phase = str(dhcp_status)
+    if phase == "active":
+        interface = str(dhcp_interface or "VPN adapter")
+        address = str(dhcp_address or "address unknown")
+        suffix = f" Tunnel address {address} on {interface}. Routes and DNS are not configured."
+    elif phase in {"failed", "recovery_failed"}:
+        reason = str(dhcp_detail or "No additional details were returned.")
+        suffix = f" Tunnel address setup failed: {reason} Routes and DNS are not configured."
+    elif phase == "not_managed":
+        reason = str(dhcp_detail or "")
+        suffix = f" {reason}" if reason else " DHCP address setup is not managed here."
+    elif phase == "idle":
+        reason = str(dhcp_detail or "")
+        suffix = f" DHCP is idle. {reason}" if reason else " DHCP is idle."
+    else:
+        suffix = f" DHCP status: {phase}."
+    return f"{vpn_detail}{suffix} System routing and egress remain unverified."

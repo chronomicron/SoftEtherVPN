@@ -4,7 +4,15 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFont
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPlainTextEdit,
+    QPushButton,
+    QSizePolicy,
+    QVBoxLayout,
+)
 
 from state import ConnectionPhase
 
@@ -97,6 +105,7 @@ class SafetyDashboard(QFrame):
             "Service state unknown",
             "Starting or stopping the service does not connect a VPN account.",
             "#b2c2d1",
+            scrollable_detail=True,
         )
         service_actions = QHBoxLayout()
         service_actions.setSpacing(6)
@@ -142,7 +151,9 @@ class SafetyDashboard(QFrame):
         value: str,
         detail: str,
         indicator_color: str,
-    ) -> tuple[QLabel, QLabel, QLabel, QVBoxLayout]:
+        *,
+        scrollable_detail: bool = False,
+    ) -> tuple[QLabel, QLabel | QPlainTextEdit, QLabel, QVBoxLayout]:
         card = QFrame()
         card.setObjectName("safetyCard")
         card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
@@ -162,9 +173,21 @@ class SafetyDashboard(QFrame):
         row_layout.addWidget(dot, 0, Qt.AlignmentFlag.AlignTop)
         row_layout.addWidget(value_label, 1)
         layout.addLayout(row_layout)
-        detail_label = QLabel(detail)
-        detail_label.setObjectName("safetyCardDetail")
-        detail_label.setWordWrap(True)
+        if scrollable_detail:
+            detail_label: QLabel | QPlainTextEdit = QPlainTextEdit()
+            detail_label.setReadOnly(True)
+            detail_label.setObjectName("safetyCardDetail")
+            detail_label.setPlainText(detail)
+            detail_label.setMaximumHeight(68)
+            detail_label.setMinimumHeight(50)
+            detail_label.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            detail_label.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+            detail_label.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+            detail_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        else:
+            detail_label = QLabel(detail)
+            detail_label.setObjectName("safetyCardDetail")
+            detail_label.setWordWrap(True)
         layout.addWidget(detail_label)
         row.addWidget(card, 1)
         return value_label, detail_label, dot, layout
