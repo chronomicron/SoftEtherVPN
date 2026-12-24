@@ -242,11 +242,14 @@ current service-control milestone. Add network ownership in stages:
    `dhcp`, and `reachability` status, and keep the UI at “connected, routing
    unverified.” The default preview supplies no owner. A packaged system
    service does not exist yet.
-3. Design and test relay host routes, tunnel routes, DNS, IPv6, rollback, and
-   egress verification independently. IPv6 must be explicitly routed through
-   the VPN or blocked before any future “protected” claim; current IPv6
-   diagnostics are read-only and do not establish protection. Never delete the
-   existing default route without a proven rollback design.
+3. A pure route planner now describes a relay `/32` pinned through the captured
+   physical gateway and two tunnel `/1` routes through the validated DHCP
+   gateway, preserving the existing default route. It does not execute route
+   changes. Next, design and test route application, exact rollback, DNS, IPv6,
+   and egress verification independently. IPv6 must be explicitly routed
+   through the VPN or blocked before any future “protected” claim; current
+   IPv6 diagnostics are read-only and do not establish protection. Never
+   delete the existing default route without a proven rollback design.
 4. Only after route, DNS, egress, and failure handling pass, design lockdown.
    Detect supported firewall managers and refuse lockdown when safe coexistence
    is uncertain. Use a clearly named Sentry-owned nftables table, never flush

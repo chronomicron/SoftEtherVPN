@@ -1,5 +1,15 @@
 # Linux Client GUI Fix Log
 
+## 2026-12-24 — Add a no-side-effect IPv4 tunnel route planner
+
+- Added a pure planner for a pinned `/32` route to the VPN relay through the
+  captured physical gateway, plus two `/1` routes through the validated VPN
+  gateway. The existing default route remains in place as rollback state.
+- Validates IPv4 addresses, subnet containment, and interface names. It does
+  not run commands, change routes, touch DNS, or assert egress protection.
+- Added route-plan tests. All 232 tests pass; Ruff, mypy, and `git diff --check`
+  pass. Applying or verifying routes remains for a supervised host stage.
+
 ## 2026-12-24 — Capture validated DHCP gateway metadata for route planning
 
 - The DHCP packet decoder now requests and bounds-checks the standard router

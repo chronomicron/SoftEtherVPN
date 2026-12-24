@@ -56,6 +56,10 @@ chronological record.
   after checking it is in the lease subnet and differs from the client address.
   Renewals preserve it when the server omits option 3. No route or DNS change
   has been wired to this value.
+- `sentry/route_plan.py` builds a pure plan for a physical relay `/32` and two
+  tunnel `/1` routes. It preserves the original default route and does not
+  execute commands. Route application and rollback still need a host-tested
+  privileged owner.
 - Live tests on VPN Gate relays `219.100.37.118` and `219.100.37.104` succeeded
   for offer-only, full DHCP ACK/Release, address-only apply/release, and one
   immediate renewal. The latest test applied and verified `10.239.223.224/16`
@@ -64,7 +68,7 @@ chronological record.
   adapter and no DHCP packets on `eno1`. The system default route and DNS were
   not changed; Linux may create a connected subnet route while the address
   exists.
-- The current GUI suite passes (224 tests); Ruff and mypy pass, with mypy
+- The current GUI suite passes (232 tests); Ruff and mypy pass, with mypy
   covering 21 source files. `linux-client-gui/.venv` is for development only;
   the installed app should not require it.
 - The user authorized a management-password experiment on the installed client.

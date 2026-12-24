@@ -31,6 +31,7 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/sentry/dhcp_lifecycle.py` — injected-clock lease renewal/rebind/expiry supervisor for the installed Sentry event loop.
 - `linux-client-gui/sentry/network_session.py` — service-owned start/poll/stop/recovery boundary composing one DHCP lease lifecycle and its exact address journal; no route or DNS ownership.
 - `linux-client-gui/sentry/network_state.py` — read-only Linux interface lookup by SoftEther-reported adapter MAC, plus local IPv4 subnet/route inspection used before DHCP exchanges.
+- `linux-client-gui/sentry/route_plan.py` — pure, no-side-effect IPv4 relay-pinning and split-default route planning for a future route stage.
 - `linux-client-gui/sentry/manual_dhcp_transport_probe.py` — opt-in development probe with offer-only, full acquire/release, one immediate renewal, and journaled address apply/release modes on one named VPN adapter; it does not change the default route or DNS.
 - `linux-client-gui/widgets/activity_log.py` — activity log panel with clear and debug signals.
 - `linux-client-gui/widgets/details.py` — server details form and favorite/connect/disconnect signals.
@@ -61,6 +62,7 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/tests/test_dhcp_lifecycle.py` — fake-clock tests for T1/T2 scheduling, retry, rebind, NAK, expiry, and cleanup.
 - `linux-client-gui/tests/test_network_session.py` — DHCP session ownership, startup recovery, lease state, and cleanup tests.
 - `linux-client-gui/tests/test_network_state.py` — exact MAC-to-interface matching and fail-closed IPv4 snapshot parsing tests.
+- `linux-client-gui/tests/test_route_plan.py` — validates route plan inputs and shape without applying routes.
 - `linux-client-gui/tests/test_manual_dhcp_transport_probe.py` — read-only local address/route snapshot parsing tests for the manual transport probe.
 - `linux-client-gui/tests/test_vpncmd_parsers.py` — tests for SoftEther output parsing using redacted user-provided fixtures.
 - `linux-client-gui/tests/fixtures/` — small SoftEther output excerpts used by parser tests; provenance and omissions are documented in its README.
