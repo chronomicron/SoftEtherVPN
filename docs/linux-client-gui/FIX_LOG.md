@@ -277,3 +277,10 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
 - User ran `--acquire-release --renew-once --apply-address` on VPN Gate relay `219.100.37.104`. The helper applied and verified `10.239.223.224/16`, received a renewal ACK for that address with a 3600-second lease, sent DHCPRELEASE successfully, and removed the exact journaled address.
 - No default route or DNS was configured. Linux may add the connected subnet route while the lease address is present.
 - The same immediate renewal/apply/release flow now has successful live results on two relays (`219.100.37.118` and `219.100.37.104`). Timed T1/T2 behavior, rebind, and unclean expiry remain unverified; the second-relay check does not exercise those lifecycle paths.
+
+## 2026-12-24 — Add a Sentry-owned DHCP session boundary
+
+- Added `sentry/network_session.py` to compose the DHCP client, address journal, and lease lifecycle behind one service-owned start, poll, stop, and startup-recovery API. It serializes operations, refuses to start before journal recovery succeeds, and reports lease address/lifetime state without exposing DHCP packet details.
+- Added read-only interface MAC and IPv4 network snapshot helpers in `sentry/network_state.py`. They validate the exact up interface and preserve the existing fail-closed overlap checks.
+- Added focused tests for session startup, address cleanup after service restart, one active lease, renewal/expiry event reporting, validation, and state-inspection failures. These modules do not change the current preview monitor, live network, routes, or DNS. They are not yet wired to the GUI or a packaged systemd service.
+- Verification: all 187 GUI tests pass; Ruff passes; mypy passes across 20 source files; `git diff --check` passes.

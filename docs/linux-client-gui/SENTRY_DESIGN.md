@@ -216,18 +216,21 @@ Sentry must not change routes, DNS, or firewall policy as a side effect of the
 current service-control milestone. Add network ownership in stages:
 
 1. The built-in DHCP packet codec, exchange, address journal, lease lifecycle,
-   and fuzz-style decoder checks are implemented. A live probe on one relay
+   and fuzz-style decoder checks are implemented. Live probes on two relays
    confirmed interface-bound Discover/Offer, full ACK/Release, and address
    apply/release; a simultaneous physical-interface capture saw no DHCP
-   egress. An immediate renewal REQUEST/ACK has now succeeded on that relay.
-   Still verify timed T1/T2 behavior, rebind, another relay, unclean expiry,
-   and socket/capability behavior under the installed service sandbox. Treat
+   egress. An immediate renewal REQUEST/ACK has now succeeded on two relays.
+   `DhcpNetworkSession` composes these pieces behind service-owned start, poll,
+   stop, and recovery methods. Still verify timed T1/T2 behavior, rebind,
+   unclean expiry, and socket/capability behavior under the installed service
+   sandbox. Treat
    the remote lease as untrusted; ignore routes and DNS in the first
    address-only step.
-2. Integrate address acquisition, supervised renewal/rebind, release, and crash
-   cleanup into the installed Sentry using a root-owned journal and distinct
-   `session`, `adapter`, `dhcp`, and `reachability` status outcomes. Keep the UI
-   at “connected, routing unverified.”
+2. Wire `DhcpNetworkSession` into the installed Sentry event loop and fixed
+   request API. Correlate the adapter, report distinct `session`, `adapter`,
+   `dhcp`, and `reachability` status, and keep the UI at “connected, routing
+   unverified.” The session owner component is implemented but not yet called
+   by the current preview monitor or a packaged service.
 3. Design and test relay host routes, tunnel routes, DNS, IPv6, rollback, and
    egress verification independently. IPv6 must be explicitly routed through
    the VPN or blocked before any future “protected” claim; current IPv6
@@ -317,10 +320,12 @@ not remove unrelated users or files.
   arrival, and no DHCP packets on the physical interface. The offer-only probe
   now parses the reply after correcting a double byte-order conversion in the
   AF_PACKET address tuple. An opt-in manual full-exchange mode was live-tested
-  on one relay, including address apply, DHCP release, and exact local address
-  cleanup; the default route and DNS were untouched. The current development monitor remains
-  unprivileged, so this client is not integrated there; integration belongs in
-  the installed privileged Sentry.
+  on two relays, including address apply, immediate renewal, DHCP release, and
+  exact local address cleanup; the default route and DNS were untouched.
+  `DhcpNetworkSession` composes the client, address manager, and lifecycle as a
+  service-owned boundary. The current development monitor remains unprivileged,
+  so this component is not integrated there; integration belongs in the
+  installed privileged Sentry.
 
 ### Unresolved decisions
 

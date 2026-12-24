@@ -25,6 +25,8 @@ files = [
   "sentry/dhcp_packet.py",
   "sentry/lifecycle.py",
   "sentry/manual_dhcp_transport_probe.py",
+  "sentry/network_session.py",
+  "sentry/network_state.py",
   "sentry/monitor.py",
   "sentry/process_logging.py",
   "sentry/protocol.py",

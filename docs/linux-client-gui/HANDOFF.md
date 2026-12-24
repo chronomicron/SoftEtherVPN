@@ -24,8 +24,10 @@ chronological record.
 - The selected product DHCP backend is a small built-in DHCPv4 client in the
   future installed Sentry. Its packet codec, fake-socket client, lease
   validation, address journal/recovery, renewal lifecycle, and malformed-packet
-  fuzz-style tests are implemented. They are not integrated into the current
-  unprivileged preview monitor.
+  fuzz-style tests are implemented. `DhcpNetworkSession` now composes these
+  pieces behind service-owned start, poll, stop, and startup-recovery methods.
+  It is not integrated into the current unprivileged preview monitor or a
+  packaged system service.
 - Live tests on VPN Gate relays `219.100.37.118` and `219.100.37.104` succeeded
   for offer-only, full DHCP ACK/Release, address-only apply/release, and one
   immediate renewal. The latest test applied and verified `10.239.223.224/16`
@@ -34,8 +36,8 @@ chronological record.
   adapter and no DHCP packets on `eno1`. The system default route and DNS were
   not changed; Linux may create a connected subnet route while the address
   exists.
-- The current GUI suite passes (170 tests); Ruff and mypy pass, with mypy
-  covering 18 source files. `linux-client-gui/.venv` is for development only;
+- The current GUI suite passes (187 tests); Ruff and mypy pass, with mypy
+  covering 20 source files. `linux-client-gui/.venv` is for development only;
   the installed app should not require it.
 - The user authorized a management-password experiment on the installed client.
   It has not run yet: the client config is root-protected and this session has
@@ -67,12 +69,13 @@ chronological record.
    [`SoftEtherVPN_Claude_comments.md`](../../SoftEtherVPN_Claude_comments.md)
    against current code and docs; completed historical findings should not be
    repeated as open work.
-3. Complete timed T1/T2, rebind, and unclean-expiry checks when the user can
+3. Wire `DhcpNetworkSession` into the managed Sentry service and its event loop,
+   including adapter correlation, service status, and serialized GUI actions.
+   The current preview does not use it.
+4. Complete timed T1/T2, rebind, and unclean-expiry checks when the user can
    monitor the machine. Immediate renewal has been confirmed on two relays. No
    further `dhclient` instances are needed; use the built-in probe described in
    the Sentry README.
-4. Design and implement the installed system Sentry and its systemd service
-   boundary. Integrate the address stage there before adding routes or DNS.
 5. Keep IPv6, route/DNS rollback, egress verification, and firewall lockdown as
    separate stages. Do not call the app protected until those gates pass.
 
