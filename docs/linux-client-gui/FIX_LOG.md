@@ -1,5 +1,14 @@
 # Linux Client GUI Fix Log
 
+## 2026-12-24 — Validate managed DHCP address cleanup on disconnect
+
+- After the user disconnected the remote VPN session, `vpn_vpngate` showed
+  only its IPv6 link-local address; its DHCP IPv4 address was gone.
+- The IPv4 route table still showed the default via `eno1` and the same local
+  LAN/container routes. This confirms local address cleanup without a default
+  route change. The GUI's release log was not included, so remote DHCPRELEASE
+  is not separately confirmed by this output.
+
 ## 2026-12-24 — Validate managed Sentry DHCP address acquisition
 
 - The user manually installed and started the development systemd unit, then
@@ -10,8 +19,8 @@
   physical default route via `eno1`, the adapter's IPv6 link-local address, and
   no IPv6 default route. The log confirms Sentry left routes and DNS unchanged.
 - This validates one live managed DHCP acquisition under the current unit. It
-  does not validate routing or egress. Next, verify disconnect releases DHCP
-  and removes the exact adapter address while leaving the default route intact.
+  does not validate routing or egress. Disconnect address cleanup is recorded
+  above; the route and DNS stages remain ahead.
 
 ## 2026-12-24 — Report managed Sentry startup recovery failures cleanly
 

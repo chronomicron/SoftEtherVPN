@@ -103,8 +103,10 @@ chronological record.
 ## Next work
 
 1. On the current managed-service connection, disconnect through the GUI and
-   verify `vpn_vpngate` loses the journaled IPv4 address. Confirm the physical
-   default route remains unchanged.
+   verify `vpn_vpngate` loses the journaled IPv4 address. **Confirmed:** it
+   returned to IPv6 link-local only and the default route remained via `eno1`.
+   The supplied terminal output did not show whether remote DHCPRELEASE was
+   acknowledged.
 2. Validate managed Sentry lease renewal, rebind, and abrupt-exit recovery.
    Immediate renewal has been confirmed on two relays. No extra `dhclient`
    instances are needed.
