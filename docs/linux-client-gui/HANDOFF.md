@@ -22,6 +22,11 @@ chronological record.
 - `SentryController` classifies VPN action results and reconciles connection
   state. The main window still owns visible messages, prompts, and status
   rendering.
+- Initial managed Sentry wiring is present locally: a root service entry point,
+  dedicated-group peer authorization, root-owned DHCP journal, systemd unit
+  template, and GUI selection of the system socket when that unit is installed.
+  This is source-only. No unit/group package setup exists, and systemd sandbox
+  and capability behavior have not been tested on the host.
 - The selected product DHCP backend is a small built-in DHCPv4 client in the
   future installed Sentry. Its packet codec, fake-socket client, lease
   validation, address journal/recovery, renewal lifecycle, and malformed-packet
@@ -37,8 +42,8 @@ chronological record.
   adapter and no DHCP packets on `eno1`. The system default route and DNS were
   not changed; Linux may create a connected subnet route while the address
   exists.
-- The current GUI suite passes (192 tests); Ruff and mypy pass, with mypy
-  covering 20 source files. `linux-client-gui/.venv` is for development only;
+- The current GUI suite passes (198 tests); Ruff and mypy pass, with mypy
+  covering 21 source files. `linux-client-gui/.venv` is for development only;
   the installed app should not require it.
 - The user authorized a management-password experiment on the installed client.
   It has not run yet: the client config is root-protected and this session has
@@ -70,10 +75,9 @@ chronological record.
    [`SoftEtherVPN_Claude_comments.md`](../../SoftEtherVPN_Claude_comments.md)
    against current code and docs; completed historical findings should not be
    repeated as open work.
-3. Add the packaged system service and instantiate `DhcpNetworkSession` with a
-   root-owned journal and the restricted system socket. The connection, status,
-   disconnect, and background polling paths now support an injected owner. The
-   default preview supplies none, and no packaged system service exists yet.
+3. Package and validate the drafted managed system service, including the
+   dedicated group setup, service sandbox, and DHCP capabilities. Then
+   correlate the SoftEther adapter with its Linux TAP link.
 4. Complete timed T1/T2, rebind, and unclean-expiry checks when the user can
    monitor the machine. Immediate renewal has been confirmed on two relays. No
    further `dhclient` instances are needed; use the built-in probe described in

@@ -1,0 +1,143 @@
+"""Root-owned systemd entry point for the managed SoftEther Sentry service."""
+
+from __future__ import annotations
+
+import grp
+import json
+import os
+import pwd
+import signal
+import socket
+import stat
+import sys
+from pathlib import Path
+
+from .dhcp_address import AddressJournal, DhcpAddressManager
+from .network_session import DhcpNetworkSession
+from .monitor import MAX_RESPONSE_BYTES, PROTOCOL_VERSION, SentryServer
+
+SOCKET_DIRECTORY = Path("/run/softether-sentry")
+SOCKET_PATH = SOCKET_DIRECTORY / "control.sock"
+STATE_DIRECTORY = Path("/var/lib/softether-sentry")
+JOURNAL_PATH = STATE_DIRECTORY / "dhcp-address.json"
+CONTROL_GROUP = "softether-sentry"
+
+
+def user_in_control_group(peer_uid: int, group_name: str = CONTROL_GROUP) -> bool:
+    """Authorize root or a local account in the configured Sentry group."""
+    if peer_uid == 0:
+        return True
+    group = grp.getgrnam(group_name)
+    user = pwd.getpwuid(peer_uid)
+    return group.gr_gid in os.getgrouplist(user.pw_name, user.pw_gid)
+
+
+def _socket_is_responsive(path: Path) -> bool:
+    request = json.dumps({"version": PROTOCOL_VERSION, "type": "get_status"}).encode() + b"\n"
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+            connection.settimeout(0.5)
+            connection.connect(str(path))
+            connection.sendall(request)
+            response = bytearray()
+            while len(response) <= MAX_RESPONSE_BYTES:
+                chunk = connection.recv(min(4096, MAX_RESPONSE_BYTES + 1 - len(response)))
+                if not chunk:
+                    break
+                response.extend(chunk)
+                if b"\n" in chunk:
+                    break
+        if len(response) > MAX_RESPONSE_BYTES or not response.endswith(b"\n"):
+            return False
+        result = json.loads(response.decode("utf-8"))
+        return isinstance(result, dict) and result.get("version") == PROTOCOL_VERSION
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return False
+
+
+def _prepare_runtime() -> int:
+    group = grp.getgrnam(CONTROL_GROUP)
+    SOCKET_DIRECTORY.mkdir(mode=0o750, parents=True, exist_ok=True)
+    info = SOCKET_DIRECTORY.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0:
+        raise PermissionError(f"Unsafe Sentry runtime directory: {SOCKET_DIRECTORY}")
+    os.chown(SOCKET_DIRECTORY, 0, group.gr_gid)
+    os.chmod(SOCKET_DIRECTORY, 0o750)
+
+    STATE_DIRECTORY.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = STATE_DIRECTORY.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0:
+        raise PermissionError(f"Unsafe Sentry state directory: {STATE_DIRECTORY}")
+    os.chown(STATE_DIRECTORY, 0, 0)
+    os.chmod(STATE_DIRECTORY, 0o700)
+    return group.gr_gid
+
+
+def main() -> int:
+    if os.geteuid() != 0:
+        print("The managed Sentry service must run as root under systemd.", file=sys.stderr)
+        return 1
+    server: SentryServer | None = None
+    socket_identity: tuple[int, int] | None = None
+    try:
+        group_gid = _prepare_runtime()
+        if SOCKET_PATH.exists() or SOCKET_PATH.is_symlink():
+            info = SOCKET_PATH.lstat()
+            if not stat.S_ISSOCK(info.st_mode) or info.st_uid != 0:
+                raise PermissionError(f"Refusing to replace an unexpected path: {SOCKET_PATH}")
+            if _socket_is_responsive(SOCKET_PATH):
+                return 0
+            SOCKET_PATH.unlink()
+
+        network_session = DhcpNetworkSession(
+            DhcpAddressManager(AddressJournal(JOURNAL_PATH))
+        )
+        server = SentryServer(
+            SOCKET_PATH,
+            network_session=network_session,
+            peer_authorizer=user_in_control_group,
+        )
+        socket_info = SOCKET_PATH.lstat()
+        socket_identity = (socket_info.st_dev, socket_info.st_ino)
+        os.chown(SOCKET_PATH, 0, group_gid)
+        os.chmod(SOCKET_PATH, 0o660)
+    except (OSError, KeyError, ValueError) as exc:
+        if server is not None:
+            server.server_close()
+            if socket_identity is not None:
+                try:
+                    failed_socket = SOCKET_PATH.lstat()
+                except FileNotFoundError:
+                    failed_socket = None
+                if failed_socket is not None and (
+                    failed_socket.st_dev,
+                    failed_socket.st_ino,
+                ) == socket_identity:
+                    SOCKET_PATH.unlink(missing_ok=True)
+        print(f"Could not prepare managed SoftEther Sentry: {exc}", file=sys.stderr)
+        return 1
+
+    def stop_service(_signum: int, _frame: object) -> None:
+        raise SystemExit(0)
+
+    previous_handler = signal.signal(signal.SIGTERM, stop_service)
+    try:
+        server.serve_forever(poll_interval=0.5)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        signal.signal(signal.SIGTERM, previous_handler)
+        server.server_close()
+        if socket_identity is not None:
+            try:
+                current_socket = SOCKET_PATH.lstat()
+            except FileNotFoundError:
+                pass
+            else:
+                if (current_socket.st_dev, current_socket.st_ino) == socket_identity:
+                    SOCKET_PATH.unlink(missing_ok=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -30,6 +30,7 @@ files = [
   "sentry/monitor.py",
   "sentry/process_logging.py",
   "sentry/protocol.py",
+  "sentry/system_service.py",
   "sentry/vpncmd_parsers.py",
   "sentry/lease.py",
 ]

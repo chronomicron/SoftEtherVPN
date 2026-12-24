@@ -47,6 +47,7 @@ def request_response(
     state: MonitorState | None = None,
     *,
     mock_receive: bool = True,
+    peer_authorizer=None,
 ) -> dict[str, object]:
     state = state or MonitorState()
     state._get_softether_status = Mock(  # type: ignore[method-assign]
@@ -64,7 +65,10 @@ def request_response(
                 "sentry_events": [],
             }
         )
-    server = SimpleNamespace(state=state)
+    server = SimpleNamespace(
+        state=state,
+        authorize_peer=peer_authorizer or (lambda peer_uid: peer_uid == os.getuid()),
+    )
     request = MemoryRequest(raw)
     SentryRequestHandler(request, ("local", 0), server)
     return json.loads(request.writer.getvalue().decode("utf-8"))
@@ -82,6 +86,15 @@ class TestSentryRequest:
 
         assert response["type"] == "status"
         state.receive.assert_called_once_with("get_status")  # type: ignore[attr-defined]
+
+    def test_rejects_peer_when_service_authorizer_denies_uid(self):
+        response = request_response(
+            encoded_request(type="get_status"),
+            peer_authorizer=lambda _peer_uid: False,
+        )
+
+        assert response["type"] == "error"
+        assert response["code"] == "unauthorized"
 
     def test_hello_binds_instance_marker_to_kernel_peer_pid(self):
         state = MonitorState()

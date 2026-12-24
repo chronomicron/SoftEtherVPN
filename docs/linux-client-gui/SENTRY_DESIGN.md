@@ -1,10 +1,11 @@
 # SoftEther VPN Sentry — Linux design
 
 This document describes the planned installed Sentry service and its security
-boundary. It is a design, not a claim that the current preview has these
-protections. The prototype is a per-user process using a private Unix socket and
-`pkexec` for SoftEther service start/stop; it is not a system service and does
-not manage routes, DNS, or firewall rules. The present behavior is recorded in
+boundary. Source now includes an initial system-service entry point and systemd
+unit template, but these are not packaged, installed, enabled, or validated on a
+host. The normal preview remains a per-user process using a private Unix socket
+and `pkexec` for SoftEther service start/stop; it does not use the system socket
+or manage routes, DNS, or firewall rules. The present behavior is recorded in
 the [Sentry README](../../linux-client-gui/sentry/README.md).
 
 ## Goals and boundaries
@@ -117,7 +118,10 @@ require logging out and back in before the permission takes effect.
   authentication prompt. This alone must not enable VPN routing or lockdown.
 
 The development preview's per-user `pkexec` calls are temporary. They are
-expected to prompt and do not meet the installed-product experience above.
+expected to prompt and do not meet the installed-product experience above. The
+draft unit assumes a package installs the application under
+`/usr/lib/softether-gui` and creates the `softether-sentry` group. Those package
+steps and the one-time user authorization flow do not exist yet.
 
 ## GUI-to-Sentry API
 

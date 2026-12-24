@@ -1,5 +1,21 @@
 # SoftEther VPN Sentry for Linux
 
+## Managed-service wiring status
+
+An initial managed-service skeleton exists in `system_service.py` and
+`systemd/softether-sentry.service`. If a standard systemd unit file is present,
+the GUI selects `/run/softether-sentry/control.sock` and does not silently
+start its per-user preview monitor. The service entry point runs as root,
+authorizes root or members of the dedicated `softether-sentry` group using
+socket peer credentials, and instantiates the DHCP session owner with a
+root-owned journal.
+
+The unit template assumes package installation under `/usr/lib/softether-gui`
+and creation of the service group. No package/setup flow installs the unit or
+group yet, and the service has not been started or validated under the proposed
+systemd sandbox. The normal preview continues to use its per-user socket and
+does not configure the adapter.
+
 SoftEther VPN Sentry is the planned privileged companion service for the Linux Client GUI. It monitors the existing SoftEther VPN Client service and, in a later stage, will own the app's fail-closed firewall policy. It does not implement a VPN protocol or replace `vpnclient`.
 
 Planned Linux names:

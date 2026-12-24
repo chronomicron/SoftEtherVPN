@@ -14,7 +14,7 @@ from PySide6.QtCore import QObject, Signal
 from catalog import Server
 from sentry.client import SentryActionThread, SentryHeartbeatThread, exchange
 from sentry.lifecycle import cleanup_obsolete_monitors
-from sentry.protocol import socket_path
+from sentry.protocol import SYSTEM_SOCKET_PATH, socket_path, system_service_installed
 from state import ConnectionStateMachine
 
 
@@ -64,7 +64,8 @@ class SentryController(QObject):
         self.data_dir = data_dir
         self.connection_state = connection_state or ConnectionStateMachine()
         self.gui_instance_id = uuid.uuid4().hex
-        self.socket_file = socket_path()
+        self.system_managed = system_service_installed()
+        self.socket_file = SYSTEM_SOCKET_PATH if self.system_managed else socket_path()
         self._process: subprocess.Popen[bytes] | None = None
         self._heartbeat_thread: SentryHeartbeatThread | None = None
         self._action_thread: SentryActionThread | None = None
@@ -75,35 +76,41 @@ class SentryController(QObject):
         return self._action_thread is not None and self._action_thread.isRunning()
 
     def start(self) -> None:
-        """Ensure the per-user monitor is present, then begin heartbeats."""
-        monitor = Path(__file__).resolve().parent / "sentry" / "monitor.py"
-        try:
-            for level, message in cleanup_obsolete_monitors(self.socket_file, monitor):
-                self.lifecycle_event.emit(level, message)
-        except OSError as error:
-            self.lifecycle_event.emit("WARN", f"Could not check for stale Sentry monitors: {error}")
-        try:
-            exchange(self.socket_file, "get_status")
-        except (OSError, ValueError):
+        """Connect to managed Sentry or launch the preview monitor, then heartbeat."""
+        if self.system_managed:
             try:
-                log_path = self.data_dir / "sentry-process.log"
-                self._process = subprocess.Popen(
-                    [
-                        sys.executable,
-                        str(monitor),
-                        "--socket",
-                        str(self.socket_file),
-                        "--log-file",
-                        str(log_path),
-                    ],
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    start_new_session=True,
-                    close_fds=True,
-                )
+                exchange(self.socket_file, "get_status")
+            except (OSError, ValueError) as error:
+                self.unavailable.emit(f"Managed Sentry service is unavailable: {error}")
+        else:
+            monitor = Path(__file__).resolve().parent / "sentry" / "monitor.py"
+            try:
+                for level, message in cleanup_obsolete_monitors(self.socket_file, monitor):
+                    self.lifecycle_event.emit(level, message)
             except OSError as error:
-                self.unavailable.emit(f"Could not start monitor: {error}")
+                self.lifecycle_event.emit("WARN", f"Could not check for stale Sentry monitors: {error}")
+            try:
+                exchange(self.socket_file, "get_status")
+            except (OSError, ValueError):
+                try:
+                    log_path = self.data_dir / "sentry-process.log"
+                    self._process = subprocess.Popen(
+                        [
+                            sys.executable,
+                            str(monitor),
+                            "--socket",
+                            str(self.socket_file),
+                            "--log-file",
+                            str(log_path),
+                        ],
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        start_new_session=True,
+                        close_fds=True,
+                    )
+                except OSError as error:
+                    self.unavailable.emit(f"Could not start monitor: {error}")
         if self._heartbeat_thread is not None and self._heartbeat_thread.isRunning():
             return
         self._heartbeat_thread = SentryHeartbeatThread(

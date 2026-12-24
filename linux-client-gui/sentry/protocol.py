@@ -8,6 +8,8 @@ from pathlib import Path
 
 PROTOCOL_VERSION = 16
 SOCKET_NAME = "monitor-v16.sock"
+SYSTEM_SOCKET_PATH = Path("/run/softether-sentry/control.sock")
+SYSTEM_SERVICE_UNIT = "softether-sentry.service"
 
 
 def runtime_directory() -> Path:
@@ -36,3 +38,17 @@ def runtime_directory() -> Path:
 
 def socket_path() -> Path:
     return runtime_directory() / SOCKET_NAME
+
+
+def system_service_installed() -> bool:
+    """Check standard systemd unit locations to avoid preview fallback."""
+    return any(
+        (Path(directory) / SYSTEM_SERVICE_UNIT).is_file()
+        for directory in (
+            "/etc/systemd/system",
+            "/run/systemd/system",
+            "/usr/local/lib/systemd/system",
+            "/usr/lib/systemd/system",
+            "/lib/systemd/system",
+        )
+    )

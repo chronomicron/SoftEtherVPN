@@ -46,12 +46,13 @@ The planned installed Sentry privilege and lifecycle design is documented in [SE
 - **Done (WP9 controller result flow):** SentryController classifies VPN Gate action outcomes and completes or clears the connection state before emitting a typed result. The main window remains responsible for showing logs, prompts, and status text. Splitting the Sentry monitor module remains later work.
 - **Deferred structure guard:** `main.py` is about 990 lines. Pause unrelated GUI features until address handling is integrated into installed Sentry; for any later main-window refactor, use a review target below 700 lines and extract behavior in tested slices.
 
-## Next: wire the DHCP session owner into managed Sentry
+## Managed Sentry service wiring
 
 - **Done (component):** `sentry/network_session.py` composes one DHCP client, address journal, and lease lifecycle behind start, poll, stop, and startup-recovery methods. `sentry/network_state.py` provides read-only adapter MAC and IPv4 subnet/route inspection.
 - **Done (Sentry path):** `MonitorState` and `SentryServer` accept an injected owner. Sentry starts DHCP after SoftEther confirms a session, stops and cleans up DHCP before disconnect, exposes lease status separately, and polls renewal/expiry on a worker thread. Protocol/socket v16 carries DHCP status.
-- **Still needed:** package a systemd-managed Sentry that instantiates this owner with a root-owned journal and restricted system socket. The default per-user preview supplies no owner and continues to leave the adapter, routes, and DNS untouched.
-- Correlate the Linux TAP link with the app-managed SoftEther adapter, serialize service actions against lease polling, and fail startup if journal recovery cannot remove a prior owned address.
+- **Initial source wiring done:** `sentry/system_service.py` instantiates the DHCP session owner with a root-owned journal, creates a dedicated-group system socket, and authorizes peers from kernel-provided Unix-socket credentials. The GUI selects that socket if the unit is installed and does not fall back to launching a per-user monitor.
+- **Unit template added:** `systemd/softether-sentry.service` describes the root-owned service and a restricted capability/filesystem profile. Its install path and group creation are package assumptions.
+- **Still needed:** packaging and setup for the unit and `softether-sentry` group; validate startup and behavior under systemd sandboxing; verify DHCP socket capabilities; correlate the Linux TAP link with the app-managed SoftEther adapter; serialize service actions against lease polling; and fail startup if journal recovery cannot remove a prior owned address. The default per-user preview supplies no owner and leaves adapter, routes, and DNS untouched.
 - Live immediate renewal is confirmed on two relays. Timed T1/T2 behavior, rebind, unclean Sentry exit/address-expiry behavior, and installed-service sandbox/capability checks still need hands-on validation.
 - Keep routes and DNS untouched until address ownership is integrated and validated in the managed service.
 

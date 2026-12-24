@@ -21,6 +21,7 @@ import threading
 import time
 import uuid
 from collections import deque
+from collections.abc import Callable
 from datetime import datetime, UTC
 from pathlib import Path
 from typing import cast
@@ -61,6 +62,7 @@ class MonitorState:
         self.heartbeat_count = 0
         self.gui_instance_id: str | None = None
         self.gui_pid: int | None = None
+        self.gui_uid: int | None = None
         self.gui_process_start_ticks: int | None = None
         self.instance_id = uuid.uuid4().hex
         self.network_session = network_session
@@ -117,10 +119,11 @@ class MonitorState:
         return ssl.DER_cert_to_PEM_cert(certificate_der)
 
     @staticmethod
-    def _process_start_ticks(pid: int) -> int | None:
+    def _process_start_ticks(pid: int, expected_uid: int | None = None) -> int | None:
         try:
             process = Path("/proc") / str(pid)
-            if process.stat().st_uid != os.getuid():
+            uid = os.getuid() if expected_uid is None else expected_uid
+            if process.stat().st_uid != uid:
                 return None
             stat_line = (process / "stat").read_text(encoding="ascii")
             fields = stat_line[stat_line.rfind(")") + 2 :].split()
@@ -131,7 +134,10 @@ class MonitorState:
     def _gui_process_alive(self) -> bool | None:
         if self.gui_pid is None or self.gui_process_start_ticks is None:
             return None
-        return self._process_start_ticks(self.gui_pid) == self.gui_process_start_ticks
+        return (
+            self._process_start_ticks(self.gui_pid, self.gui_uid)
+            == self.gui_process_start_ticks
+        )
 
     def receive(
         self,
@@ -139,6 +145,7 @@ class MonitorState:
         *,
         gui_instance_id: str | None = None,
         peer_pid: int | None = None,
+        peer_uid: int | None = None,
     ) -> dict[str, object]:
         now = time.monotonic()
         if message_type in {"hello", "heartbeat"}:
@@ -147,7 +154,10 @@ class MonitorState:
             if gui_instance_id is not None and peer_pid is not None:
                 self.gui_instance_id = gui_instance_id
                 self.gui_pid = peer_pid
-                self.gui_process_start_ticks = self._process_start_ticks(peer_pid)
+                self.gui_uid = os.getuid() if peer_uid is None else peer_uid
+                self.gui_process_start_ticks = self._process_start_ticks(
+                    peer_pid, self.gui_uid
+                )
 
         if self.last_gui_heartbeat is None:
             gui_status = "waiting"
@@ -969,8 +979,8 @@ class SentryRequestHandler(socketserver.StreamRequestHandler):
         server = cast(SentryServer, self.server)
         state = server.state
         peer_credentials = self._peer_credentials()
-        if peer_credentials is None or peer_credentials[1] != os.getuid():
-            self._send_error("unauthorized", "Sentry preview accepts only same-user clients.")
+        if peer_credentials is None or not server.authorize_peer(peer_credentials[1]):
+            self._send_error("unauthorized", "This user is not authorized to control SoftEther Sentry.")
             return
 
         raw = self.rfile.readline(MAX_MESSAGE_BYTES + 1)
@@ -1052,6 +1062,7 @@ class SentryRequestHandler(socketserver.StreamRequestHandler):
                     message_type,
                     gui_instance_id=str(request["gui_instance_id"]),
                     peer_pid=peer_credentials[0],
+                    peer_uid=peer_credentials[1],
                 )
             else:
                 status = state.receive(message_type)
@@ -1097,11 +1108,19 @@ class SentryServer(socketserver.ThreadingUnixStreamServer):
         self,
         path: Path,
         network_session: DhcpNetworkSession | None = None,
+        peer_authorizer: Callable[[int], bool] | None = None,
     ) -> None:
         self.state = MonitorState(network_session)
+        self.peer_authorizer = peer_authorizer or (lambda peer_uid: peer_uid == os.getuid())
         self._network_poll_stop = threading.Event()
         self._network_poll_thread: threading.Thread | None = None
         super().__init__(str(path), SentryRequestHandler)
+
+    def authorize_peer(self, peer_uid: int) -> bool:
+        try:
+            return bool(self.peer_authorizer(peer_uid))
+        except (OSError, KeyError, ValueError):
+            return False
 
     def serve_forever(self, poll_interval: float = 0.5) -> None:
         if self.state.network_session is not None:

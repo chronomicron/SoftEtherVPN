@@ -1,0 +1,32 @@
+[Unit]
+Description=SoftEther VPN Sentry
+After=network.target
+
+[Service]
+Type=simple
+User=root
+SupplementaryGroups=softether-sentry
+WorkingDirectory=/usr/lib/softether-gui
+ExecStart=/usr/bin/python3 -m sentry.system_service
+Restart=on-failure
+RestartSec=2s
+UMask=0007
+StateDirectory=softether-sentry
+StateDirectoryMode=0700
+RuntimeDirectory=softether-sentry
+RuntimeDirectoryMode=0750
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_PACKET
+ReadWritePaths=/usr/local/vpnclient /var/lib/softether-sentry /run/softether-sentry
+
+[Install]
+WantedBy=multi-user.target

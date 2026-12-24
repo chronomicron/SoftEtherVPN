@@ -1,5 +1,24 @@
 # Linux Client GUI Fix Log
 
+## 2026-12-24 — Add initial managed Sentry service wiring
+
+- Added a root-owned service entry point that creates the dedicated-group
+  system socket, authorizes peers from kernel Unix-socket credentials, and
+  instantiates the DHCP session owner with a root-owned address journal.
+- Added a systemd unit template with restricted capabilities and filesystem
+  access. It assumes the future package installs under `/usr/lib/softether-gui`
+  and creates the `softether-sentry` group.
+- The GUI selects the system socket when the service unit is installed and
+  reports an unavailable service rather than silently starting the unprivileged
+  preview monitor. Preview behavior remains unchanged when no unit exists.
+- Added tests for group authorization and GUI system-service selection. This
+  does not install or start the unit. Package setup, host systemd sandbox and
+  capability checks, SoftEther adapter correlation, and live managed-service
+  validation remain outstanding.
+- Verification: all 198 GUI tests pass; Ruff and mypy pass across 21 source
+  files; `systemd-analyze verify systemd/softether-sentry.service` and
+  `git diff --check` pass. The service itself was not installed or started.
+
 This is a user-facing record of notable fixes and behavior changes. It is not a substitute for Git history. The current implementation details are in the [GUI README](../../linux-client-gui/README.md); future work is tracked in the [roadmap](ROADMAP.md).
 
 ## 2026-12-20 — Sentry connection and diagnostics update
