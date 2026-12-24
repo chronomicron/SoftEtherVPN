@@ -14,7 +14,7 @@ chronological record.
 - The Linux-first PySide6 preview browses VPN Gate servers, keeps per-user
   settings/cache/favorites, supports favorite notes and catalog-presence marks,
   and uses the existing SoftEther VPN Client through the development Sentry.
-- Sentry uses protocol/socket v16. When a DHCP session owner is supplied, it
+- Sentry uses protocol/socket v17. When a DHCP session owner is supplied, it
   reports service, VPN session, and managed DHCP lease state,
   pairs GUI heartbeats with a random launch ID and kernel-reported PID, and
   limits stale-monitor cleanup to verified processes in the current user's
@@ -94,8 +94,9 @@ chronological record.
 
 ## Next work
 
-1. With the user present, connect through the GUI once and confirm the log
-   resolves the SoftEther `VPNGate` adapter MAC to the expected Linux TAP link.
+1. With the user present, relaunch Sentry and connect through the GUI once.
+   Confirm it resolves SoftEther's `VPNGate` adapter to Linux's expected
+   `vpn_vpngate` TAP link and reports DHCP state separately from the session.
 2. Validate managed Sentry on a host under its systemd sandbox, including
    group/socket permissions, DHCP capabilities, adapter binding, and recovery.
    Complete timed T1/T2, rebind, and unclean-expiry checks. Immediate renewal

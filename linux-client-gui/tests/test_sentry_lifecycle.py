@@ -23,7 +23,7 @@ class SentryLifecycleTests(unittest.TestCase):
         with patch("sentry.lifecycle.Path.resolve", side_effect=OSError("unavailable")):
             matches = _matching_monitor_pids(
                 Path("/opt/softether/sentry/monitor.py"),
-                Path("/run/user/1000/monitor-v16.sock"),
+                Path("/run/user/1000/monitor-v17.sock"),
             )
 
         self.assertEqual(matches, [])
@@ -33,7 +33,7 @@ class SentryLifecycleTests(unittest.TestCase):
             runtime = Path(directory)
             obsolete = runtime / "monitor-v11.sock"
             obsolete.touch()
-            current = runtime / "monitor-v16.sock"
+            current = runtime / "monitor-v17.sock"
 
             events = cleanup_obsolete_monitors(
                 current,
@@ -54,7 +54,7 @@ class SentryLifecycleTests(unittest.TestCase):
             find_pids = Mock(return_value=[321])
 
             events = cleanup_obsolete_monitors(
-                runtime / "monitor-v16.sock",
+                runtime / "monitor-v17.sock",
                 Path("/opt/softether/sentry/monitor.py"),
                 probe=lambda _path, _version: None,
                 find_pids=find_pids,
@@ -78,7 +78,7 @@ class SentryLifecycleTests(unittest.TestCase):
             terminate = Mock(return_value=True)
 
             events = cleanup_obsolete_monitors(
-                runtime / "monitor-v16.sock",
+                runtime / "monitor-v17.sock",
                 Path("/opt/softether/sentry/monitor.py"),
                 probe=lambda _path, _version: {"type": "status", "gui": "connected"},
                 find_pids=Mock(return_value=[321]),
@@ -102,7 +102,7 @@ class SentryLifecycleTests(unittest.TestCase):
             terminate = Mock(return_value=True)
 
             events = cleanup_obsolete_monitors(
-                runtime / "monitor-v16.sock",
+                runtime / "monitor-v17.sock",
                 Path("/opt/softether/sentry/monitor.py"),
                 probe=lambda _path, _version: {"type": "status", "gui": "heartbeat_lost"},
                 find_pids=find_pids,
@@ -133,7 +133,7 @@ class SentryLifecycleTests(unittest.TestCase):
             obsolete.touch()
 
             events = cleanup_obsolete_monitors(
-                runtime / "monitor-v16.sock",
+                runtime / "monitor-v17.sock",
                 Path("/opt/softether/sentry/monitor.py"),
                 probe=lambda _path, _version: {"type": "status", "gui": "heartbeat_lost"},
                 find_pids=Mock(return_value=[]),
@@ -156,7 +156,7 @@ class SentryLifecycleTests(unittest.TestCase):
             terminate = Mock(return_value=True)
 
             events = cleanup_obsolete_monitors(
-                runtime / "monitor-v16.sock",
+                runtime / "monitor-v17.sock",
                 Path("/opt/softether/sentry/monitor.py"),
                 probe=lambda _path, _version: {
                     "version": 14,
@@ -186,7 +186,7 @@ class SentryLifecycleTests(unittest.TestCase):
             terminate = Mock(return_value=True)
 
             events = cleanup_obsolete_monitors(
-                runtime / "monitor-v16.sock",
+                runtime / "monitor-v17.sock",
                 Path("/opt/softether/sentry/monitor.py"),
                 probe=lambda _path, _version: {
                     "version": 11,
@@ -218,7 +218,7 @@ class SentryLifecycleTests(unittest.TestCase):
             obsolete.touch()
 
             events = cleanup_obsolete_monitors(
-                runtime / "monitor-v16.sock",
+                runtime / "monitor-v17.sock",
                 Path("/opt/softether/sentry/monitor.py"),
                 probe=lambda _path, _version: {"type": "unrecognized"},
                 path_lstat=fake_owned_socket_lstat(obsolete),
@@ -250,7 +250,7 @@ class SentryLifecycleTests(unittest.TestCase):
                 return path.lstat()
 
             events = cleanup_obsolete_monitors(
-                runtime / "monitor-v16.sock",
+                runtime / "monitor-v17.sock",
                 Path("/opt/softether/sentry/monitor.py"),
                 probe=lambda _path, _version: None,
                 path_lstat=replaced_lstat,
@@ -283,7 +283,7 @@ class SentryLifecycleTests(unittest.TestCase):
                 return path.lstat()
 
             events = cleanup_obsolete_monitors(
-                runtime / "monitor-v16.sock",
+                runtime / "monitor-v17.sock",
                 Path("/opt/softether/sentry/monitor.py"),
                 probe=lambda _path, _version: {"type": "status", "gui": "heartbeat_lost"},
                 find_pids=Mock(return_value=[321]),
@@ -305,7 +305,7 @@ class SentryLifecycleTests(unittest.TestCase):
             obsolete.touch()
 
             events = cleanup_obsolete_monitors(
-                runtime / "monitor-v16.sock",
+                runtime / "monitor-v17.sock",
                 Path("/opt/softether/sentry/monitor.py"),
                 path_lstat=fake_owned_socket_lstat(obsolete),
                 uid=os.getuid() + 1,
@@ -337,7 +337,7 @@ class SentryLifecycleTests(unittest.TestCase):
             self.assertEqual(
                 _matching_monitor_pids(
                     script,
-                    Path(directory) / "monitor-v16.sock",
+                    Path(directory) / "monitor-v17.sock",
                     proc_root=root,
                     uid=os.getuid(),
                 ),

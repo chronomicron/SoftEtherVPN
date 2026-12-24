@@ -4,11 +4,22 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import re
 import subprocess
 from collections.abc import Callable, Sequence
 from typing import Any
 
 IP_COMMAND = "/usr/sbin/ip"
+
+
+def linux_interface_name_for_nic(nic_name: str) -> str:
+    """Derive SoftEther's Linux TAP name using Cedar/VLanUnix.c rules."""
+    cleaned = nic_name.strip()
+    if not cleaned or re.fullmatch(r"[A-Za-z0-9_.-]+", cleaned) is None:
+        raise OSError("SoftEther adapter name cannot be mapped safely to a Linux interface.")
+    # GenerateTunName() lowercases the adapter name, prefixes `vpn_`, then
+    # truncates the result to Linux's IFNAMSIZ minus its terminating NUL.
+    return f"vpn_{cleaned.lower()}"[:15]
 
 
 def _run_ip(argv: Sequence[str]) -> subprocess.CompletedProcess[str]:

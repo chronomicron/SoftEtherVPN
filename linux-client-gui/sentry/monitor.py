@@ -33,12 +33,12 @@ if __package__:
     from . import process_logging as _process_logging
     from . import protocol as _protocol
     from . import vpncmd_parsers as _vpncmd_parsers
-    from .network_state import interface_for_mac
+    from .network_state import interface_mac, linux_interface_name_for_nic
 else:
     import process_logging as _process_logging  # type: ignore[import-not-found, no-redef]
     import protocol as _protocol  # type: ignore[import-not-found, no-redef]
     import vpncmd_parsers as _vpncmd_parsers  # type: ignore[import-not-found, no-redef]
-    from network_state import interface_for_mac  # type: ignore[import-not-found, no-redef]
+    from network_state import interface_mac, linux_interface_name_for_nic  # type: ignore[import-not-found, no-redef]
 
 PROTOCOL_VERSION = _protocol.PROTOCOL_VERSION
 default_socket_path = _protocol.socket_path
@@ -48,7 +48,6 @@ certificate_was_rejected = _vpncmd_parsers.certificate_was_rejected
 connection_is_established = _vpncmd_parsers.connection_is_established
 connection_text_state = _vpncmd_parsers.connection_text_state
 vpncmd_has_table_value = _vpncmd_parsers.vpncmd_has_table_value
-vpncmd_nic_mac = _vpncmd_parsers.vpncmd_nic_mac
 
 MAX_MESSAGE_BYTES = 4096
 MAX_RESPONSE_BYTES = 32768
@@ -242,17 +241,20 @@ class MonitorState:
         return self._observe_network_status(status)
 
     def _vpngate_linux_interface(self) -> str:
-        nic_setting = self._run_vpncmd(
-            ["NicGetSetting", VPNGATE_NIC], privileged=False, timeout=3.0
-        )
-        if not nic_setting["ok"]:
+        nic_list = self._run_vpncmd(["NicList"], privileged=False, timeout=3.0)
+        if not nic_list["ok"]:
             raise OSError(
-                str(nic_setting.get("message", "SoftEther adapter settings are unavailable."))
+                str(nic_list.get("message", "SoftEther adapter list is unavailable."))
             )
-        mac = vpncmd_nic_mac(str(nic_setting.get("message", "")), VPNGATE_NIC)
-        if mac is None:
-            raise OSError("SoftEther did not report a valid MAC for its VPNGate adapter.")
-        return interface_for_mac(mac)
+        if not vpncmd_has_table_value(
+            str(nic_list.get("message", "")), "Virtual Network Adapter Name", VPNGATE_NIC
+        ):
+            raise OSError(f"SoftEther virtual adapter {VPNGATE_NIC} is not present.")
+        interface = linux_interface_name_for_nic(VPNGATE_NIC)
+        # NicGetSetting is Windows-only in SoftEther. On Linux Cedar creates
+        # the TAP device from the adapter name, so verify that exact link.
+        interface_mac(interface)
+        return interface
 
     def stop_network_session(self) -> DhcpSessionStatus | None:
         session = self.network_session

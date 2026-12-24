@@ -52,11 +52,6 @@ def connected_state() -> MonitorState:
                 "ok": True,
                 "message": "Virtual Network Adapter Name | VPNGate\n",
             }
-        if arguments[0] == "NicGetSetting":
-            return {
-                "ok": True,
-                "message": "Device Name | VPNGate\nMAC Address | 5E:10:64:E0:57:57\n",
-            }
         if arguments[0] == "AccountList":
             return {
                 "ok": True,
@@ -155,7 +150,7 @@ def test_connect_builds_anonymous_pinned_profile_and_waits_for_session():
     get_certificate, decode_certificate = patch_certificate_probe()
 
     with get_certificate, decode_certificate, patch(
-        "sentry.monitor.interface_for_mac", return_value="vpn_vpngate"
+        "sentry.monitor.interface_mac", return_value=bytes.fromhex("5e1064e05757")
     ):
         result = state.connect_vpngate(SERVER_IP, FINGERPRINT, 443)
 
@@ -187,7 +182,7 @@ def test_connect_starts_dhcp_after_softether_session_establishes():
     get_certificate, decode_certificate = patch_certificate_probe()
 
     with get_certificate, decode_certificate, patch(
-        "sentry.monitor.interface_for_mac", return_value="vpn_vpngate"
+        "sentry.monitor.interface_mac", return_value=bytes.fromhex("5e1064e05757")
     ):
         result = state.connect_vpngate(SERVER_IP, FINGERPRINT, 443)
 
@@ -197,17 +192,17 @@ def test_connect_starts_dhcp_after_softether_session_establishes():
     assert network.calls == [("start", "vpn_vpngate", SERVER_IP)]
 
 
-def test_linux_interface_is_resolved_from_softether_adapter_mac():
+def test_linux_interface_uses_softether_linux_tap_name_and_verifies_link():
     state = connected_state()
 
-    with patch("sentry.monitor.interface_for_mac", return_value="renamed_vpn0") as resolve:
+    with patch("sentry.monitor.interface_mac", return_value=bytes.fromhex("5e1064e05757")) as verify:
         interface = state._vpngate_linux_interface()
 
-    assert interface == "renamed_vpn0"
+    assert interface == "vpn_vpngate"
     state._run_vpncmd.assert_called_once_with(  # type: ignore[attr-defined]
-        ["NicGetSetting", "VPNGate"], privileged=False, timeout=3.0
+        ["NicList"], privileged=False, timeout=3.0
     )
-    resolve.assert_called_once_with(bytes.fromhex("5e1064e05757"))
+    verify.assert_called_once_with("vpn_vpngate")
 
 
 def test_reconnect_releases_previous_adapter_lease_before_changing_server():
@@ -219,7 +214,7 @@ def test_reconnect_releases_previous_adapter_lease_before_changing_server():
     get_certificate, decode_certificate = patch_certificate_probe()
 
     with get_certificate, decode_certificate, patch(
-        "sentry.monitor.interface_for_mac", return_value="vpn_vpngate"
+        "sentry.monitor.interface_mac", return_value=bytes.fromhex("5e1064e05757")
     ):
         result = state.connect_vpngate(SERVER_IP, FINGERPRINT, 443)
 
@@ -237,7 +232,7 @@ def test_connect_reports_adapter_correlation_failure_without_starting_dhcp():
     get_certificate, decode_certificate = patch_certificate_probe()
 
     with get_certificate, decode_certificate, patch(
-        "sentry.monitor.interface_for_mac", side_effect=OSError("no matching Linux link")
+        "sentry.monitor.interface_mac", side_effect=OSError("no matching Linux link")
     ):
         result = state.connect_vpngate(SERVER_IP, FINGERPRINT, 443)
 

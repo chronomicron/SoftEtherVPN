@@ -4,11 +4,28 @@ from types import SimpleNamespace
 
 import pytest
 
-from sentry.network_state import interface_for_mac, interface_mac, network_snapshot
+from sentry.network_state import (
+    interface_for_mac,
+    interface_mac,
+    linux_interface_name_for_nic,
+    network_snapshot,
+)
 
 
 def completed(stdout="", returncode=0, stderr=""):
     return SimpleNamespace(stdout=stdout, returncode=returncode, stderr=stderr)
+
+
+def test_linux_interface_name_matches_softether_tap_naming_rules():
+    assert linux_interface_name_for_nic(" VPNGate ") == "vpn_vpngate"
+    assert linux_interface_name_for_nic("jp_adapter") == "vpn_jp_adapter"
+    assert linux_interface_name_for_nic("VeryLongAdapterName") == "vpn_verylongada"
+
+
+@pytest.mark.parametrize("nic_name", ["", "bad/name", "has spaces", "é"])
+def test_linux_interface_name_rejects_unsafe_adapter_names(nic_name):
+    with pytest.raises(OSError, match="cannot be mapped safely"):
+        linux_interface_name_for_nic(nic_name)
 
 
 def test_interface_mac_requires_exact_up_unicast_adapter():

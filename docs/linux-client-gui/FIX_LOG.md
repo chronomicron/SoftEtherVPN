@@ -99,6 +99,22 @@
 - Routes, DNS, firewall, and package behavior are unchanged. The package work
   is deferred until the VPN connection path is completed.
 
+### Linux adapter lookup correction
+
+- A connected-host run showed `NicGetSetting VPNGate` returning SoftEther error
+  33 (`Unsupported`). Source inspection confirmed that command is unavailable
+  on Linux. The earlier MAC-based lookup therefore could not work on the
+  user's Linux client.
+- Sentry now verifies `VPNGate` in `NicList`, derives the TAP name using
+  SoftEther's `GenerateTunName` rule (`vpn_` plus the lowercased adapter name,
+  truncated to 15 characters), and checks that exact Linux link is up. For
+  `VPNGate`, the expected interface is `vpn_vpngate`.
+- Tests cover the naming rule, truncation, invalid names, and monitor lookup.
+  The full suite passes with 237 tests, Ruff passes, and configured mypy passes.
+  This correction does not configure routes, DNS, or firewall rules. The socket was bumped to v17 so the next GUI launch cannot reuse the old
+  per-user monitor. A live connected-host confirmation of the corrected lookup
+  remains useful.
+
 ## 2026-12-24 — Add initial managed Sentry service wiring
 
 - Added a root-owned service entry point that creates the dedicated-group

@@ -6,8 +6,8 @@ import os
 import tempfile
 from pathlib import Path
 
-PROTOCOL_VERSION = 16
-SOCKET_NAME = "monitor-v16.sock"
+PROTOCOL_VERSION = 17
+SOCKET_NAME = "monitor-v17.sock"
 SYSTEM_SOCKET_PATH = Path("/run/softether-sentry/control.sock")
 SYSTEM_SERVICE_UNIT = "softether-sentry.service"
 
