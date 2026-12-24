@@ -3,9 +3,11 @@ from __future__ import annotations
 import grp
 import pwd
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import sentry.system_service as system_service
 from sentry.system_service import _require_recovered_network_session, user_in_control_group
 
 
@@ -55,6 +57,33 @@ class SystemServiceAuthorizationTests(unittest.TestCase):
             patch("sentry.system_service.os.getgrouplist", return_value=[1001]),
         ):
             self.assertFalse(user_in_control_group(1001))
+
+
+def test_managed_service_reports_recovery_failure_and_removes_its_socket(
+    tmp_path: Path, monkeypatch, capsys
+):
+    socket_path = tmp_path / "control.sock"
+
+    class RecoveryFailedServer:
+        def __init__(self, path, **_kwargs):
+            path.touch()
+            self.state = SimpleNamespace(
+                network_session=SimpleNamespace(
+                    status=SimpleNamespace(phase="recovery_failed", detail="stale address remains")
+                )
+            )
+
+        def server_close(self):
+            pass
+
+    monkeypatch.setattr(system_service.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(system_service, "_prepare_runtime", lambda: 2401)
+    monkeypatch.setattr(system_service, "SOCKET_PATH", socket_path)
+    monkeypatch.setattr(system_service, "SentryServer", RecoveryFailedServer)
+
+    assert system_service.main() == 1
+    assert "DHCP startup recovery did not complete: stale address remains" in capsys.readouterr().err
+    assert not socket_path.exists()
 
 
 if __name__ == "__main__":

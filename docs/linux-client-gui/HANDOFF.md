@@ -72,7 +72,7 @@ chronological record.
   adapter and no DHCP packets on `eno1`. The system default route and DNS were
   not changed; Linux may create a connected subnet route while the address
   exists.
-- The current GUI suite passes (239 tests); Ruff and mypy pass, with mypy
+- The current GUI suite passes (240 tests); Ruff and mypy pass, with mypy
   covering 21 source files. `linux-client-gui/.venv` is for development only;
   the installed app should not require it.
 - The user authorized a management-password experiment on the installed client.

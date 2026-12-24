@@ -113,7 +113,7 @@ def main() -> int:
         _require_recovered_network_session(server)
         os.chown(SOCKET_PATH, 0, group_gid)
         os.chmod(SOCKET_PATH, 0o660)
-    except (OSError, KeyError, ValueError) as exc:
+    except (OSError, KeyError, RuntimeError, ValueError) as exc:
         if server is not None:
             server.server_close()
             if socket_identity is not None:

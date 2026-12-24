@@ -1,5 +1,16 @@
 # Linux Client GUI Fix Log
 
+## 2026-12-24 — Report managed Sentry startup recovery failures cleanly
+
+- The system-service entry point now catches a failed DHCP-address recovery,
+  prints its specific reason to standard error for the system journal, and
+  removes only the socket it created before returning failure. This keeps the
+  control API closed when recovery is incomplete.
+- Added a regression test for the failed-recovery startup path and socket
+  cleanup. Verification: all 240 GUI tests pass; Ruff and mypy pass;
+  `systemd-analyze verify systemd/softether-sentry.service` passes. No service
+  was installed or started, and no live network settings changed.
+
 ## 2026-12-24 — Make managed Sentry find SoftEther tools
 
 - Added a fixed service `PATH` containing `/usr/local/vpnclient` and standard
@@ -8,7 +19,7 @@
   shell environment.
 - Added regression checks for the SoftEther search path, `AF_PACKET`, and the
   bounded network capabilities declared by the service unit.
-- Verification: all 239 GUI tests pass; Ruff and mypy pass;
+- Verification at this step: all 239 GUI tests pass; Ruff and mypy pass;
   `systemd-analyze verify systemd/softether-sentry.service` passes. This is a
   source and unit-template change only. The service has not been installed or
   started, and no host network settings were changed.
