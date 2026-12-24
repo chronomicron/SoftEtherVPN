@@ -29,10 +29,12 @@ if __package__:
     from . import process_logging as _process_logging
     from . import protocol as _protocol
     from . import vpncmd_parsers as _vpncmd_parsers
+    from .network_session import DhcpNetworkSession, DhcpSessionStatus
 else:
     import process_logging as _process_logging  # type: ignore[import-not-found, no-redef]
     import protocol as _protocol  # type: ignore[import-not-found, no-redef]
     import vpncmd_parsers as _vpncmd_parsers  # type: ignore[import-not-found, no-redef]
+    from network_session import DhcpNetworkSession, DhcpSessionStatus  # type: ignore[import-not-found, no-redef]
 
 PROTOCOL_VERSION = _protocol.PROTOCOL_VERSION
 default_socket_path = _protocol.socket_path
@@ -53,7 +55,7 @@ VPNGATE_PORTS = (443, 5555, 992)
 
 
 class MonitorState:
-    def __init__(self) -> None:
+    def __init__(self, network_session: DhcpNetworkSession | None = None) -> None:
         self.started_at = time.monotonic()
         self.last_gui_heartbeat: float | None = None
         self.heartbeat_count = 0
@@ -61,6 +63,8 @@ class MonitorState:
         self.gui_pid: int | None = None
         self.gui_process_start_ticks: int | None = None
         self.instance_id = uuid.uuid4().hex
+        self.network_session = network_session
+        self._last_network_status: DhcpSessionStatus | None = None
         self._event_number = 0
         self._events: deque[dict[str, object]] = deque(maxlen=100)
         self._events_lock = threading.Lock()
@@ -72,6 +76,9 @@ class MonitorState:
             "vpn_connection": "unknown",
             "vpn_detail": "Checking SoftEther status…",
         }
+        if self.network_session is not None:
+            recovered = self.network_session.recover()
+            self._observe_network_status(recovered)
 
     def log(self, message: str, level: str = "INFO") -> None:
         with self._events_lock:
@@ -164,6 +171,7 @@ class MonitorState:
             "gui_process_alive": self._gui_process_alive(),
             "action_in_progress": self._action_lock.locked(),
             **softether_status,
+            **self._network_status_fields(),
             "firewall": "not_managed",
             "protection": "not_implemented",
             "uptime_seconds": int(now - self.started_at),
@@ -171,6 +179,55 @@ class MonitorState:
             "updated_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "sentry_events": events,
         }
+
+    def _network_status_fields(self) -> dict[str, object]:
+        session = self.network_session
+        if session is None:
+            return {
+                "dhcp_status": "not_managed",
+                "dhcp_interface": None,
+                "dhcp_relay_ip": None,
+                "dhcp_address": None,
+                "dhcp_lifetime_seconds": None,
+                "dhcp_detail": "DHCP is not managed by this Sentry process.",
+            }
+        status = session.status
+        return {
+            "dhcp_status": status.phase,
+            "dhcp_interface": status.interface,
+            "dhcp_relay_ip": status.relay_ip,
+            "dhcp_address": status.address,
+            "dhcp_lifetime_seconds": status.lifetime_seconds,
+            "dhcp_detail": status.detail,
+        }
+
+    def _observe_network_status(self, status: DhcpSessionStatus) -> DhcpSessionStatus:
+        if status != self._last_network_status:
+            level = "ERROR" if status.phase in {"failed", "recovery_failed"} else "INFO"
+            details = f" {status.detail}" if status.detail else ""
+            address = f" Address {status.address}." if status.address else ""
+            self.log(f"DHCP state changed: {status.phase}.{address}{details}", level)
+            self._last_network_status = status
+        return status
+
+    def poll_network_session(self) -> DhcpSessionStatus | None:
+        session = self.network_session
+        if session is None:
+            return None
+        return self._observe_network_status(session.poll())
+
+    def start_network_session(self, relay_ip: str) -> DhcpSessionStatus | None:
+        session = self.network_session
+        if session is None:
+            return None
+        status = session.start(f"vpn_{VPNGATE_NIC.casefold()}", relay_ip)
+        return self._observe_network_status(status)
+
+    def stop_network_session(self) -> DhcpSessionStatus | None:
+        session = self.network_session
+        if session is None:
+            return None
+        return self._observe_network_status(session.stop())
 
     def _get_softether_status(self) -> dict[str, str]:
         """Read and briefly cache client service and app-profile state without prompting."""
@@ -607,6 +664,18 @@ class MonitorState:
                 "message": "The selected SoftEther TCP port is invalid.",
             }
 
+        if (
+            self.network_session is not None
+            and self.network_session.status.phase == "recovery_failed"
+        ):
+            return {
+                "ok": False,
+                "action": "connect_vpngate",
+                "code": "dhcp_recovery_failed",
+                "message": "Sentry could not recover the previous VPN adapter address. Resolve that state before connecting.",
+                "details": self.network_session.status.detail,
+            }
+
         self.log(f"Checking the SoftEther Client before connecting to {server_ip}.")
         nic_list = self._run_vpncmd(["NicList"], privileged=False)
         if not nic_list["ok"]:
@@ -714,6 +783,17 @@ class MonitorState:
             str(account_list["message"]), "VPN Connection Setting Name", VPNGATE_PROFILE
         )
 
+        if self.network_session is not None and self.network_session.status.phase == "active":
+            cleanup_status = self.stop_network_session()
+            if cleanup_status is not None and cleanup_status.phase != "idle":
+                return {
+                    "ok": False,
+                    "action": "connect_vpngate",
+                    "code": "dhcp_cleanup_failed",
+                    "message": "Sentry could not release the previous VPN adapter address before reconnecting.",
+                    "details": cleanup_status.detail,
+                }
+
         self.log(
             f"Configuring VPN Gate connection to {server_ip}:{selected_port} "
             "with anonymous authentication and a pinned certificate."
@@ -807,7 +887,8 @@ class MonitorState:
                 }
             if status["ok"] and connection_is_established(status_text):
                 self.log(f"VPN Gate connection established to {server_ip}:{selected_port}.")
-                return {
+                network_status = self.start_network_session(server_ip)
+                response: dict[str, object] = {
                     "ok": True,
                     "action": "connect_vpngate",
                     "server_ip": server_ip,
@@ -816,6 +897,28 @@ class MonitorState:
                     "message": f"VPN Gate session established to {server_ip}:{selected_port}; certificate pinned.",
                     "details": status_text,
                 }
+                if network_status is not None:
+                    response.update(
+                        {
+                            "dhcp_status": network_status.phase,
+                            "dhcp_interface": network_status.interface,
+                            "dhcp_address": network_status.address,
+                            "dhcp_lifetime_seconds": network_status.lifetime_seconds,
+                            "dhcp_detail": network_status.detail,
+                        }
+                    )
+                    if network_status.phase == "active":
+                        self.log(
+                            f"Sentry applied DHCP address {network_status.address} on "
+                            f"{network_status.interface}; routes and DNS were left unchanged."
+                        )
+                    else:
+                        self.log(
+                            f"VPN session is connected but DHCP address setup is "
+                            f"{network_status.phase}: {network_status.detail}",
+                            "ERROR",
+                        )
+                return response
             time.sleep(1)
 
         self._run_vpncmd(["AccountDisconnect", VPNGATE_PROFILE], privileged=False)
@@ -833,10 +936,24 @@ class MonitorState:
         }
 
     def disconnect_vpngate(self) -> dict[str, object]:
+        network_status = self.stop_network_session()
         result = self._run_vpncmd(["AccountDisconnect", VPNGATE_PROFILE], privileged=False)
         if result["ok"]:
             self.log("Disconnected the GUI-managed VPN Gate account.")
-            return {"ok": True, "action": "disconnect_vpngate", "message": "VPN Gate account disconnected."}
+            response: dict[str, object] = {
+                "ok": True,
+                "action": "disconnect_vpngate",
+                "message": "VPN Gate account disconnected.",
+            }
+            if network_status is not None:
+                response["dhcp_status"] = network_status.phase
+                response["dhcp_detail"] = network_status.detail
+                if network_status.phase == "failed":
+                    response["message"] = (
+                        "VPN Gate account disconnected, but DHCP address cleanup needs attention."
+                    )
+                    response["details"] = network_status.detail
+            return response
         detail = str(result.get("message", ""))
         self.log(f"Could not disconnect the GUI-managed VPN Gate account: {detail}", "ERROR")
         return {
@@ -976,9 +1093,40 @@ class SentryServer(socketserver.ThreadingUnixStreamServer):
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self, path: Path) -> None:
-        self.state = MonitorState()
+    def __init__(
+        self,
+        path: Path,
+        network_session: DhcpNetworkSession | None = None,
+    ) -> None:
+        self.state = MonitorState(network_session)
+        self._network_poll_stop = threading.Event()
+        self._network_poll_thread: threading.Thread | None = None
         super().__init__(str(path), SentryRequestHandler)
+
+    def serve_forever(self, poll_interval: float = 0.5) -> None:
+        if self.state.network_session is not None:
+            self._network_poll_thread = threading.Thread(
+                target=self._poll_network_session,
+                name="sentry-dhcp-lifecycle",
+                daemon=True,
+            )
+            self._network_poll_thread.start()
+        try:
+            super().serve_forever(poll_interval)
+        finally:
+            self._network_poll_stop.set()
+            if self._network_poll_thread is not None:
+                self._network_poll_thread.join(timeout=2.0)
+
+    def _poll_network_session(self) -> None:
+        session = self.state.network_session
+        if session is None:
+            return
+        while not self._network_poll_stop.is_set():
+            self.state.poll_network_session()
+            delay = session.seconds_until_action()
+            wait_seconds = 2.0 if delay is None else max(0.1, min(delay, 2.0))
+            self._network_poll_stop.wait(wait_seconds)
 
 
 def _existing_server_responds(path: Path) -> bool:

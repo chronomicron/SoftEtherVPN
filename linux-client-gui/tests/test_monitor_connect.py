@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, Mock, patch
 import pytest
 
 from sentry.monitor import MonitorState
+from sentry.network_session import DhcpSessionStatus
 
 
 FIXTURES = Path(__file__).parent / "fixtures" / "vpncmd"
@@ -58,6 +59,35 @@ def patch_certificate_probe():
         patch.object(MonitorState, "_read_server_certificate", return_value=CERTIFICATE_PEM),
         patch("sentry.monitor.ssl.PEM_cert_to_DER_cert", return_value=CERTIFICATE_DER),
     )
+
+
+class FakeNetworkSession:
+    def __init__(self, status=None):
+        self.status = status or DhcpSessionStatus("idle")
+        self.calls = []
+
+    def recover(self):
+        self.calls.append(("recover",))
+        return self.status
+
+    def start(self, interface, relay_ip):
+        self.calls.append(("start", interface, relay_ip))
+        self.status = DhcpSessionStatus(
+            "active", interface, relay_ip, "10.211.2.4/16", 3600, "lease acquired"
+        )
+        return self.status
+
+    def poll(self):
+        self.calls.append(("poll",))
+        return self.status
+
+    def stop(self):
+        self.calls.append(("stop",))
+        self.status = DhcpSessionStatus("idle", detail="lease released")
+        return self.status
+
+    def seconds_until_action(self):
+        return 10.0
 
 
 @pytest.mark.parametrize(
@@ -121,6 +151,51 @@ def test_connect_builds_anonymous_pinned_profile_and_waits_for_session():
     assert connect_command in commands
 
 
+def test_connect_starts_dhcp_after_softether_session_establishes():
+    state = connected_state()
+    network = FakeNetworkSession()
+    state.network_session = network
+    get_certificate, decode_certificate = patch_certificate_probe()
+
+    with get_certificate, decode_certificate:
+        result = state.connect_vpngate(SERVER_IP, FINGERPRINT, 443)
+
+    assert result["ok"] is True
+    assert result["dhcp_status"] == "active"
+    assert result["dhcp_address"] == "10.211.2.4/16"
+    assert network.calls == [("start", "vpn_vpngate", SERVER_IP)]
+
+
+def test_reconnect_releases_previous_adapter_lease_before_changing_server():
+    state = connected_state()
+    network = FakeNetworkSession(
+        DhcpSessionStatus("active", "vpn_vpngate", "192.0.2.11", "10.211.2.4/16", 3600)
+    )
+    state.network_session = network
+    get_certificate, decode_certificate = patch_certificate_probe()
+
+    with get_certificate, decode_certificate:
+        result = state.connect_vpngate(SERVER_IP, FINGERPRINT, 443)
+
+    assert result["ok"] is True
+    assert network.calls == [
+        ("stop",),
+        ("start", "vpn_vpngate", SERVER_IP),
+    ]
+
+
+def test_connect_fails_closed_when_previous_address_recovery_failed():
+    state = connected_state()
+    state.network_session = FakeNetworkSession(
+        DhcpSessionStatus("recovery_failed", detail="journal cleanup failed")
+    )
+
+    result = state.connect_vpngate(SERVER_IP, FINGERPRINT, 443)
+
+    assert result["code"] == "dhcp_recovery_failed"
+    state._run_vpncmd.assert_not_called()  # type: ignore[attr-defined]
+
+
 def test_connect_reports_failed_profile_batch():
     state = connected_state()
     state._run_vpncmd_batch.return_value = {  # type: ignore[attr-defined]
@@ -146,6 +221,40 @@ def test_disconnect_uses_unprivileged_vpncmd_and_reports_result():
     state._run_vpncmd.assert_called_once_with(  # type: ignore[attr-defined]
         ["AccountDisconnect", "SoftEtherGUI"], privileged=False
     )
+
+
+def test_disconnect_stops_dhcp_before_disconnecting_softether():
+    state = MonitorState()
+    network = FakeNetworkSession(
+        DhcpSessionStatus("active", "vpn_vpngate", SERVER_IP, "10.211.2.4/16", 3600)
+    )
+    state.network_session = network
+    state._run_vpncmd = Mock(  # type: ignore[method-assign]
+        return_value={"ok": True, "message": "The command completed successfully."}
+    )
+
+    result = state.disconnect_vpngate()
+
+    assert result["ok"] is True
+    assert result["dhcp_status"] == "idle"
+    assert network.calls == [("stop",)]
+    state._run_vpncmd.assert_called_once_with(  # type: ignore[attr-defined]
+        ["AccountDisconnect", "SoftEtherGUI"], privileged=False
+    )
+
+
+def test_status_exposes_managed_dhcp_lease_separately_from_vpn_session():
+    network = FakeNetworkSession(
+        DhcpSessionStatus("active", "vpn_vpngate", SERVER_IP, "10.211.2.4/16", 3600)
+    )
+    state = MonitorState(network)
+
+    status = state.receive("get_status")
+
+    assert status["dhcp_status"] == "active"
+    assert status["dhcp_interface"] == "vpn_vpngate"
+    assert status["dhcp_address"] == "10.211.2.4/16"
+    assert status["dhcp_lifetime_seconds"] == 3600
 
 
 def test_disconnect_reports_vpncmd_failure():

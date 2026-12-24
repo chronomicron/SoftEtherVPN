@@ -14,7 +14,8 @@ chronological record.
 - The Linux-first PySide6 preview browses VPN Gate servers, keeps per-user
   settings/cache/favorites, supports favorite notes and catalog-presence marks,
   and uses the existing SoftEther VPN Client through the development Sentry.
-- Sentry uses protocol/socket v15. It reports service and VPN session state,
+- Sentry uses protocol/socket v16. When a DHCP session owner is supplied, it
+  reports service, VPN session, and managed DHCP lease state,
   pairs GUI heartbeats with a random launch ID and kernel-reported PID, and
   limits stale-monitor cleanup to verified processes in the current user's
   runtime directory.
@@ -36,7 +37,7 @@ chronological record.
   adapter and no DHCP packets on `eno1`. The system default route and DNS were
   not changed; Linux may create a connected subnet route while the address
   exists.
-- The current GUI suite passes (187 tests); Ruff and mypy pass, with mypy
+- The current GUI suite passes (192 tests); Ruff and mypy pass, with mypy
   covering 20 source files. `linux-client-gui/.venv` is for development only;
   the installed app should not require it.
 - The user authorized a management-password experiment on the installed client.
@@ -69,9 +70,10 @@ chronological record.
    [`SoftEtherVPN_Claude_comments.md`](../../SoftEtherVPN_Claude_comments.md)
    against current code and docs; completed historical findings should not be
    repeated as open work.
-3. Wire `DhcpNetworkSession` into the managed Sentry service and its event loop,
-   including adapter correlation, service status, and serialized GUI actions.
-   The current preview does not use it.
+3. Add the packaged system service and instantiate `DhcpNetworkSession` with a
+   root-owned journal and the restricted system socket. The connection, status,
+   disconnect, and background polling paths now support an injected owner. The
+   default preview supplies none, and no packaged system service exists yet.
 4. Complete timed T1/T2, rebind, and unclean-expiry checks when the user can
    monitor the machine. Immediate renewal has been confirmed on two relays. No
    further `dhclient` instances are needed; use the built-in probe described in

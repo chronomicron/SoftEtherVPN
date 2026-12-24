@@ -49,8 +49,9 @@ The planned installed Sentry privilege and lifecycle design is documented in [SE
 ## Next: wire the DHCP session owner into managed Sentry
 
 - **Done (component):** `sentry/network_session.py` composes one DHCP client, address journal, and lease lifecycle behind start, poll, stop, and startup-recovery methods. `sentry/network_state.py` provides read-only adapter MAC and IPv4 subnet/route inspection.
-- **Still needed:** connect this owner to a systemd-managed Sentry event loop and its fixed GUI request/status API. The component is not called by the current per-user preview monitor or a packaged service.
-- Serialize service actions and lease polling, identify the Linux TAP link from the app-managed SoftEther adapter, expose session/adapter/DHCP status separately, and fail startup if journal recovery cannot remove a prior owned address.
+- **Done (Sentry path):** `MonitorState` and `SentryServer` accept an injected owner. Sentry starts DHCP after SoftEther confirms a session, stops and cleans up DHCP before disconnect, exposes lease status separately, and polls renewal/expiry on a worker thread. Protocol/socket v16 carries DHCP status.
+- **Still needed:** package a systemd-managed Sentry that instantiates this owner with a root-owned journal and restricted system socket. The default per-user preview supplies no owner and continues to leave the adapter, routes, and DNS untouched.
+- Correlate the Linux TAP link with the app-managed SoftEther adapter, serialize service actions against lease polling, and fail startup if journal recovery cannot remove a prior owned address.
 - Live immediate renewal is confirmed on two relays. Timed T1/T2 behavior, rebind, unclean Sentry exit/address-expiry behavior, and installed-service sandbox/capability checks still need hands-on validation.
 - Keep routes and DNS untouched until address ownership is integrated and validated in the managed service.
 

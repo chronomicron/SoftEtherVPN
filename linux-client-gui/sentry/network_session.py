@@ -39,6 +39,8 @@ class LeaseLifecyclePort(Protocol):
 
     def stop(self) -> bool: ...
 
+    def seconds_until_action(self) -> float | None: ...
+
 
 @dataclass(frozen=True)
 class DhcpSessionStatus:
@@ -69,7 +71,15 @@ class DhcpNetworkSession:
 
     @property
     def status(self) -> DhcpSessionStatus:
-        return self._status
+        with self._lock:
+            return self._status
+
+    def seconds_until_action(self) -> float | None:
+        """Expose the next timer deadline to the owning service loop."""
+        with self._lock:
+            if self.lifecycle is None:
+                return None
+            return self.lifecycle.seconds_until_action()
 
     def recover(self) -> DhcpSessionStatus:
         """Remove a journaled address after a service restart before reuse."""

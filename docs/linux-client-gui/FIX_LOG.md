@@ -284,3 +284,11 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
 - Added read-only interface MAC and IPv4 network snapshot helpers in `sentry/network_state.py`. They validate the exact up interface and preserve the existing fail-closed overlap checks.
 - Added focused tests for session startup, address cleanup after service restart, one active lease, renewal/expiry event reporting, validation, and state-inspection failures. These modules do not change the current preview monitor, live network, routes, or DNS. They are not yet wired to the GUI or a packaged systemd service.
 - Verification: all 187 GUI tests pass; Ruff passes; mypy passes across 20 source files; `git diff --check` passes.
+
+## 2026-12-24 — Wire DHCP ownership into the Sentry connection path
+
+- `MonitorState` now accepts an injected `DhcpNetworkSession`. After SoftEther confirms the VPN session, Sentry starts DHCP on the app adapter and returns separate DHCP status, address, and lifetime fields. Disconnect stops DHCP and removes its journaled address before disconnecting the SoftEther account.
+- Before changing an existing app-managed server connection, Sentry releases the active adapter lease. If local cleanup fails, it leaves the current SoftEther connection in place and reports the failure.
+- `SentryServer` runs lease polling in a dedicated worker when a network session is supplied. Sentry logs DHCP state changes and refuses VPN setup when startup address recovery failed. The default per-user preview still supplies no network session, so it does not acquire a lease or change the adapter.
+- Bumped the protocol and runtime socket to v16 for the DHCP status fields. Added tests for post-session acquisition, cleanup ordering, recovery failure, and independent DHCP status.
+- Verification: all 192 GUI tests pass; Ruff passes; mypy passes across 20 source files; `git diff --check` passes. No system service or live network configuration was changed. A packaged system service still needs to instantiate the owner with its root-owned journal and restricted socket.

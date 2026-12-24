@@ -226,11 +226,13 @@ current service-control milestone. Add network ownership in stages:
    sandbox. Treat
    the remote lease as untrusted; ignore routes and DNS in the first
    address-only step.
-2. Wire `DhcpNetworkSession` into the installed Sentry event loop and fixed
-   request API. Correlate the adapter, report distinct `session`, `adapter`,
+2. Package a systemd-managed Sentry that instantiates `DhcpNetworkSession`
+   using a root-owned journal and restricted system socket. The connection,
+   disconnect, status, and background polling paths now support an injected
+   session owner. Correlate the adapter, report distinct `session`, `adapter`,
    `dhcp`, and `reachability` status, and keep the UI at “connected, routing
-   unverified.” The session owner component is implemented but not yet called
-   by the current preview monitor or a packaged service.
+   unverified.” The default preview supplies no owner. A packaged system
+   service does not exist yet.
 3. Design and test relay host routes, tunnel routes, DNS, IPv6, rollback, and
    egress verification independently. IPv6 must be explicitly routed through
    the VPN or blocked before any future “protected” claim; current IPv6

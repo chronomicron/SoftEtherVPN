@@ -6,8 +6,8 @@ import os
 import tempfile
 from pathlib import Path
 
-PROTOCOL_VERSION = 15
-SOCKET_NAME = "monitor-v15.sock"
+PROTOCOL_VERSION = 16
+SOCKET_NAME = "monitor-v16.sock"
 
 
 def runtime_directory() -> Path:

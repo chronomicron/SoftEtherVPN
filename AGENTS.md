@@ -74,7 +74,7 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/settings.ini.example` — documented example of supported per-user settings. Runtime settings and data are stored outside the source/install folder using Qt/XDG per-user locations.
 - `linux-client-gui/sentry/client.py` — GUI-side heartbeat/action client for the local Sentry socket.
 - `linux-client-gui/sentry/protocol.py` — protocol version, socket path, and message framing helpers. Coordinate any protocol change with the monitor and GUI client.
-- `linux-client-gui/sentry/monitor.py` — development Sentry monitor, request validation, SoftEther service/profile actions, VPN status checks, and event reporting.
+- `linux-client-gui/sentry/monitor.py` — development Sentry monitor, request validation, SoftEther service/profile actions, VPN status checks, and optional injected DHCP session actions/status polling.
 - `linux-client-gui/sentry/process_logging.py` — rotating per-user Sentry process-output logger used for stdout and stderr.
 - `linux-client-gui/sentry/lifecycle.py` — same-user stale/obsolete monitor and socket cleanup with exact process/script/socket verification.
 - `linux-client-gui/sentry/dhclient_address_hook.py` — isolated, manual ISC dhclient hook experiment for applying/removing an IPv4 address on `vpn_vpngate`; not wired into the GUI or Sentry monitor.
