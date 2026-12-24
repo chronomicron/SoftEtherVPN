@@ -111,9 +111,12 @@
   `VPNGate`, the expected interface is `vpn_vpngate`.
 - Tests cover the naming rule, truncation, invalid names, and monitor lookup.
   The full suite passes with 237 tests, Ruff passes, and configured mypy passes.
-  This correction does not configure routes, DNS, or firewall rules. The socket was bumped to v17 so the next GUI launch cannot reuse the old
-  per-user monitor. A live connected-host confirmation of the corrected lookup
-  remains useful.
+  The socket was bumped to v17 so a GUI launch cannot reuse the old per-user
+  monitor.
+- Live confirmation succeeded on the user's connected host: the safety panel
+  reported `vpn_vpngate`, its IPv6 link-local address, no IPv4 address, and the
+  default route via `eno1`. It also correctly reported DHCP as unmanaged by
+  that preview Sentry process. No route, DNS, or firewall changes occurred.
 
 ## 2026-12-24 — Add initial managed Sentry service wiring
 

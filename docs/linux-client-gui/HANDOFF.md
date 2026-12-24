@@ -28,10 +28,12 @@ chronological record.
 - `SentryController` classifies VPN action results and reconciles connection
   state. The main window still owns visible messages, prompts, and status
   rendering.
-- The DHCP path now resolves the Linux TAP interface by matching the MAC from
-  `vpncmd NicGetSetting VPNGate` to exactly one up Linux link. The former
-  `vpn_vpngate` assumption has unit coverage. A live connected check is still
-  needed on the user's host. Route and DNS setup remain later work.
+- The DHCP path resolves SoftEther's `VPNGate` adapter to the Linux TAP link
+  `vpn_vpngate` using Cedar's naming rule, then verifies the link is up. A live
+  GUI run confirmed this lookup. The adapter had only its IPv6 link-local
+  address, no IPv4 address, and the system default route remained on `eno1`.
+  The preview reported DHCP as unmanaged. Route and DNS setup remain later
+  work.
 - Initial managed Sentry wiring is present locally: a root service entry point,
   dedicated-group peer authorization, root-owned DHCP journal, systemd unit
   template, and GUI selection of the system socket when that unit is installed.
@@ -68,7 +70,7 @@ chronological record.
   adapter and no DHCP packets on `eno1`. The system default route and DNS were
   not changed; Linux may create a connected subnet route while the address
   exists.
-- The current GUI suite passes (232 tests); Ruff and mypy pass, with mypy
+- The current GUI suite passes (237 tests); Ruff and mypy pass, with mypy
   covering 21 source files. `linux-client-gui/.venv` is for development only;
   the installed app should not require it.
 - The user authorized a management-password experiment on the installed client.
@@ -94,9 +96,9 @@ chronological record.
 
 ## Next work
 
-1. With the user present, relaunch Sentry and connect through the GUI once.
-   Confirm it resolves SoftEther's `VPNGate` adapter to Linux's expected
-   `vpn_vpngate` TAP link and reports DHCP state separately from the session.
+1. **Confirmed live:** the GUI resolved `VPNGate` to `vpn_vpngate`. The current
+   preview has no DHCP owner, so the adapter has no IPv4 address and the
+   default route stays on `eno1`. This is expected and remains unprotected.
 2. Validate managed Sentry on a host under its systemd sandbox, including
    group/socket permissions, DHCP capabilities, adapter binding, and recovery.
    Complete timed T1/T2, rebind, and unclean-expiry checks. Immediate renewal
