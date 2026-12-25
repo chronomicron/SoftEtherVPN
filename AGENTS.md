@@ -4,7 +4,7 @@
 
 This checkout is the upstream SoftEtherVPN repository with a Linux GUI prototype developed locally in `linux-client-gui/`. Treat the prototype as a companion application that uses the existing SoftEther VPN Client service; do not rewrite the VPN engine as part of GUI work.
 
-The GUI is Linux-first and currently exploratory. Keep descriptions and UI states honest: a SoftEther session being established is not proof that OS routes, DNS, or traffic use the tunnel. Firewall integration and kill-switch behavior are not implemented.
+The GUI is Linux-first and currently exploratory. The managed Sentry source now has an IPv4 route and DNS configuration stage, but this stage has only fake-runner testing and has not been installed/live-validated. Keep UI states honest: a SoftEther session or an applied route is not proof of public egress through the tunnel. IPv6 handling, firewall integration, and kill-switch behavior are not implemented.
 
 ## Start here
 
@@ -19,6 +19,7 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 ## GUI file map
 
 - `linux-client-gui/main.py` — PySide6 application wiring, catalog refresh, dashboard, connection flow, and activity/debug log.
+- `linux-client-gui/assets/softether-gui-icon.png` — generated RJ45-plug app icon used by the current window and application.
 - `linux-client-gui/catalog.py` — server model, VPN Gate CSV and webpage-port parsing, and catalog fetch helpers.
 - `linux-client-gui/catalog_view.py` — data-only server sorting and search matching rules used by the browser tree.
 - `linux-client-gui/state.py` — explicit SoftEther service and VPN connection state machine used by the GUI.
@@ -29,19 +30,22 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/sentry/dhcp_client.py` — injected-socket DHCPv4 acquire/renew/rebind/release protocol, bound to one selected interface.
 - `linux-client-gui/sentry/dhcp_address.py` — journaled application, verification, release, and recovery of the exact IPv4 address owned by a DHCP lease.
 - `linux-client-gui/sentry/dhcp_lifecycle.py` — injected-clock lease renewal/rebind/expiry supervisor for the installed Sentry event loop.
-- `linux-client-gui/sentry/network_session.py` — service-owned start/poll/stop/recovery boundary composing one DHCP lease lifecycle and its exact address journal; no route or DNS ownership.
-- `linux-client-gui/sentry/network_state.py` — read-only Linux interface lookup by SoftEther-reported adapter MAC, plus local IPv4 subnet/route inspection used before DHCP exchanges.
-- `linux-client-gui/sentry/route_plan.py` — pure, no-side-effect IPv4 relay-pinning and split-default route planning for a future route stage.
+- `linux-client-gui/sentry/network_session.py` — service-owned start/poll/stop/recovery boundary composing one DHCP lease lifecycle, exact address journal, and optional route/DNS configuration owner.
+- `linux-client-gui/sentry/network_state.py` — read-only Linux interface lookup by SoftEther-reported adapter MAC, plus local IPv4 subnet/route inspection used before DHCP exchanges; optionally excludes only the Sentry-marked split routes on the target VPN link during renewal checks.
+- `linux-client-gui/sentry/route_plan.py` — pure, no-side-effect IPv4 relay-pinning and split-default route planning.
+- `linux-client-gui/sentry/route_manager.py` — root-owned journaled application and exact cleanup of Sentry-marked IPv4 relay and split-default routes.
+- `linux-client-gui/sentry/dns_manager.py` — journaled per-link DNS/domain/default-route settings through systemd-resolved.
+- `linux-client-gui/sentry/network_configurator.py` — ordered route/DNS apply and restore composition, with guard retention after failures.
 - `linux-client-gui/sentry/manual_dhcp_transport_probe.py` — opt-in development probe with offer-only, full acquire/release, one immediate renewal, and journaled address apply/release modes on one named VPN adapter; it does not change the default route or DNS.
 - `linux-client-gui/widgets/activity_log.py` — activity log panel with clear and debug signals.
 - `linux-client-gui/widgets/details.py` — server details form and favorite/connect/disconnect signals.
-- `linux-client-gui/widgets/server_browser.py` — country/favorites trees, refresh/search/sort controls, and their signals.
+- `linux-client-gui/widgets/server_browser.py` — country/favorites trees, refresh/search/sort controls, latest-catalog and connected-server markers, favorite IP/label columns, and their signals.
 - `linux-client-gui/widgets/safety_dashboard.py` — safety status cards and SoftEther service action signals.
 - `linux-client-gui/widgets/connection_prompts.py` — certificate, service, stale-server, and connection-error dialogs.
 - `linux-client-gui/formatters.py` — pure display formatters for counts, speed, uptime, timestamps, and honest VPN/DHCP/routing status detail.
 - `linux-client-gui/storage.py` — per-user JSON persistence for catalog cache and favorites.
 - `linux-client-gui/settings_store.py` — typed access to the per-user INI settings file.
-- `linux-client-gui/favorites.py` — per-user favorite snapshots, toggle behavior, and reconciliation with refreshed catalog entries.
+- `linux-client-gui/favorites.py` — per-user favorite snapshots, location labels and notes, toggle behavior, and reconciliation with refreshed catalog entries.
 - `linux-client-gui/tests/test_catalog.py` — focused unit tests for CSV and HTML catalog parsing.
 - `linux-client-gui/tests/test_catalog_view.py` — tests for server sort modes and search matching.
 - `linux-client-gui/tests/test_storage.py` — tests for catalog and favorite persistence and malformed-file fallback.
@@ -61,9 +65,12 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/tests/test_dhcp_client.py` — fake-socket tests for interface binding and DHCP acquire, renew, rebind, decline, NAK, and release.
 - `linux-client-gui/tests/test_dhcp_address.py` — fake-runner tests for write-ahead journaling, address verification, exact-address release, and recovery.
 - `linux-client-gui/tests/test_dhcp_lifecycle.py` — fake-clock tests for T1/T2 scheduling, retry, rebind, NAK, expiry, and cleanup.
-- `linux-client-gui/tests/test_network_session.py` — DHCP session ownership, startup recovery, lease state, and cleanup tests.
+- `linux-client-gui/tests/test_network_session.py` — DHCP session ownership, startup recovery, lease state, network configuration, guard retention, and cleanup tests.
 - `linux-client-gui/tests/test_network_state.py` — exact MAC-to-interface matching and fail-closed IPv4 snapshot parsing tests.
 - `linux-client-gui/tests/test_route_plan.py` — validates route plan inputs and shape without applying routes.
+- `linux-client-gui/tests/test_route_manager.py` — fake-runner route journaling, pre-existing route refusal, rollback, and exact ownership checks.
+- `linux-client-gui/tests/test_dns_manager.py` — fake-resolved DNS capture, apply, verification, and restoration checks.
+- `linux-client-gui/tests/test_network_configurator.py` — route/DNS order, rollback, and missing-lease-option checks.
 - `linux-client-gui/tests/test_manual_dhcp_transport_probe.py` — read-only local address/route snapshot parsing tests for the manual transport probe.
 - `linux-client-gui/tests/test_vpncmd_parsers.py` — tests for SoftEther output parsing using redacted user-provided fixtures.
 - `linux-client-gui/tests/fixtures/` — small SoftEther output excerpts used by parser tests; provenance and omissions are documented in its README.
@@ -71,6 +78,7 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/tests/test_activity_log_widget.py` — offscreen widget smoke test for log panel action signals.
 - `linux-client-gui/tests/test_details_widget.py` — offscreen widget test for the detail fields and action signals.
 - `linux-client-gui/tests/test_server_browser_widget.py` — offscreen widget test for browser controls and tree setup.
+- `linux-client-gui/tests/test_app_icon.py` — checks that the square app icon asset loads.
 - `linux-client-gui/tests/test_safety_dashboard_widget.py` — offscreen widget test for safety cards and service action signals.
 - `linux-client-gui/tests/test_connection_prompts.py` — certificate prompt approval and validation tests.
 - `linux-client-gui/tests/test_formatters.py` — unit tests for the extracted display formatters.
@@ -78,7 +86,7 @@ The GUI is Linux-first and currently exploratory. Keep descriptions and UI state
 - `linux-client-gui/settings.ini.example` — documented example of supported per-user settings. Runtime settings and data are stored outside the source/install folder using Qt/XDG per-user locations.
 - `linux-client-gui/sentry/client.py` — GUI-side heartbeat/action client for the local Sentry socket.
 - `linux-client-gui/sentry/protocol.py` — protocol version, socket path, and message framing helpers. Coordinate any protocol change with the monitor and GUI client.
-- `linux-client-gui/sentry/system_service.py` — draft root-owned system Sentry entry point, group-based peer authorization, managed DHCP owner, root-owned journal, and orderly shutdown cleanup. It is not installed or enabled by the preview.
+- `linux-client-gui/sentry/system_service.py` — draft root-owned system Sentry entry point, group-based peer authorization, managed DHCP plus route/DNS owners, root-owned journals, and orderly shutdown cleanup. It is not installed or enabled by the preview.
 - `linux-client-gui/systemd/softether-sentry.service` — draft systemd unit and sandbox profile for managed Sentry. Installation/package behavior is not implemented.
 - `linux-client-gui/sentry/monitor.py` — development Sentry monitor, request validation, SoftEther service/profile actions, VPN status checks, and optional injected DHCP session actions/status polling.
 - `linux-client-gui/sentry/process_logging.py` — rotating per-user Sentry process-output logger used for stdout and stderr.
@@ -99,7 +107,7 @@ Prefer existing SoftEther components and documented management APIs. Sentry must
 
 - VPN Gate catalog presence does not establish endpoint availability or connection success.
 - Public VPN relays are untrusted. Keep SoftEther encryption and server certificate verification enabled; describe first-use pinning as trust-on-first-use.
-- The app currently connects only the app-managed anonymous VPN Gate profile. Do not imply that the VPN Gate link routes system traffic or provides firewall protection.
+- The app connects only the app-managed anonymous VPN Gate profile. The managed Sentry source can install IPv4 routes and DNS, but that code has not been live-validated. The normal per-user preview does not route traffic. Never claim firewall protection or a kill switch.
 - Never flush or disable an existing firewall when working on the future Sentry lockdown design. Detect supported managers and fail clearly if safe coexistence cannot be established.
 - Keep settings, favorites and their notes, cache, and logs per-user; do not put runtime data in the install/source directory.
 

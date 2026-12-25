@@ -78,6 +78,7 @@ class SentryControllerTests(unittest.TestCase):
     def test_monitor_owns_rotating_process_log(self):
         with tempfile.TemporaryDirectory() as directory:
             controller = SentryController(Path(directory))
+            controller.system_managed = False
             with (
                 patch("sentry_controller.cleanup_obsolete_monitors", return_value=[]),
                 patch(
@@ -103,6 +104,7 @@ class SentryControllerTests(unittest.TestCase):
     def test_preview_monitor_startup_reports_child_exit_and_skips_heartbeat(self):
         with tempfile.TemporaryDirectory() as directory:
             controller = SentryController(Path(directory))
+            controller.system_managed = False
             unavailable = []
             controller.unavailable.connect(unavailable.append)
             with (
@@ -157,6 +159,7 @@ class SentryControllerTests(unittest.TestCase):
     def test_startup_cleanup_events_are_forwarded_to_the_gui(self):
         with tempfile.TemporaryDirectory() as directory:
             controller = SentryController(Path(directory))
+            controller.system_managed = False
             events = []
             controller.lifecycle_event.connect(lambda level, message: events.append((level, message)))
             status = {"version": PROTOCOL_VERSION, "type": "status"}

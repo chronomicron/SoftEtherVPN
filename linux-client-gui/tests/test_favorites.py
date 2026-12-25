@@ -55,6 +55,8 @@ def test_refresh_updates_listed_snapshot_and_keeps_unlisted_favorite(tmp_path):
     favorites.toggle(missing)
     favorites.set_note(listed.key, "Mainly use this one for Japanese radio.")
     favorites.set_note(missing.key, "Backup relay to try when the first is busy.")
+    favorites.set_label(listed.key, "Shizuoka")
+    favorites.set_label(missing.key, "Kyoto")
 
     updated_listed = replace(listed, speed_bps=999)
     favorites.refresh_snapshots([updated_listed])
@@ -66,3 +68,19 @@ def test_refresh_updates_listed_snapshot_and_keeps_unlisted_favorite(tmp_path):
     assert len(reopened) == 2
     assert reopened.note(listed.key) == "Mainly use this one for Japanese radio."
     assert reopened.note(missing.key) == "Backup relay to try when the first is busy."
+    assert reopened.label(listed.key) == "Shizuoka"
+    assert reopened.label(missing.key) == "Kyoto"
+    assert reopened.display_label(listed.key) == "Shizuoka"
+    assert reopened.display_label(missing.key) == "Kyoto"
+
+
+def test_favorite_note_first_line_is_display_label_when_short_label_is_empty(tmp_path):
+    favorites = FavoritesModel(CatalogStorage(tmp_path))
+    entry = server("radio.example", "203.0.113.50")
+    favorites.toggle(entry)
+    favorites.set_note(entry.key, "Ishikawa\nListen to the evening program")
+
+    assert favorites.display_label(entry.key) == "Ishikawa"
+
+    favorites.set_label(entry.key, "Kyoto")
+    assert favorites.display_label(entry.key) == "Kyoto"

@@ -13,13 +13,18 @@ import sys
 from pathlib import Path
 
 from .dhcp_address import AddressJournal, DhcpAddressManager
+from .dns_manager import DnsJournal, SystemdResolvedManager
 from .network_session import DhcpNetworkSession
+from .network_configurator import SystemNetworkConfigurator
+from .route_manager import IPv4RouteManager, RouteJournal
 from .monitor import MAX_RESPONSE_BYTES, PROTOCOL_VERSION, SentryServer
 
 SOCKET_DIRECTORY = Path("/run/softether-sentry")
 SOCKET_PATH = SOCKET_DIRECTORY / "control.sock"
 STATE_DIRECTORY = Path("/var/lib/softether-sentry")
 JOURNAL_PATH = STATE_DIRECTORY / "dhcp-address.json"
+ROUTE_JOURNAL_PATH = STATE_DIRECTORY / "ipv4-routes.json"
+DNS_JOURNAL_PATH = STATE_DIRECTORY / "dns-link.json"
 CONTROL_GROUP = "softether-sentry"
 
 
@@ -79,7 +84,7 @@ def _require_recovered_network_session(server: SentryServer) -> None:
     if network_session is None:
         raise RuntimeError("Managed Sentry did not create its DHCP session owner.")
     status = network_session.status
-    if status.phase != "idle":
+    if status.phase not in {"idle", "guarded"}:
         detail = status.detail or status.phase
         raise RuntimeError(f"DHCP startup recovery did not complete: {detail}")
 
@@ -90,7 +95,7 @@ def _stop_owned_network_session(server: SentryServer) -> None:
     if network_session is None:
         return
     try:
-        status = network_session.stop()
+        status = network_session.shutdown_preserving_guard()
     except Exception as exc:
         print(f"Could not clean up managed DHCP state during shutdown: {exc}", file=sys.stderr)
         return
@@ -116,7 +121,11 @@ def main() -> int:
             SOCKET_PATH.unlink()
 
         network_session = DhcpNetworkSession(
-            DhcpAddressManager(AddressJournal(JOURNAL_PATH))
+            DhcpAddressManager(AddressJournal(JOURNAL_PATH)),
+            network_configurator=SystemNetworkConfigurator(
+                IPv4RouteManager(RouteJournal(ROUTE_JOURNAL_PATH)),
+                SystemdResolvedManager(DnsJournal(DNS_JOURNAL_PATH)),
+            ),
         )
         server = SentryServer(
             SOCKET_PATH,

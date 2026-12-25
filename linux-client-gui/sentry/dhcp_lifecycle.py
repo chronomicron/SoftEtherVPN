@@ -129,6 +129,9 @@ class DhcpLeaseLifecycle:
             grant = self.client.acquire(self.relay_ip)
         except DhcpClientError as exc:
             raise LeaseLifecycleError(exc.code, str(exc)) from exc
+        # Start the lease clock as soon as the ACK has been validated. Time
+        # spent configuring the local address still consumes the server lease.
+        acquired_at = self.monotonic()
 
         try:
             self.address_manager.apply(self.interface, grant)
@@ -148,7 +151,7 @@ class DhcpLeaseLifecycle:
             raise LeaseLifecycleError(exc.code, f"{exc}{suffix}") from exc
 
         self._grant = grant
-        self._started_at = self.monotonic()
+        self._started_at = acquired_at
         self._next_attempt_at = self.renew_at
         return LeaseLifecycleResult(
             LifecycleEvent.ACQUIRED,

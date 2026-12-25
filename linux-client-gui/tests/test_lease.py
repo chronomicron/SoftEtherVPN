@@ -76,7 +76,7 @@ def test_rejects_unusable_or_network_addresses(address, mask):
 
 
 def test_rejects_noncontiguous_and_out_of_range_prefixes():
-    for mask in ("255.0.255.0", "255.255.255.252", "0.0.0.0"):
+    for mask in ("255.0.255.0", "0.0.255.255", "255.255.255.252", "0.0.0.0"):
         with pytest.raises(LeaseValidationError) as error:
             valid_lease(subnet_mask_text=mask)
         assert error.value.code == "invalid_lease"

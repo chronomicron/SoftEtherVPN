@@ -6,6 +6,7 @@ from sentry.vpncmd_parsers import (
     connection_text_state,
     vpncmd_has_table_value,
     vpncmd_nic_mac,
+    vpncmd_server_ipv4,
 )
 
 
@@ -38,6 +39,19 @@ class VpncmdParserTests(unittest.TestCase):
     def test_detects_certificate_rejection_text(self):
         self.assertTrue(certificate_was_rejected("The server certificate is not trusted."))
         self.assertFalse(certificate_was_rejected("The VPN account is not connected."))
+
+    def test_extracts_valid_connected_server_ipv4(self):
+        output = "Server Name | 219.100.37.104\nPort Number | TCP Port 443\n"
+        self.assertEqual(vpncmd_server_ipv4(output), "219.100.37.104")
+
+    def test_rejects_ambiguous_or_invalid_connected_server_address(self):
+        self.assertIsNone(vpncmd_server_ipv4("Server Name | relay.example\n"))
+        self.assertIsNone(vpncmd_server_ipv4("Server Name | 999.100.37.104\n"))
+        self.assertIsNone(
+            vpncmd_server_ipv4(
+                "Server Name | 219.100.37.104\nServer Name | 219.100.37.105\n"
+            )
+        )
 
     def test_parses_mac_only_from_matching_nic_get_setting_result(self):
         output = "Device Name | VPNGate\nMAC Address | 5E:10:64:E0:57:57\n"

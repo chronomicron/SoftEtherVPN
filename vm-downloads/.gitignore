@@ -1,0 +1,3 @@
+# Large VM installer images are local lab assets and must not enter Git history.
+*.iso
+*.iso.part

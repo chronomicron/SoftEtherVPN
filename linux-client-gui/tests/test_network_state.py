@@ -126,6 +126,27 @@ def test_network_snapshot_excludes_only_matching_target_connected_route():
     )
 
 
+def test_network_snapshot_ignores_only_sentry_marked_split_routes_on_vpn_link():
+    def runner(argv):
+        if "address" in argv:
+            return completed("[]")
+        return completed(json.dumps([
+            {"dst": "0.0.0.0/1", "dev": "vpn_vpngate", "protocol": "200"},
+            {"dst": "128.0.0.0/1", "dev": "vpn_vpngate", "protocol": "200"},
+            {"dst": "0.0.0.0/1", "dev": "other0", "protocol": "static"},
+            {"dst": "10.88.0.0/16", "dev": "vpn_vpngate", "protocol": "kernel"},
+        ]))
+
+    snapshot = network_snapshot(
+        "vpn_vpngate", runner=runner, ip_command="ip", ignore_sentry_tunnel_routes=True
+    )
+
+    assert snapshot == (
+        ipaddress.IPv4Network("0.0.0.0/1"),
+        ipaddress.IPv4Network("10.88.0.0/16"),
+    )
+
+
 def test_network_snapshot_fails_closed_when_route_query_fails():
     def runner(argv):
         if "address" in argv:

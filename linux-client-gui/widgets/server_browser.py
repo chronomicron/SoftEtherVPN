@@ -33,7 +33,7 @@ class ServerBrowserPanel(QWidget):
     tab_changed = Signal(int)
     selection_changed = Signal()
 
-    COLUMNS = ("Country / server", "Sessions", "Uptime", "Speed", "Ping")
+    COLUMNS = ("Country / server", "IP address", "Your label", "Sessions", "Uptime", "Speed", "Ping")
 
     def __init__(
         self,
@@ -102,7 +102,7 @@ class ServerBrowserPanel(QWidget):
         tree.setSortingEnabled(False)
         tree.header().setStretchLastSection(False)
         tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        for column, width in ((1, 76), (2, 72), (3, 88), (4, 72)):
+        for column, width in ((1, 112), (2, 118), (3, 76), (4, 72), (5, 88), (6, 72)):
             tree.setColumnWidth(column, width)
         return tree
 
@@ -116,6 +116,8 @@ class ServerBrowserPanel(QWidget):
         query: str,
         favorites_view: bool,
         listed_server_keys: set[str] | None = None,
+        active_server_ip: str | None = None,
+        favorite_labels: dict[str, str] | None = None,
     ) -> None:
         tree.clear()
         countries: dict[str, list[Server]] = {}
@@ -135,7 +137,7 @@ class ServerBrowserPanel(QWidget):
             code = country_servers[0].country_code
             label = f"{country_name} ({code})" if code else country_name
             label += f" · {len(country_servers)} server{'s' if len(country_servers) != 1 else ''}"
-            country_item = QTreeWidgetItem([label, "", "", "", ""])
+            country_item = QTreeWidgetItem([label, "", "", "", "", "", ""])
             country_item.setData(0, ROLE_COUNTRY, country_key)
             country_item.setToolTip(0, f"{country_name}: {len(country_servers)} server entries")
             font = country_item.font(0)
@@ -145,18 +147,27 @@ class ServerBrowserPanel(QWidget):
 
             for server in country_servers:
                 listed = listed_server_keys is None or server.key in listed_server_keys
+                active = favorites_view and bool(active_server_ip) and server.ip == active_server_ip
                 name = server.hostname
                 tooltip = f"{server.hostname} · {server.country}"
                 if favorites_view:
                     if listed:
-                        name = f"✓  {name}"
+                        presence = "✓"
                         tooltip += " · Found in the latest server list"
                     else:
-                        name = f"○  {name}"
+                        presence = "○"
                         tooltip += " · Not in the latest server list; saved favorite retained"
+                    if active:
+                        name = f"● CONNECTED · {presence}  {name}"
+                        tooltip = f"Currently connected to this server · {tooltip}"
+                    else:
+                        name = f"{presence}  {name}"
+                favorite_label = (favorite_labels or {}).get(server.key, "") if favorites_view else ""
                 row = QTreeWidgetItem(
                     [
                         name,
+                        server.ip,
+                        favorite_label,
                         format_number(server.sessions),
                         format_uptime(server.uptime_ms),
                         format_speed(server.speed_bps),
@@ -165,10 +176,12 @@ class ServerBrowserPanel(QWidget):
                 )
                 row.setData(0, ROLE_SERVER_KEY, server.key)
                 row.setToolTip(0, tooltip)
+                if favorite_label:
+                    row.setToolTip(2, f"Favorite label or first note line: {favorite_label}")
                 if favorites_view:
-                    color = "#62d98c" if listed else "#aab4c3"
+                    color = "#7cc7ff" if active else "#62d98c" if listed else "#aab4c3"
                     row.setForeground(0, QColor(color))
-                for column in (1, 2, 3, 4):
+                for column in (3, 4, 5, 6):
                     row.setTextAlignment(
                         column,
                         Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
@@ -179,7 +192,7 @@ class ServerBrowserPanel(QWidget):
                 country_item.setExpanded(True)
 
         if tree.topLevelItemCount() == 0:
-            empty = QTreeWidgetItem(["No servers match this filter."])
+            empty = QTreeWidgetItem(["No servers match this filter.", "", "", "", "", "", ""])
             empty.setDisabled(True)
             tree.addTopLevelItem(empty)
 

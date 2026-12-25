@@ -234,7 +234,7 @@ class SentryController(QObject):
             self.connection_state.finish()
         elif result.get("ok") is True and action == "connect_vpngate":
             outcome = VpnGateOutcome.CONNECTED
-            self.connection_state.complete_connect()
+            self.connection_state.complete_connect(server)
         elif result.get("ok") is True and action == "disconnect_vpngate":
             outcome = VpnGateOutcome.DISCONNECTED
             self.connection_state.complete_disconnect()

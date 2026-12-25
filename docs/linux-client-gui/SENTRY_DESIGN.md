@@ -4,16 +4,19 @@ This document describes the planned installed Sentry service and its security
 boundary. The source includes a system-service entry point and systemd unit
 template. A manual development install has passed one live DHCP address
 acquisition on the user's host, but the service is not packaged and its full
-lifecycle and target-distribution behavior remain unvalidated. When no system
-unit is installed, the GUI uses a per-user process and private Unix socket. The
-system-managed path does not manage routes, DNS, or firewall rules. Current
+lifecycle and target-distribution behavior remain unvalidated. Source now
+contains a journaled IPv4 route and systemd-resolved DNS stage, covered by fake
+command runners only. That stage has not been installed or live-validated. When
+no system unit is installed, the GUI uses a per-user process and private Unix
+socket. Firewall rules and IPv6 routing/blocking are not implemented. Current
 behavior is recorded in the [Sentry README](../../linux-client-gui/sentry/README.md).
 
 ## Goals and boundaries
 
 Sentry is the small, privileged Linux companion for the GUI. It supervises and
-controls the existing SoftEther VPN Client (`vpnclient`) and, in later stages,
-owns narrowly scoped adapter, route, DNS, and firewall operations. It does not
+controls the existing SoftEther VPN Client (`vpnclient`) and owns the DHCP
+adapter address plus source-implemented, not-yet-live-validated IPv4 route and
+DNS operations. Firewall operations remain future work. It does not
 implement the VPN protocol or replace SoftEther.
 
 The GUI remains an unprivileged user application. It can request fixed actions
@@ -223,48 +226,62 @@ client installation without inheriting an interactive shell environment.
 
 ## Firewall and network stages
 
-Sentry must not change routes, DNS, or firewall policy as a side effect of the
-current service-control milestone. Add network ownership in stages:
+Network ownership is being added in separately journaled stages. The live
+validation gate remains closed until apply, failure, tunnel-loss, service
+restart, and explicit cleanup have been exercised in a disposable environment.
 
 1. The built-in DHCP packet codec, exchange, address journal, lease lifecycle,
    and fuzz-style decoder checks are implemented. Live probes on two relays
-   confirmed interface-bound Discover/Offer, full ACK/Release, and address
-   apply/release; a simultaneous physical-interface capture saw no DHCP
-   egress. An immediate renewal REQUEST/ACK has now succeeded on two relays.
-   The first router from DHCP option 3 is now retained as validated lease
-   metadata for the route stage. It is checked against the lease subnet but is
-   not installed as a route and is never used to change DNS here.
-   `DhcpNetworkSession` composes these pieces behind service-owned start, poll,
-   stop, and recovery methods. Still verify timed T1/T2 behavior, rebind,
-   unclean expiry, and socket/capability behavior under the installed service
-   sandbox. Treat
-   the remote lease as untrusted; ignore routes and DNS in the first
-   address-only step.
-2. Package a systemd-managed Sentry that instantiates `DhcpNetworkSession`
-   using a root-owned journal and restricted system socket. The connection,
-   disconnect, status, and background polling paths now support an injected
-   session owner. Correlate the adapter, report distinct `session`, `adapter`,
-   `dhcp`, and `reachability` status, and keep the UI at “connected, routing
-   unverified.” The default preview supplies no owner. A packaged system
-   service does not exist yet.
-3. A pure route planner now describes a relay `/32` pinned through the captured
-   physical gateway and two tunnel `/1` routes through the validated DHCP
-   gateway, preserving the existing default route. It does not execute route
-   changes. Next, design and test route application, exact rollback, DNS, IPv6,
-   and egress verification independently. IPv6 must be explicitly routed
-   through the VPN or blocked before any future “protected” claim; current
-   IPv6 diagnostics are read-only and do not establish protection. Never
-   delete the existing default route without a proven rollback design.
-4. Only after route, DNS, egress, and failure handling pass, design lockdown.
-   Detect supported firewall managers and refuse lockdown when safe coexistence
-   is uncertain. Use a clearly named Sentry-owned nftables table, never flush
-   existing rules, and test in a VM or network namespace.
+   confirmed interface-bound Discover/Offer, full ACK/Release, address
+   apply/release, and immediate renewal. Timed T1/T2 behavior, rebind, unclean
+   expiry, and installed-service capability checks remain open. DHCP option 3
+   and option 6 are parsed and validated as untrusted gateway and DNS data.
+2. `DhcpNetworkSession` now supports a `SystemNetworkConfigurator`. In managed
+   Sentry source, it adds a physical relay `/32` route first, then two IPv4
+   `/1` routes through the validated VPN gateway, and configures the VPN link's
+   DNS servers plus `~.` routing through systemd-resolved. Each stage has an
+   atomic root-owned journal. The exact original default route is not replaced.
+   Existing exact route collisions are refused, and rollback removes only
+   routes still matching the Sentry marker and journal.
+3. Disconnect restores DNS and removes the exact Sentry-owned routes. On
+   tunnel loss or service restart, route/DNS journals are retained so the
+   system does not silently fall back to direct IPv4. The user must explicitly
+   Disconnect to restore the previous DNS and remove the routes. Switching
+   servers while a managed route guard is active is refused until that action.
+   This behavior has source-level fake-runner coverage only and needs isolated
+   and then host validation.
+4. IPv6 remains neither routed nor blocked. The safety UI must say so. The
+   current source does not verify public egress and does not provide firewall
+   protection or a kill switch. Do not call a connection protected until an
+   explicit IPv6 policy, route/DNS checks, independent egress checks, and
+   firewall behavior are implemented and verified.
+5. Only after route, DNS, egress, IPv6, and failure handling pass, design
+   lockdown. The agreed product direction is an opt-in whole-computer mode
+   named **Lock internet until VPN**, off by default. It affects every local
+   user and service. Its firewall policy must load before normal interface
+   setup, using `network-pre.target` or an equivalent early-boot mechanism. If
+   Sentry cannot establish the configured locked state, it must not claim
+   protection or allow ordinary egress. Detect supported firewall managers and
+   refuse lockdown when safe coexistence is uncertain. Use a clearly named
+   Sentry-owned nftables table, never flush existing rules, and test in a VM or
+   network namespace.
 
-When lockdown is active, tunnel or GUI loss must not silently restore ordinary
-internet. Sentry keeps the lock until the tunnel is independently verified or
-the user explicitly releases protection. Reboot, crash recovery, suspend/resume,
-and a restart of `vpnclient` must each have a specified and tested outcome
-before the feature is described as a kill switch.
+When startup lockdown is enabled, it must be loaded before network interface
+configuration. While locked, permit only essential physical-link setup, the
+explicit VPN Gate catalog DNS/HTTPS fetch, and the selected VPN relay's
+connection traffic. The catalog fetch is a direct internet exception: VPN Gate
+can see the user's public IP during that request. The selected relay also sees
+the source IP. After Sentry independently verifies the tunnel, address, routes,
+DNS, IPv6 policy, and egress, ordinary application traffic may use the VPN path.
+
+If connection or verification fails, Sentry keeps the whole computer locked
+until the user reconnects or explicitly releases protection. Tunnel, GUI,
+service, and `vpnclient` loss must never silently restore ordinary internet.
+Reboot, crash recovery, suspend/resume, and a restart of `vpnclient` must each
+have a specified and tested outcome before the feature is described as a kill
+switch. Provide a documented administrator recovery path for a failed startup
+or an intentional release. Multi-hop VPN is a separate future idea and is not
+part of the initial lockdown implementation.
 
 ## Install, upgrade, and uninstall
 
@@ -300,10 +317,11 @@ not remove unrelated users or files.
   supervised; one administrator authorization during installation/setup grants
   the selected user persistent access to fixed methods. No repeated password
   prompt for routine actions; no stored administrator password.
-- **Network privilege:** defer route, DNS, and firewall privileges until their
-  own backend and rollback designs are accepted. The address-only experiment
-  may use a one-shot development authorization, but it must not set the
-  installed service model.
+- **Network privilege:** the managed service source now owns DHCP address,
+  IPv4 route, and per-link DNS stages with separate journals. Route/DNS use is
+  not host-validated yet. Keep it behind the managed system socket, test it in
+  an isolated environment, and retain the route/DNS guard after tunnel loss.
+  Firewall privilege and rules remain later work.
 - **Firewall:** nftables is the candidate implementation backend, but only for
   a Sentry-owned table after coexistence detection. No firewall work is part of
   the current prototype.
@@ -311,8 +329,9 @@ not remove unrelated users or files.
   network milestone. Later use the desktop Secret Service and a protected
   Sentry handoff.
 - **DHCP:** small built-in DHCPv4 client in installed Sentry, only on the
-  correlated SoftEther adapter; the validated address and lease lifetime are
-  the only accepted configuration in the first network stage.
+  correlated SoftEther adapter. Validate address, mask, lifetime, gateway,
+  and DNS values. Ignore classless DHCP routes; routes are planned from the
+  validated gateway and exact interface by Sentry's route owner.
 - **Pins:** store trust-on-first-use pins per authorized Linux user in
   root-owned state keyed by peer UID, so users do not silently share trust
   decisions.
@@ -328,8 +347,8 @@ not remove unrelated users or files.
 - **DHCP backend:** use a small DHCPv4 client inside the installed Sentry,
   rather than depending on ISC `dhclient`. It must bind to the correlated
   SoftEther adapter, accept only validated address/mask/lifetime/server fields,
-  ignore routes and DNS in the first network stage, and own renewal, release,
-  and crash cleanup. The manual UDP/68 experiment received a valid Offer at the
+  ignore DHCP route options, use validated gateway/DNS fields through separate
+  Sentry-owned managers, and own renewal, release, and crash cleanup. The manual UDP/68 experiment received a valid Offer at the
   interface capture but did not deliver it to the probe and selected the
   physical LAN address as its Discover source. A first `AF_PACKET` datagram
   attempt produced no packets in simultaneous captures. The current transport
@@ -354,8 +373,15 @@ not remove unrelated users or files.
   authorization behavior for multiple desktop users during package design.
 - Define how the GUI receives an explicit trust prompt result in the fixed
   socket API; the service, not the GUI, records the accepted pin.
-- Define reboot behavior for active lockdown and how recovery handles stale or
-  partially applied state.
+- Define exact boot-time firewall loading, persistence, and recovery behavior
+  for stale or partially applied state, including a documented administrator
+  emergency release.
+- Define the limited bootstrap policy for physical DHCP/link setup, catalog DNS
+  and HTTPS, and the selected relay, including how changing catalog IPs are
+  handled safely.
+- State clearly in setup and the GUI that startup lockdown affects the whole
+  computer, all users, and system services, and remains blocked after a failed
+  VPN attempt until explicit release.
 - Define supported firewall manager combinations and behavior when detection
   is ambiguous.
 

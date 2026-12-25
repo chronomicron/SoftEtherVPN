@@ -37,9 +37,10 @@ class ConnectionStateMachineTests(unittest.TestCase):
         self.assertEqual(state.phase, ConnectionPhase.CONNECTING)
         self.assertTrue(state.connection_action_pending)
         self.assertIs(state.pending_server, selected)
-        state.complete_connect()
+        state.complete_connect(selected)
         self.assertEqual(state.phase, ConnectionPhase.CONNECTED_UNVERIFIED)
         self.assertTrue(state.connected)
+        self.assertEqual(state.active_server_ip, selected.ip)
         self.assertIsNone(state.pending_action)
 
         state.begin("disconnect_vpngate")
@@ -47,6 +48,7 @@ class ConnectionStateMachineTests(unittest.TestCase):
         state.complete_disconnect()
         self.assertEqual(state.phase, ConnectionPhase.IDLE)
         self.assertFalse(state.connected)
+        self.assertIsNone(state.active_server_ip)
 
     def test_service_operations_and_queued_connection(self):
         state = ConnectionStateMachine()
@@ -72,13 +74,15 @@ class ConnectionStateMachineTests(unittest.TestCase):
 
     def test_connected_property_tracks_observed_vpn_state_during_operations(self):
         state = ConnectionStateMachine()
-        state.observe("running", "connected")
+        state.observe("running", "connected", "203.0.113.10")
         self.assertTrue(state.connected)
+        self.assertEqual(state.active_server_ip, "203.0.113.10")
 
         state.begin("disconnect_vpngate")
         self.assertTrue(state.connected)
         state.observe("running", "disconnected")
         self.assertFalse(state.connected)
+        self.assertIsNone(state.active_server_ip)
         self.assertEqual(state.phase, ConnectionPhase.DISCONNECTING)
 
         state.complete_disconnect()

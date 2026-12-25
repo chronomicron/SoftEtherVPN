@@ -13,6 +13,8 @@ RELAY = "115.179.206.241"
 GRANT = DhcpLeaseGrant(
     IPv4Lease(ipaddress.IPv4Interface("10.211.2.4/16"), 3600),
     ipaddress.IPv4Address("10.211.254.254"),
+    ipaddress.IPv4Address("10.211.254.254"),
+    (ipaddress.IPv4Address("10.211.254.254"), ipaddress.IPv4Address("8.8.8.8")),
 )
 
 
@@ -32,6 +34,7 @@ class FakeLifecycle:
     def __init__(self, *, start_error=None, stop_error=None):
         self.start_error = start_error
         self.stop_error = stop_error
+        self.poll_error = None
         self.active_grant = None
         self.next_result = None
         self.started = 0
@@ -47,6 +50,8 @@ class FakeLifecycle:
         )
 
     def poll(self):
+        if self.poll_error:
+            raise self.poll_error
         result = self.next_result
         if result and result.event in {LifecycleEvent.EXPIRED, LifecycleEvent.REJECTED}:
             self.active_grant = None
@@ -74,6 +79,28 @@ def make_session(lifecycle=None, manager=None):
     return session, lifecycle, manager, created
 
 
+class FakeNetworkConfigurator:
+    def __init__(self, *, guarded=False):
+        self._guarded = guarded
+        self.applied = []
+        self.releases = 0
+        self.apply_error = None
+
+    @property
+    def guarded(self):
+        return self._guarded
+
+    def apply(self, **kwargs):
+        self.applied.append(kwargs)
+        if self.apply_error:
+            raise self.apply_error
+        self._guarded = True
+
+    def release(self):
+        self.releases += 1
+        self._guarded = False
+
+
 def test_start_owns_one_validated_lease_and_reports_status():
     session, lifecycle, _manager, created = make_session()
 
@@ -84,6 +111,109 @@ def test_start_owns_one_validated_lease_and_reports_status():
     assert status.phase == "active"
     assert status.address == "10.211.2.4/16"
     assert status.lifetime_seconds == 3600
+
+
+def test_managed_start_applies_routes_and_dns_from_the_validated_lease():
+    lifecycle = FakeLifecycle()
+    configurator = FakeNetworkConfigurator()
+    session = DhcpNetworkSession(
+        FakeAddressManager(),
+        lambda _interface, _relay: lifecycle,
+        network_configurator=configurator,
+    )
+    session.recover()
+
+    status = session.start("vpn_vpngate", RELAY)
+
+    assert status.phase == "active"
+    assert status.route_status == status.dns_status == "active"
+    assert configurator.applied == [{
+        "relay_ip": RELAY,
+        "interface": "vpn_vpngate",
+        "subnet": "10.211.0.0/16",
+        "gateway": "10.211.254.254",
+        "dns_servers": ("10.211.254.254", "8.8.8.8"),
+    }]
+
+
+def test_explicit_stop_restores_network_settings_after_lease_release():
+    lifecycle = FakeLifecycle()
+    configurator = FakeNetworkConfigurator()
+    session = DhcpNetworkSession(
+        FakeAddressManager(), lambda _interface, _relay: lifecycle,
+        network_configurator=configurator,
+    )
+    session.recover()
+    session.start("vpn_vpngate", RELAY)
+
+    status = session.stop()
+
+    assert lifecycle.stopped == 1
+    assert configurator.releases == 1
+    assert status.phase == "idle"
+    assert status.route_status == status.dns_status == "restored"
+
+
+def test_startup_retains_a_durable_route_dns_guard_until_explicit_stop():
+    configurator = FakeNetworkConfigurator(guarded=True)
+    session = DhcpNetworkSession(
+        FakeAddressManager(), network_configurator=configurator
+    )
+
+    startup = session.recover()
+    connect = session.start("vpn_vpngate", RELAY)
+    release = session.stop()
+
+    assert startup.phase == "guarded"
+    assert connect.phase == "guarded"
+    assert release.phase == "idle"
+    assert configurator.releases == 1
+
+
+def test_service_shutdown_removes_address_but_retains_route_dns_guard():
+    lifecycle = FakeLifecycle()
+    configurator = FakeNetworkConfigurator()
+    manager = FakeAddressManager()
+    session = DhcpNetworkSession(
+        manager, lambda _interface, _relay: lifecycle,
+        network_configurator=configurator,
+    )
+    session.recover()
+    session.start("vpn_vpngate", RELAY)
+
+    status = session.shutdown_preserving_guard()
+
+    assert lifecycle.stopped == 1
+    assert manager.recoveries == 2
+    assert configurator.releases == 0
+    assert status.phase == "guarded"
+
+
+def test_changed_dhcp_route_or_dns_options_on_renewal_retain_guard_for_disconnect():
+    lifecycle = FakeLifecycle()
+    configurator = FakeNetworkConfigurator()
+    manager = FakeAddressManager()
+    session = DhcpNetworkSession(
+        manager, lambda _interface, _relay: lifecycle,
+        network_configurator=configurator,
+    )
+    session.recover()
+    session.start("vpn_vpngate", RELAY)
+    lifecycle.active_grant = DhcpLeaseGrant(
+        GRANT.lease,
+        GRANT.server_identifier,
+        GRANT.default_gateway,
+        (ipaddress.IPv4Address("1.1.1.1"),),
+    )
+    lifecycle.next_result = LeaseLifecycleResult(
+        LifecycleEvent.RENEWED, "10.211.2.4/16", detail="renewed"
+    )
+
+    status = session.poll()
+
+    assert status.phase == "guarded"
+    assert "changed the VPN address, gateway, or DNS" in status.detail
+    assert configurator.guarded
 
 
 @pytest.mark.parametrize("interface,relay", [("bad/name", RELAY), ("vpn0", "not-ip")])
@@ -224,3 +354,88 @@ def test_recovery_failure_blocks_startup_from_claiming_idle():
     assert "ip failed" in status.detail
     assert connect_status.phase == "recovery_failed"
     assert lifecycle.started == 0
+
+
+def test_poll_error_retries_local_address_cleanup_until_it_succeeds():
+    manager = FakeAddressManager()
+    lifecycle = FakeLifecycle()
+    session, lifecycle, manager, _created = make_session(lifecycle, manager)
+    session.start("vpn_vpngate", RELAY)
+    lifecycle.poll_error = LeaseLifecycleError("renew_failed", "renewal failed")
+    manager.recovery_error = AddressManagerError("address_remove_failed", "ip unavailable")
+
+    first = session.poll()
+
+    assert first.phase == "cleanup_pending"
+    assert "ip unavailable" in first.detail
+    assert session.lifecycle is None
+
+    manager.recovery_error = None
+    second = session.poll()
+
+    assert second.phase == "failed"
+    assert "renewal failed" in second.detail
+    assert manager.recoveries == 3  # startup recovery, first failure, retry
+
+
+def test_stop_error_retries_local_address_cleanup_until_it_succeeds():
+    manager = FakeAddressManager()
+    lifecycle = FakeLifecycle(stop_error=LeaseLifecycleError("release_failed", "release failed"))
+    session, _lifecycle, manager, _created = make_session(lifecycle, manager)
+    session.start("vpn_vpngate", RELAY)
+    manager.recovery_error = AddressManagerError("address_remove_failed", "ip unavailable")
+
+    first = session.stop()
+
+    assert first.phase == "cleanup_pending"
+    assert session.lifecycle is None
+    manager.recovery_error = None
+    second = session.stop()
+
+    assert second.phase == "idle"
+    assert manager.recoveries == 3  # startup recovery, failed stop, retry
+
+
+def test_start_error_keeps_interface_for_failed_address_cleanup_retry():
+    manager = FakeAddressManager()
+    lifecycle = FakeLifecycle(start_error=LeaseLifecycleError("apply_failed", "apply failed"))
+    session, _lifecycle, _manager, _created = make_session(lifecycle, manager)
+    manager.recovery_error = AddressManagerError("address_remove_failed", "ip unavailable")
+
+    first = session.start("vpn_vpngate", RELAY)
+
+    assert first.phase == "cleanup_pending"
+    assert first.interface == "vpn_vpngate"
+    manager.recovery_error = None
+    second = session.poll()
+
+    assert second.phase == "failed"
+    assert second.interface is None
+
+
+def test_vpn_lost_removes_address_without_remote_dhcp_release():
+    session, lifecycle, manager, _created = make_session()
+    session.start("vpn_vpngate", RELAY)
+
+    status = session.vpn_lost()
+
+    assert status.phase == "vpn_lost"
+    assert "address was removed" in status.detail
+    assert lifecycle.stopped == 0
+    assert manager.recoveries == 2
+    assert session.lifecycle is None
+
+
+def test_vpn_lost_cleanup_remains_pending_and_is_retried():
+    session, _lifecycle, manager, _created = make_session()
+    session.start("vpn_vpngate", RELAY)
+    manager.recovery_error = AddressManagerError("address_remove_failed", "ip unavailable")
+
+    first = session.vpn_lost()
+
+    assert first.phase == "cleanup_pending"
+    manager.recovery_error = None
+    second = session.poll()
+
+    assert second.phase == "vpn_lost"
+    assert "address was removed" in second.detail

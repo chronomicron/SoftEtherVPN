@@ -19,6 +19,7 @@ MAC = bytes.fromhex("5e1064e05757")
 XID = 0x12345678
 SERVER = ipaddress.IPv4Address("10.211.254.254")
 OFFERED = ipaddress.IPv4Address("10.211.2.4")
+ZERO = ipaddress.IPv4Address("0.0.0.0")
 
 
 def reply_packet(
@@ -27,6 +28,7 @@ def reply_packet(
     xid=XID,
     mac=MAC,
     offered=OFFERED,
+    client_address=ZERO,
     options=None,
 ):
     header = struct.pack(
@@ -38,7 +40,7 @@ def reply_packet(
         xid,
         0,
         0x8000,
-        b"\0" * 4,
+        client_address.packed,
         offered.packed,
         SERVER.packed,
         b"\0" * 4,
@@ -50,6 +52,8 @@ def reply_packet(
         53: bytes((message_type,)),
         54: SERVER.packed,
         1: ipaddress.IPv4Address("255.255.0.0").packed,
+        6: ipaddress.IPv4Address("10.211.254.254").packed
+        + ipaddress.IPv4Address("8.8.8.8").packed,
         51: struct.pack("!I", 3600),
     }
     if options is not None:
@@ -78,7 +82,7 @@ def test_discover_and_request_are_bounded_and_only_ask_for_needed_options():
     assert discover[0] == 1
     assert discover[12:20] == b"\0" * 8
     assert b"\x35\x01\x01" in discover
-    assert b"\x37\x04\x01\x03\x33\x36" in discover
+    assert b"\x37\x05\x01\x03\x06\x33\x36" in discover
     assert b"\x32\x04" + OFFERED.packed in request
     assert b"\x36\x04" + SERVER.packed in request
 
@@ -92,6 +96,10 @@ def test_parses_offer_and_matches_transaction_and_client_mac():
     assert packet.subnet_mask == ipaddress.IPv4Address("255.255.0.0")
     assert packet.default_gateway is None
     assert packet.lease_seconds == 3600
+    assert packet.dns_servers == (
+        ipaddress.IPv4Address("10.211.254.254"),
+        ipaddress.IPv4Address("8.8.8.8"),
+    )
     assert matches_client(packet, XID, MAC)
     assert not matches_client(packet, XID + 1, MAC)
     assert not matches_client(packet, XID, bytes.fromhex("5e1064e05758"))
@@ -135,6 +143,18 @@ def test_parses_minimal_unpadded_nak():
     assert packet.subnet_mask is None
     assert packet.default_gateway is None
     assert packet.lease_seconds is None
+
+
+def test_does_not_substitute_client_address_for_empty_yiaddr():
+    packet = parse_packet(
+        reply_packet(
+            DhcpMessageType.ACK,
+            offered=ZERO,
+            client_address=OFFERED,
+        )
+    )
+
+    assert packet.offered_address.is_unspecified
 
 
 @pytest.mark.parametrize("raw_gateway", [b"", b"\x0a\x00\x00", b"\x0a\x00\x00\x01\x0a"])

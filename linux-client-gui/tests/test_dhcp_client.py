@@ -4,8 +4,18 @@ import struct
 
 import pytest
 
-from sentry.dhcp_client import DhcpClient, DhcpClientError, DhcpLeaseGrant
-from sentry.dhcp_packet import DHCP_COOKIE, DHCP_MIN_PACKET_BYTES, DhcpMessageType
+from sentry.dhcp_client import (
+    DhcpClient,
+    DhcpClientError,
+    DhcpLeaseGrant,
+    _IgnoredDhcpFrame,
+)
+from sentry.dhcp_packet import (
+    DHCP_COOKIE,
+    DHCP_MIN_PACKET_BYTES,
+    DhcpMessageType,
+    parse_packet,
+)
 from sentry.lease import IPv4Lease
 
 MAC = bytes.fromhex("5e1064e05757")
@@ -16,8 +26,9 @@ ZERO = ipaddress.IPv4Address("0.0.0.0")
 
 
 class FakeSocket:
-    def __init__(self, replies=()):
+    def __init__(self, replies=(), sources=()):
         self.replies = list(replies)
+        self.sources = list(sources)
         self.bound = None
         self.timeout = None
         self.sent = []
@@ -37,6 +48,10 @@ class FakeSocket:
         if not self.replies:
             raise TimeoutError()
         payload = self.replies.pop(0)
+        if isinstance(payload, BaseException):
+            raise payload
+        reply = parse_packet(payload)
+        source = self.sources.pop(0) if self.sources else str(reply.server_identifier)
         udp = struct.pack("!HHHH", 67, 68, 8 + len(payload), 0) + payload
         header = struct.pack(
             "!BBHHHBBH4s4s",
@@ -48,10 +63,10 @@ class FakeSocket:
             64,
             socket.IPPROTO_UDP,
             0,
-            SERVER.packed,
+            ipaddress.IPv4Address(source).packed,
             ipaddress.IPv4Address("255.255.255.255").packed,
         )
-        return header + udp, ("vpn_vpngate", 0, 0, 0, b"\xff" * 6)
+        return header + udp, (source, 67)
 
     def close(self):
         self.closed = True
@@ -67,6 +82,7 @@ def server_reply(
     server=SERVER,
     lifetime=3600,
     gateway=None,
+    dns_servers=(),
 ):
     header = struct.pack(
         "!BBBBIHH4s4s4s4s16s64s128s",
@@ -96,6 +112,10 @@ def server_reply(
     if gateway is not None:
         options.extend((3, 4))
         options.extend(gateway.packed)
+    if dns_servers:
+        options.extend((6, 4 * len(dns_servers)))
+        for dns_server in dns_servers:
+            options.extend(dns_server.packed)
     options.append(255)
     packet = header + options
     return packet + b"\0" * max(0, DHCP_MIN_PACKET_BYTES - len(packet))
@@ -125,8 +145,8 @@ def client_packet_type(packet):
     raise AssertionError("DHCP message-type option is missing")
 
 
-def make_client(replies=(), networks=()):
-    connection = FakeSocket(replies)
+def make_client(replies=(), networks=(), sources=()):
+    connection = FakeSocket(replies, sources)
     client = DhcpClient(
         "vpn_vpngate",
         MAC,
@@ -170,20 +190,22 @@ def test_acquire_binds_socket_to_vpn_interface_and_completes_offer_request_ack()
 
 def test_acquire_retains_validated_gateway_as_metadata_only():
     gateway = ipaddress.IPv4Address("10.211.254.254")
+    dns_servers = (gateway, ipaddress.IPv4Address("8.8.8.8"))
     client, connection = make_client(
         [
-            server_reply(gateway=gateway),
-            server_reply(DhcpMessageType.ACK, gateway=gateway),
+            server_reply(gateway=gateway, dns_servers=dns_servers),
+            server_reply(DhcpMessageType.ACK, gateway=gateway, dns_servers=dns_servers),
         ]
     )
 
     grant = client.acquire("115.179.206.241")
 
     assert grant.default_gateway == gateway
+    assert grant.dns_servers == dns_servers
     assert connection.closed
 
 
-def test_acquire_declines_offer_with_gateway_outside_lease_subnet():
+def test_acquire_ignores_offer_with_gateway_outside_lease_subnet_without_decline():
     gateway = ipaddress.IPv4Address("10.212.0.1")
     client, connection = make_client([server_reply(gateway=gateway)])
 
@@ -193,7 +215,8 @@ def test_acquire_declines_offer_with_gateway_outside_lease_subnet():
     assert error.value.code == "lease_rejected"
     assert [client_packet_type(packet) for packet, _ in connection.sent] == [
         DhcpMessageType.DISCOVER,
-        DhcpMessageType.DECLINE,
+        DhcpMessageType.DISCOVER,
+        DhcpMessageType.DISCOVER,
     ]
     assert connection.closed
 
@@ -210,7 +233,7 @@ def test_inspect_offer_sends_only_discover_and_does_not_request_a_lease():
     assert connection.closed
 
 
-def test_acquire_declines_invalid_offer_and_does_not_accept_it():
+def test_acquire_ignores_invalid_offers_without_declining_unacknowledged_addresses():
     invalid = server_reply(DhcpMessageType.OFFER, yiaddr=ipaddress.IPv4Address("10.211.0.0"))
     client, connection = make_client([invalid, invalid, invalid])
 
@@ -220,9 +243,8 @@ def test_acquire_declines_invalid_offer_and_does_not_accept_it():
     assert error.value.code == "lease_rejected"
     assert [client_packet_type(packet) for packet, _ in connection.sent] == [
         DhcpMessageType.DISCOVER,
-        DhcpMessageType.DECLINE,
-        DhcpMessageType.DECLINE,
-        DhcpMessageType.DECLINE,
+        DhcpMessageType.DISCOVER,
+        DhcpMessageType.DISCOVER,
     ]
     assert connection.closed
 
@@ -239,6 +261,48 @@ def test_acquire_reports_nak_and_timeout():
         timeout_client.acquire(str(ipaddress.IPv4Address("115.179.206.241")))
     assert timeout.value.code == "dhcp_timeout"
     assert timeout_socket.closed
+    assert [client_packet_type(packet) for packet, _ in timeout_socket.sent] == [
+        DhcpMessageType.DISCOVER,
+        DhcpMessageType.DISCOVER,
+        DhcpMessageType.DISCOVER,
+    ]
+
+
+def test_acquire_retransmits_discover_after_first_attempt_times_out():
+    client, connection = make_client(
+        [TimeoutError(), server_reply(), server_reply(DhcpMessageType.ACK)]
+    )
+
+    grant = client.acquire("115.179.206.241")
+
+    assert grant.lease.address == ipaddress.IPv4Interface("10.211.2.4/16")
+    assert [client_packet_type(packet) for packet, _ in connection.sent] == [
+        DhcpMessageType.DISCOVER,
+        DhcpMessageType.DISCOVER,
+        DhcpMessageType.REQUEST,
+    ]
+
+
+def test_receive_caps_unrelated_ethernet_frames_instead_of_spinning():
+    class BusyTransport:
+        def __init__(self):
+            self.received = 0
+
+        def settimeout(self, _value):
+            pass
+
+        def recvfrom(self, _buffer_size):
+            self.received += 1
+            raise _IgnoredDhcpFrame("ignored non-DHCP IPv4 traffic")
+
+    client, _connection = make_client()
+    transport = BusyTransport()
+
+    with pytest.raises(DhcpClientError) as error:
+        client._receive(transport, XID, {DhcpMessageType.OFFER})
+
+    assert error.value.code == "invalid_response"
+    assert transport.received == 64
 
 
 def test_inspect_offer_timeout_reports_ignored_reply_identity():
@@ -250,6 +314,20 @@ def test_inspect_offer_timeout_reports_ignored_reply_identity():
     assert error.value.code == "dhcp_timeout"
     assert "AF_PACKET saw 1 frame(s)" in str(error.value)
     assert f"xid={XID + 1:#010x}" in str(error.value)
+    assert connection.closed
+
+
+def test_inspect_offer_rejects_reply_from_source_other_than_server_identifier():
+    client, connection = make_client(
+        [server_reply()],
+        sources=["10.211.254.253"],
+    )
+
+    with pytest.raises(DhcpClientError) as error:
+        client.inspect_offer("115.179.206.241")
+
+    assert error.value.code == "dhcp_timeout"
+    assert "did not match DHCP server identifier" in str(error.value)
     assert connection.closed
 
 
@@ -310,10 +388,11 @@ def test_renew_is_unicast_with_bound_client_address_and_reuses_validated_lease()
         IPv4Lease(ipaddress.IPv4Interface("10.211.2.4/16"), 3600),
         SERVER,
         SERVER,
+        (SERVER, ipaddress.IPv4Address("8.8.8.8")),
     )
     ack = server_reply(
         DhcpMessageType.ACK,
-        yiaddr=ipaddress.IPv4Address("0.0.0.0"),
+        yiaddr=OFFERED,
         ciaddr=OFFERED,
     )
     client, connection = make_client([ack])
@@ -327,6 +406,7 @@ def test_renew_is_unicast_with_bound_client_address_and_reuses_validated_lease()
     assert packet[30:34] == SERVER.packed
     assert renewed.lease == grant.lease
     assert renewed.default_gateway == SERVER
+    assert renewed.dns_servers == grant.dns_servers
     assert connection.closed
 
 
@@ -336,7 +416,7 @@ def test_renew_rejects_a_different_server_identifier():
     )
     ack = server_reply(
         DhcpMessageType.ACK,
-        yiaddr=ipaddress.IPv4Address("0.0.0.0"),
+        yiaddr=OFFERED,
         ciaddr=OFFERED,
         server=ipaddress.IPv4Address("10.211.254.253"),
     )
@@ -355,7 +435,7 @@ def test_rebind_broadcasts_and_release_is_unicast():
     )
     ack = server_reply(
         DhcpMessageType.ACK,
-        yiaddr=ipaddress.IPv4Address("0.0.0.0"),
+        yiaddr=OFFERED,
         ciaddr=OFFERED,
     )
     rebind_client, rebind_socket = make_client([ack])
@@ -388,7 +468,6 @@ def test_rejects_local_network_overlap_before_requesting_an_offer():
     assert error.value.code == "lease_rejected"
     assert [client_packet_type(packet) for packet, _ in connection.sent] == [
         DhcpMessageType.DISCOVER,
-        DhcpMessageType.DECLINE,
-        DhcpMessageType.DECLINE,
-        DhcpMessageType.DECLINE,
+        DhcpMessageType.DISCOVER,
+        DhcpMessageType.DISCOVER,
     ]

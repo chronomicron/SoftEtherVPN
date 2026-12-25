@@ -33,9 +33,13 @@ DHCP_SERVER = ("255.255.255.255", 67)
 DHCP_SERVER_PORT = 67
 DHCP_CLIENT_PORT = 68
 ETH_P_IP = 0x0800
-MAX_REJECTED_OFFERS = 3
+MAX_DISCOVER_ATTEMPTS = 3
 MAX_IGNORED_PACKETS = 64
 _INTERFACE_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,15}$")
+
+
+class _IgnoredDhcpFrame(Exception):
+    """One non-DHCP Ethernet frame was consumed by the packet transport."""
 
 
 class DatagramSocket(Protocol):
@@ -126,34 +130,33 @@ class _LinuxPacketSocket:
         return len(payload)
 
     def recvfrom(self, _buffer_size: int) -> tuple[bytes, tuple[str, int]]:
-        while True:
-            raw, _source = self.receiver.recvfrom(DHCP_MAX_PACKET_BYTES + 28)
-            self.frames_seen += 1
-            if len(raw) < 28 or raw[0] >> 4 != 4:
-                self.last_receive_detail = f"ignored short or non-IPv4 packet ({len(raw)} bytes)"
-                continue
-            header_length = (raw[0] & 0x0F) * 4
-            total_length = struct.unpack_from("!H", raw, 2)[0]
-            if (
-                header_length < 20
-                or total_length < header_length + 8
-                or total_length > len(raw)
-                or raw[9] != socket.IPPROTO_UDP
-                or struct.unpack_from("!H", raw, 6)[0] & 0x1FFF
-            ):
-                self.last_receive_detail = "ignored a malformed, fragmented, or non-UDP IPv4 packet"
-                continue
-            source_port, target_port, udp_length = struct.unpack_from("!HHH", raw, header_length)
-            if source_port != DHCP_SERVER_PORT or target_port != DHCP_CLIENT_PORT:
-                self.last_receive_detail = f"ignored UDP ports {source_port}->{target_port}"
-                continue
-            if udp_length < 8 or header_length + udp_length > total_length:
-                self.last_receive_detail = "ignored a malformed UDP length"
-                continue
-            source_ip = str(ipaddress.IPv4Address(raw[12:16]))
-            payload = raw[header_length + 8 : header_length + udp_length]
-            self.last_receive_detail = f"accepted DHCP UDP from {source_ip}:67 ({len(payload)} bytes)"
-            return payload, (source_ip, source_port)
+        raw, _source = self.receiver.recvfrom(DHCP_MAX_PACKET_BYTES + 28)
+        self.frames_seen += 1
+        if len(raw) < 28 or raw[0] >> 4 != 4:
+            self.last_receive_detail = f"ignored short or non-IPv4 packet ({len(raw)} bytes)"
+            raise _IgnoredDhcpFrame(self.last_receive_detail)
+        header_length = (raw[0] & 0x0F) * 4
+        total_length = struct.unpack_from("!H", raw, 2)[0]
+        if (
+            header_length < 20
+            or total_length < header_length + 8
+            or total_length > len(raw)
+            or raw[9] != socket.IPPROTO_UDP
+            or struct.unpack_from("!H", raw, 6)[0] & 0x1FFF
+        ):
+            self.last_receive_detail = "ignored a malformed, fragmented, or non-UDP IPv4 packet"
+            raise _IgnoredDhcpFrame(self.last_receive_detail)
+        source_port, target_port, udp_length = struct.unpack_from("!HHH", raw, header_length)
+        if source_port != DHCP_SERVER_PORT or target_port != DHCP_CLIENT_PORT:
+            self.last_receive_detail = f"ignored UDP ports {source_port}->{target_port}"
+            raise _IgnoredDhcpFrame(self.last_receive_detail)
+        if udp_length < 8 or header_length + udp_length > total_length:
+            self.last_receive_detail = "ignored a malformed UDP length"
+            raise _IgnoredDhcpFrame(self.last_receive_detail)
+        source_ip = str(ipaddress.IPv4Address(raw[12:16]))
+        payload = raw[header_length + 8 : header_length + udp_length]
+        self.last_receive_detail = f"accepted DHCP UDP from {source_ip}:67 ({len(payload)} bytes)"
+        return payload, (source_ip, source_port)
 
     def receive_diagnostics(self) -> str:
         return f"AF_PACKET saw {self.frames_seen} frame(s); {self.last_receive_detail}."
@@ -177,6 +180,7 @@ class DhcpLeaseGrant:
     lease: IPv4Lease
     server_identifier: ipaddress.IPv4Address
     default_gateway: ipaddress.IPv4Address | None = None
+    dns_servers: tuple[ipaddress.IPv4Address, ...] = ()
 
 
 class DhcpClient:
@@ -254,8 +258,12 @@ class DhcpClient:
         connection: DhcpTransport,
         xid: int,
         accepted_types: set[DhcpMessageType],
+        *,
+        timeout_seconds: float | None = None,
     ) -> DhcpPacket:
-        deadline = self.monotonic() + self.timeout_seconds
+        deadline = self.monotonic() + (
+            self.timeout_seconds if timeout_seconds is None else timeout_seconds
+        )
         ignored_packets = 0
         last_ignored_detail = "no DHCP reply received"
         while True:
@@ -264,7 +272,15 @@ class DhcpClient:
                 raise DhcpClientError("dhcp_timeout", "No matching DHCP server response arrived in time.")
             try:
                 connection.settimeout(remaining)
-                raw, _source = connection.recvfrom(DHCP_MAX_PACKET_BYTES + 1)
+                raw, source = connection.recvfrom(DHCP_MAX_PACKET_BYTES + 1)
+            except _IgnoredDhcpFrame as exc:
+                last_ignored_detail = str(exc)
+                ignored_packets += 1
+                if ignored_packets >= MAX_IGNORED_PACKETS:
+                    raise DhcpClientError(
+                        "invalid_response", "Too many unrelated Ethernet frames were received."
+                    ) from exc
+                continue
             except TimeoutError as exc:
                 diagnostics = getattr(connection, "receive_diagnostics", None)
                 receive_detail = diagnostics() if callable(diagnostics) else ""
@@ -284,6 +300,27 @@ class DhcpClient:
                     raise DhcpClientError(
                         "invalid_response", "Too many malformed DHCP replies were received."
                     ) from exc
+                continue
+            try:
+                source_ip = ipaddress.IPv4Address(source[0])
+                source_port = source[1]
+            except (IndexError, TypeError, ipaddress.AddressValueError):
+                source_ip = None
+                source_port = None
+            if (
+                packet.server_identifier is None
+                or source_ip != packet.server_identifier
+                or source_port != DHCP_SERVER_PORT
+            ):
+                last_ignored_detail = (
+                    f"reply source {source!r} did not match DHCP server identifier "
+                    f"{packet.server_identifier} on port {DHCP_SERVER_PORT}"
+                )
+                ignored_packets += 1
+                if ignored_packets >= MAX_IGNORED_PACKETS:
+                    raise DhcpClientError(
+                        "invalid_response", "Too many DHCP replies had an invalid source."
+                    )
                 continue
             if matches_client(packet, xid, self.client_mac) and packet.message_type in accepted_types:
                 return packet
@@ -317,6 +354,16 @@ class DhcpClient:
             )
             if packet.default_gateway is not None:
                 validate_default_gateway(lease, packet.default_gateway)
+            for dns_server in packet.dns_servers:
+                if (
+                    dns_server.is_unspecified
+                    or dns_server.is_multicast
+                    or dns_server.is_loopback
+                    or dns_server.is_link_local
+                ):
+                    raise LeaseValidationError(
+                        "invalid_lease", "DHCP supplied a DNS server that is not usable unicast."
+                    )
             validate_no_subnet_overlap(lease, self.network_snapshot())
         except LeaseValidationError as exc:
             raise DhcpClientError("lease_rejected", str(exc)) from exc
@@ -324,20 +371,26 @@ class DhcpClient:
             raise DhcpClientError(
                 "network_inspect_failed", f"Could not validate local network state: {exc}"
             ) from exc
-        return DhcpLeaseGrant(lease, packet.server_identifier, packet.default_gateway)
+        return DhcpLeaseGrant(
+            lease,
+            packet.server_identifier,
+            packet.default_gateway,
+            packet.dns_servers,
+        )
 
     @staticmethod
     def _retain_omitted_gateway(
         renewed: DhcpLeaseGrant, previous: DhcpLeaseGrant
     ) -> DhcpLeaseGrant:
         """Keep the known router when a renewal ACK omits option 3."""
-        if renewed.default_gateway is not None or previous.default_gateway is None:
-            return renewed
-        try:
-            gateway = validate_default_gateway(renewed.lease, previous.default_gateway)
-        except LeaseValidationError as exc:
-            raise DhcpClientError("lease_rejected", str(exc)) from exc
-        return DhcpLeaseGrant(renewed.lease, renewed.server_identifier, gateway)
+        gateway = renewed.default_gateway
+        if gateway is None and previous.default_gateway is not None:
+            try:
+                gateway = validate_default_gateway(renewed.lease, previous.default_gateway)
+            except LeaseValidationError as exc:
+                raise DhcpClientError("lease_rejected", str(exc)) from exc
+        dns_servers = renewed.dns_servers or previous.dns_servers
+        return DhcpLeaseGrant(renewed.lease, renewed.server_identifier, gateway, dns_servers)
 
     def _decline(self, connection: DhcpTransport, xid: int, packet: DhcpPacket) -> None:
         if packet.server_identifier is None or packet.offered_address.is_unspecified:
@@ -357,21 +410,21 @@ class DhcpClient:
         connection = self._open_socket()
         try:
             discover = build_packet(DhcpMessageType.DISCOVER, xid, self.client_mac)
-            self._send(connection, discover, DHCP_SERVER)
             rejected = 0
             selected_offer: tuple[DhcpPacket, DhcpLeaseGrant] | None = None
-            for _ in range(MAX_REJECTED_OFFERS):
+            attempt_timeout = self.timeout_seconds / MAX_DISCOVER_ATTEMPTS
+            for _ in range(MAX_DISCOVER_ATTEMPTS):
+                self._send(connection, discover, DHCP_SERVER)
                 try:
                     offer = self._receive(
                         connection,
                         xid,
                         {DhcpMessageType.OFFER, DhcpMessageType.NAK},
+                        timeout_seconds=attempt_timeout,
                     )
                 except DhcpClientError as exc:
-                    if exc.code == "dhcp_timeout" and rejected:
-                        raise DhcpClientError(
-                            "lease_rejected", "DHCP server offered no valid lease."
-                        ) from exc
+                    if exc.code == "dhcp_timeout":
+                        continue
                     raise
                 if offer.message_type is DhcpMessageType.NAK:
                     raise DhcpClientError("dhcp_nak", "DHCP server rejected the discovery request.")
@@ -380,15 +433,16 @@ class DhcpClient:
                 except DhcpClientError as exc:
                     if exc.code != "lease_rejected":
                         raise
-                    self._decline(connection, xid, offer)
                     rejected += 1
                     continue
                 selected_offer = (offer, offered_grant)
                 break
             if selected_offer is None:
-                raise DhcpClientError("lease_rejected", "No valid DHCP offer was received.")
+                if rejected:
+                    raise DhcpClientError("lease_rejected", "DHCP server offered no valid lease.")
+                raise DhcpClientError("dhcp_timeout", "No matching DHCP server response arrived in time.")
 
-            offer, offered_grant = selected_offer
+            _offer, offered_grant = selected_offer
             request = build_packet(
                 DhcpMessageType.REQUEST,
                 xid,

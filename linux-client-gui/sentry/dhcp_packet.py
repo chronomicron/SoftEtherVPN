@@ -21,6 +21,7 @@ DHCP_MIN_REPLY_BYTES = _BOOTP_HEADER.size + len(DHCP_COOKIE) + 3 + 6 + 1
 OPTION_PAD = 0
 OPTION_SUBNET_MASK = 1
 OPTION_ROUTER = 3
+OPTION_DNS_SERVER = 6
 OPTION_REQUESTED_IP = 50
 OPTION_LEASE_TIME = 51
 OPTION_MESSAGE_TYPE = 53
@@ -54,6 +55,7 @@ class DhcpPacket:
     subnet_mask: ipaddress.IPv4Address | None
     default_gateway: ipaddress.IPv4Address | None
     lease_seconds: int | None
+    dns_servers: tuple[ipaddress.IPv4Address, ...]
 
 
 def _encode_option(code: int, value: bytes) -> bytes:
@@ -132,7 +134,13 @@ def build_packet(
         options.extend(
             _encode_option(
                 OPTION_PARAMETER_REQUEST_LIST,
-                bytes((OPTION_SUBNET_MASK, OPTION_ROUTER, OPTION_LEASE_TIME, OPTION_SERVER_IDENTIFIER)),
+                bytes((
+                    OPTION_SUBNET_MASK,
+                    OPTION_ROUTER,
+                    OPTION_DNS_SERVER,
+                    OPTION_LEASE_TIME,
+                    OPTION_SERVER_IDENTIFIER,
+                )),
             )
         )
     options.append(OPTION_END)
@@ -198,13 +206,12 @@ def parse_packet(data: bytes) -> DhcpPacket:
     server_identifier = _option_ipv4(options, OPTION_SERVER_IDENTIFIER, required=True)
     subnet_mask = _option_ipv4(options, OPTION_SUBNET_MASK, required=False)
     routers = _option_ipv4_list(options, OPTION_ROUTER)
+    dns_servers = _option_ipv4_list(options, OPTION_DNS_SERVER)
     raw_lifetime = options.get(OPTION_LEASE_TIME)
     if raw_lifetime is not None and len(raw_lifetime) != 4:
         raise DhcpPacketError("DHCP lease-time option must contain four bytes.")
     lease_seconds = struct.unpack("!I", raw_lifetime)[0] if raw_lifetime else None
     offered_address = ipaddress.IPv4Address(fields[8])
-    if offered_address.is_unspecified:
-        offered_address = ipaddress.IPv4Address(fields[7])
     return DhcpPacket(
         xid=xid,
         client_mac=fields[11][:6],
@@ -214,6 +221,7 @@ def parse_packet(data: bytes) -> DhcpPacket:
         subnet_mask=subnet_mask,
         default_gateway=routers[0] if routers else None,
         lease_seconds=lease_seconds,
+        dns_servers=dns_servers,
     )
 
 

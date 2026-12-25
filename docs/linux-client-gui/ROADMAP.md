@@ -2,11 +2,11 @@
 
 This roadmap tracks the Linux-first GUI and Sentry prototype. It has no target dates. The current behavior is described in the [GUI README](../../linux-client-gui/README.md); background design and constraints are in the [design overview](README.md).
 
-The installed Sentry privilege and lifecycle design is documented in [SENTRY_DESIGN.md](SENTRY_DESIGN.md). A manual development install of the managed service has passed a live DHCP address-acquisition check on one host. It is not packaged, and no route, DNS, or firewall protection is implemented.
+The installed Sentry privilege and lifecycle design is documented in [SENTRY_DESIGN.md](SENTRY_DESIGN.md). A manual development install of the managed service has passed live DHCP, IPv4 route, DNS, and egress checks on one host. The user confirmed Radiko playback through a Japan-based VPN egress. Cleanup after disconnect still needs verification. IPv6 and firewall protection remain unimplemented.
 
 ## Current baseline
 
-- **Done:** PySide6 interface with persistent safety dashboard, country/server browser, search, sorting, saved favorites with latest-catalog markers and personal notes, server details, and terminal-style activity log.
+- **Done:** PySide6 interface with persistent safety dashboard, country/server browser, search, sorting, saved favorites with latest-catalog and active-connection markers, per-favorite location labels and notes, server details, terminal-style activity log, and a custom RJ45-plug application/window icon.
 - **Done:** per-user INI settings, catalog cache, favorites, and log under XDG config/data paths.
 - **Done:** VPN Gate CSV catalog refresh, plus HTML-page enrichment for SoftEther TCP port metadata.
 - **Done:** per-user Sentry monitor and versioned local socket protocol with heartbeat/status reporting.
@@ -22,14 +22,14 @@ The installed Sentry privilege and lifecycle design is documented in [SENTRY_DES
 - **Done (manual address-only validation on one relay):** on relay `115.179.206.241`, DHCP ACKed `10.211.2.4/16`; the gateway replied to 3/3 pings through `vpn_vpngate`; release removed the address. The default route stayed on `eno1`, DNS was unchanged, and Linux created/removed the connected `10.211.0.0/16` adapter route with the address. AppArmor denied the dhclient hook from the checkout, so the hook remains an experiment, not the product backend.
 - **Built-in DHCP core implemented; address apply, immediate renewal, and release live-validated on two relays:** `sentry/dhcp_packet.py` encodes/decodes a bounded DHCPv4 subset; `sentry/dhcp_client.py` sends on an interface-bound `AF_PACKET` raw socket using source `0.0.0.0` and receives on a cooked packet socket. On relay `219.100.37.118`, live tests confirmed Discover/Offer, no packets on `eno1`, full ACK/Release, then applied and verified `10.240.89.118/16`, released the lease, and removed the journaled address. Immediate renewal also succeeded on that relay and on `219.100.37.104`, where `10.239.223.224/16` was applied, renewed, released, and removed. The default route and DNS were unchanged; Linux may add a connected subnet route while the address is present. The DHCP router option is parsed and validated as metadata only, with no route installation. A false overlap with the VPN adapter's own connected route was fixed by excluding only a connected route that exactly matches an address on that adapter; other routes remain checked. Fake-socket/fake-runner/fake-clock and fuzz-style checks cover protocol and lifecycle behavior. Live timed T1/T2 behavior, rebind, unclean expiry, installed-service sandbox/capability checks, and integration into installed Sentry remain outstanding.
 - **Done (read-only IPv6 diagnostics):** when a session is connected, status reports the VPN adapter's IPv6 addresses and the system IPv6 default-route interface separately from IPv4. This is diagnostic only; IPv6 is not routed or blocked by the prototype and is not protected.
-- **Done (route plan only):** `sentry/route_plan.py` validates inputs and describes a pinned physical `/32` route for the VPN relay plus two tunnel `/1` routes through the DHCP-advertised gateway. It preserves the existing default route and performs no system changes. Route application, journaling, rollback, DNS, IPv6, and egress verification remain outstanding.
+- **Implemented in managed-service source; live validation outstanding:** `sentry/route_plan.py` describes a pinned physical `/32` relay route plus two tunnel `/1` routes. `route_manager.py` adds those exact routes with a dedicated protocol marker and a root-owned rollback journal, refusing pre-existing exact routes and removing only routes that still match its journal. `dns_manager.py` captures/restores per-link systemd-resolved state and applies the VPN DHCP DNS servers as the preferred route for DNS. `network_configurator.py` composes route and DNS setup. All checks use fake runners so far; the live network namespace and installed-service sandbox still need validation. During startup/restart or tunnel loss, Sentry retains route/DNS journals and the IPv4 guard until explicit Disconnect. It does not claim egress verification. IPv6 is not routed or blocked.
 - **Done:** optional verbose debug logging for GUI actions, Sentry messages, SoftEther command output, and connection probes.
 - **Done:** fixture-based tests for SoftEther `vpncmd` status/table parsing and VPN Gate HTML port extraction, with pytest, Ruff, and mypy checks in GitHub Actions.
 - **Done:** initial Sentry request, connection, service-control, action-lock, and disconnect tests; peer-credential checks now fail closed when unavailable.
 - **Done (WP5 dashboard phase rendering):** the safety protection card renders from `ConnectionPhase`; phase changes are logged once in the terminal-style activity log, with source and state details added in Debug mode. The state machine derives connected state from the observed VPN status, uses a `ConnectionAction` enum, and rejects overlapping or phase-invalid operations. All dashboard phases have offscreen presentation coverage.
 - **Done:** VPN Gate certificate probing can read legacy relay certificates for fingerprint display; SoftEther still performs certificate verification against the approved pin during connection.
 - **Done (WP2 log rotation):** the GUI-launched Sentry monitor rotates `sentry-process.log` at 1 MiB and keeps one backup, bounding the per-user process output to about 2 MiB.
-- **Not implemented:** verified system routes, DNS, egress path, firewall lockdown, distributable managed-Sentry package, or kill-switch behavior. A manually installed managed Sentry passed one host DHCP acquisition check; broader lifecycle and target-system validation remain.
+- **Not yet validated:** live system routes, VPN DNS, egress path, IPv6 behavior, firewall lockdown, distributable managed-Sentry package, or kill-switch behavior. A manually installed managed Sentry passed one host DHCP acquisition check; broader lifecycle, route/DNS apply/rollback, and target-system sandbox validation remain.
 - **Done (design only):** [Sentry installed-service design](SENTRY_DESIGN.md), including the one-time installation authorization goal and the unresolved SoftEther management-password boundary. No system service has been installed by this design work.
 
 ## Next: validate connection behavior across Linux installations
@@ -44,7 +44,7 @@ The installed Sentry privilege and lifecycle design is documented in [SENTRY_DES
 - **Done (WP2 stale-monitor cleanup and GUI identity):** on GUI startup, inspect only versioned Sentry sockets in the current user's private runtime directory. Each GUI launch sends a unique marker; Sentry pairs it with the PID received from Unix-socket peer credentials and the process start time. Reuse the current monitor, keep another version with a live or not-yet-used GUI heartbeat, remove an owned socket only when it has no responder and no matching monitor process, and send `SIGTERM` only to a same-UID process whose exact monitor script and socket arguments match an obsolete monitor reporting a lost heartbeat and exited GUI. Leave uncertain, differently owned, or unverified processes and paths untouched. Other users' runtime directories and applications are never scanned. The GUI does not stop Sentry on normal shutdown.
 - **Done (WP9 settings extraction):** moved the typed QSettings/INI adapter into `linux-client-gui/settings_store.py`. The per-user file path, keys, defaults, and saved values remain the same; persistence behavior is covered by focused tests.
 - **Done (WP9 favorites extraction):** moved favorite loading, toggling, server snapshot updates, and resolution into `linux-client-gui/favorites.py`. A refreshed catalog updates details for listed favorites but never deletes a saved favorite just because it is absent from that refresh. The detail panel identifies it as **Not in latest list**.
-- **Done (favorite presence indicator):** the Favorites tree shows a green check for entries present in the latest catalog and a gray circle for saved entries not currently listed. Tooltips explain that the gray state is not an endpoint-down result.
+- **Done (favorite status and label fields):** Favorites shows catalog presence with a green check or gray circle, and the currently connected server with a separate blue connected marker. Each row includes the server IP and an editable per-favorite location label before the server metrics. Labels and notes persist through refreshes and missing catalog entries.
 - **Done (favorite notes):** saved favorites have an editable multiline personal note in the details panel. Notes persist through catalog refreshes and remain attached to favorites missing from the latest list.
 - **Done (WP9 controller result flow):** SentryController classifies VPN Gate action outcomes and completes or clears the connection state before emitting a typed result. The main window remains responsible for showing logs, prompts, and status text. Splitting the Sentry monitor module remains later work.
 - **Deferred structure guard:** `main.py` is about 990 lines. Pause unrelated GUI features until address handling is integrated into installed Sentry; for any later main-window refactor, use a review target below 700 lines and extract behavior in tested slices.
@@ -53,34 +53,36 @@ The installed Sentry privilege and lifecycle design is documented in [SENTRY_DES
 
 - **Done (component):** `sentry/network_session.py` composes one DHCP client, address journal, and lease lifecycle behind start, poll, stop, and startup-recovery methods. `sentry/network_state.py` provides read-only adapter MAC and IPv4 subnet/route inspection.
 - **Done (Sentry path):** `MonitorState` and `SentryServer` accept an injected owner. Sentry starts DHCP after SoftEther confirms a session, stops and cleans up DHCP before disconnect, exposes lease status separately, and polls renewal/expiry on a worker thread. Protocol/socket v17 carries DHCP status and forces the corrected Linux adapter resolver into a fresh monitor process.
+- **Done (source and tests):** reject noncontiguous IPv4 subnet masks, retry journaled local-address cleanup after DHCP lifecycle errors, reconcile active DHCP state when SoftEther reports the managed profile disconnected or the client stopped, and bound unrelated Ethernet-frame processing in the DHCP receive path. Invalid offers are ignored without DHCPDECLINE, the parser does not substitute `ciaddr` for an empty `yiaddr`, replies are checked against their DHCP server identifier and source port, DISCOVER is retried within a bounded wait, and lease timers begin from ACK receipt. Unknown status does not remove the address. Live tunnel-drop behavior still needs validation.
 - **Initial source wiring done:** `sentry/system_service.py` instantiates the DHCP session owner with a root-owned journal, creates a dedicated-group system socket, and authorizes peers from kernel-provided Unix-socket credentials. The GUI selects that socket if the unit is installed and does not fall back to launching a per-user monitor.
 - **Unit template added:** `systemd/softether-sentry.service` describes the root-owned service, SoftEther tool search path, required `AF_NETLINK`/`AF_PACKET` socket families, and restricted capability/filesystem profile. Its install path and group creation are package assumptions.
-- **Still needed:** package the unit and `softether-sentry` group setup; validate remote DHCPRELEASE, renewal, and abrupt-exit recovery on the host. One manually installed systemd run started successfully, accepted GUI requests over the group-owned socket, acquired/applied a live address, and removed it from the adapter after GUI disconnect. Managed-service source refuses to expose its socket when DHCP journal recovery fails, and orderly shutdown attempts DHCP/address cleanup. DHCP session operations serialize poll/start/stop under one lock. The per-user preview still supplies no DHCP owner and leaves adapter, routes, and DNS untouched.
+- **Still needed:** package the unit and `softether-sentry` group setup; validate remote DHCPRELEASE, timed renewal, abrupt-exit recovery, and tunnel-loss cleanup. One manually installed systemd run applied managed IPv4 routes and DNS. The user confirmed `ip route get` selected `vpn_vpngate`, DNS used the VPN link, and the public IPv4 egress changed to `219.100.37.239` while Radiko playback worked. Post-disconnect capture showed the VPN adapter absent, the default route restored to `eno1`, and established Brave sockets using the LAN address. The exact stream endpoint has not been confirmed, and this is expected to be possible because there is no firewall or kill switch. The per-user preview still supplies no DHCP owner and leaves adapter, routes, and DNS untouched.
 - Live immediate renewal is confirmed on two relays. Timed T1/T2 behavior, rebind, unclean Sentry exit/address-expiry behavior, and installed-service sandbox/capability checks still need hands-on validation.
-- Keep routes and DNS untouched until address ownership is integrated and validated in the managed service.
+- Before packaging the managed route/DNS stage, test its install, rollback, reconnect, and cleanup behavior in a VM or network namespace. The stage affects whole-computer IPv4 routing and DNS while connected. IPv6 remains outside it, and ordinary direct networking resumes after explicit disconnect.
 
 ## Address-stage acceptance details
 
-- **Address-only work is prototyped and manually exercised on two relays.** Do not route user traffic through it yet. Remaining address-stage checks are:
+- **Address and IPv4 route/DNS work is manually exercised on the user's host.** Address-only work was tested on two relays, then managed Sentry was tested with relay `219.100.37.104`. Remaining checks are:
   1. **Done on the tested Linux host:** confirm `VPNGate` maps to the up `vpn_vpngate` TAP link using Cedar's Linux naming rule. Linux `NicGetSetting` is unsupported. Other adapter names still require deriving and checking the corresponding TAP name.
   2. Use the Windows Client Manager in `src/Cedar/CM.c` and its `src/vpncmgr/` launcher as a comparison for account, server, and virtual-adapter selection. On a connected Windows client, compare those settings with the adapter's `ipconfig /all` output, DHCP state, and routes (or a packet trace) to learn whether Windows networking performs address acquisition automatically. Do not assume the Windows GUI itself sends a DHCP command.
   3. Follow SoftEther's [Linux client guidance](https://www.softether.org/%40api/deki/pages/252/pdf#page=2): the Linux client does not automatically rewrite routes, and its TAP device needs a properly configured DHCP client daemon. Confirm the remote hub actually offers DHCP; a client-side daemon cannot obtain a lease from a hub with no DHCP server.
   4. DHCP was confirmed on the tested relay: `10.211.254.254` ACKed `10.211.1.152/16` and supplied gateway/DNS options. Treat the remembered `10.10.10.10` address as a hypothesis; do not configure a fixed address manually.
-- **Backend selected:** use the built-in DHCPv4 client in managed Sentry, not NetworkManager or an external hook. The manually installed service acquired/applied a lease on one host, confirming basic DHCP socket capabilities. Broader sandbox compatibility and lease lifecycle checks remain.
+- **Backend selected:** use the built-in DHCPv4 client in managed Sentry, not NetworkManager or an external hook. The manually installed service acquired/applied a lease and configured IPv4 routing and DNS on one host. Broader sandbox compatibility and lease lifecycle checks remain.
 - **Still requires hands-on validation:** timed T1/T2 lifecycle behavior, rebind, and unclean Sentry exit/address-expiry behavior. Immediate renewal ACKs were confirmed on two relays. No extra dhclient processes should be launched for these tests.
-- **Integration acceptance:** correlate the SoftEther adapter without assuming its Linux interface name; expose address/lease status separately from session status; distinguish DHCP failure from VPN session failure; remove only the journaled address on disconnect/recovery; do not alter system default route or DNS in this milestone.
-- Linux may add a connected subnet route while the address is applied. Do not add a gateway/default route or change DNS in this milestone. Route and DNS changes require their own design and rollback plan.
-- After address assignment is understood, inspect DNS behavior and define how the tunnel route should be installed.
-- Preserve a physical route to the VPN endpoint before changing a default route, and define rollback behavior for disconnect or failure.
-- Add an explicit egress verification result. A SoftEther session alone must remain labeled **connected, routing unverified**.
-- Document and test route/DNS behavior on the supported Linux distributions before adding a protection claim or automatic route changes.
+- **Integration acceptance:** correlate the SoftEther adapter without assuming its Linux interface name; expose address/lease, route, and DNS status separately from SoftEther session state; distinguish DHCP/network setup failure from VPN session failure; remove only journaled state on explicit disconnect. Live IPv4 route, DNS, and public egress checks succeeded. Cleanup, reconnect, tunnel-loss recovery, and behavior across supported Linux distributions remain to be validated.
+- Linux may add a connected subnet route while the address is applied. Managed Sentry now pins the VPN relay through the physical interface, adds two IPv4 `/1` routes via the VPN gateway, and sets the validated lease DNS through systemd-resolved.
+- Keep IPv6 behavior visible and explicit. A successful IPv4 route and egress check does not cover IPv6 or provide kill-switch protection.
+- Document and test route/DNS behavior on supported Linux distributions before any protection claim or package release.
 
 ## Then: implement managed Sentry and lockdown
 
 - Replace the prototype per-user process with a systemd-managed Sentry service and a narrow authenticated local API.
 - Use a dedicated authorization policy (D-Bus/Polkit or an equivalent reviewed design) so setup grants scoped service control without storing passwords or running the GUI as root.
 - Design Sentry-owned firewall rules that coexist with UFW, firewalld, and existing nftables policies; never flush or disable user rules.
-- Apply lockdown before establishing a protected connection, allow only required VPN/bootstrap traffic, and fail closed on tunnel loss or uncertain health.
+- Add the opt-in, whole-computer **Lock internet until VPN** mode, off by default. When enabled, load the firewall policy before interface setup, block ordinary traffic for every user and system service, and retain the block until VPN route/egress verification succeeds or the user explicitly releases it.
+- While startup-locked, allow only essential physical-link setup, the deliberate VPN Gate catalog DNS/HTTPS fetch, and the selected relay's connection traffic. Document that the catalog site sees the user's public IP during direct refresh and the selected relay sees the source IP. Websites should see the relay egress address after verified tunnel routing. Multi-hop is separate future work.
+- Provide a documented administrator recovery path and test boot, Sentry/GUI/client crashes, suspend/resume, failed VPN connection, and policy reload before describing the mode as a kill switch.
+- Apply lockdown before establishing a protected connection and fail closed on tunnel loss or uncertain health.
 - Add recovery, crash, restart, suspend/resume, and explicit protection-release behavior before presenting the feature as a kill switch.
 
 ## Package the Linux release
@@ -101,6 +103,40 @@ retained for the later release phase.
 - Add custom server profiles, custom ports/hubs/usernames, and password authentication.
 - Store passwords through the Linux desktop Secret Service (such as GNOME Keyring or KWallet), never the ordinary INI file.
 - Consider Windows and macOS only after the Linux design and service boundary are stable; each platform needs its own Sentry, firewall integration, and installer.
+
+## Future exploration: SoftEther VPN Server management UI
+
+This is a separate future workstream from the Linux VPN Client GUI. First
+explore the existing SoftEther VPN Server package and its actual setup and
+routine administration workflows in a lab. Do not assume the interface or
+feature scope before observing those workflows and reviewing any existing
+server-management UI in the repository.
+
+The initial lab should use two Linux VMs: one running SoftEther VPN Server as
+the remote host, and one running the client GUI and SoftEther VPN Client. Put
+their test link on an isolated VirtualBox internal network and snapshot both
+machines before experiments. Later, more server VMs can help explore switching
+between hosts. This lab is for controlled testing and does not establish
+compatibility with every public server or deployment.
+
+The possible administration model is a browser-based UI bound to localhost on
+each headless server. An administrator reaches the selected host through an
+SSH tunnel, so the management page is not exposed as a public web service. The
+first concept is one active server at a time: connect to one host, display its
+status and sessions, then close that SSH session and connect to another host.
+The page must clear stale data and prominently identify the active endpoint.
+
+Show the host address or connection-profile endpoint beside an editable
+administrator label, such as a city, site, or server role. The label is a
+convenience and must not stand in for verifying which remote host answered.
+Potential first workflows to investigate include server health/logs, listing
+connected users, and deliberately terminating a selected session. Choose the
+actual first scope after the lab walkthrough.
+
+Security requirements for any later implementation include SSH host-key
+verification, a least-privileged management identity, narrow authorized
+operations, clear per-host action confirmation, and an audit trail. Keep the
+client and server management interfaces and credentials as separate concerns.
 
 ## Release gates
 

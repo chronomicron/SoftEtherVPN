@@ -60,6 +60,7 @@ class ConnectionStateMachine:
         self.phase = ConnectionPhase.UNKNOWN
         self.pending_action: ConnectionAction | None = None
         self.pending_server: Server | None = None
+        self.active_server_ip: str | None = None
         self.queued_server: Server | None = None
         self.client_status = "unknown"
         self.vpn_status = "unknown"
@@ -91,12 +92,18 @@ class ConnectionStateMachine:
         phase = self._OPERATION_PHASES[operation]
         self.phase = phase
 
-    def observe(self, client_status: str, vpn_status: str) -> tuple[bool, bool]:
+    def observe(
+        self,
+        client_status: str,
+        vpn_status: str,
+        vpn_server_ip: str | None = None,
+    ) -> tuple[bool, bool]:
         """Apply a heartbeat and return service/VPN status-change flags."""
         client_changed = client_status in {"running", "stopped"} and client_status != self.client_status
         vpn_changed = vpn_status in {"connected", "connecting", "disconnected"} and vpn_status != self.vpn_status
         self.client_status = client_status
         self.vpn_status = vpn_status
+        self.active_server_ip = vpn_server_ip if vpn_status == "connected" else None
         if self.pending_action is None:
             self._reconcile()
         return client_changed, vpn_changed
@@ -106,12 +113,15 @@ class ConnectionStateMachine:
         self.pending_server = None
         self._reconcile()
 
-    def complete_connect(self) -> None:
+    def complete_connect(self, server: Server | None = None) -> None:
         self.vpn_status = "connected"
+        if server is not None and server.ip:
+            self.active_server_ip = server.ip
         self.finish()
 
     def complete_disconnect(self) -> None:
         self.vpn_status = "disconnected"
+        self.active_server_ip = None
         self.finish()
 
     def complete_service_start(self) -> None:
@@ -123,6 +133,7 @@ class ConnectionStateMachine:
     def complete_service_stop(self) -> None:
         self.client_status = "stopped"
         self.vpn_status = "disconnected"
+        self.active_server_ip = None
         self.finish()
 
     def queue_connect(self, server: Server) -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import re
 from typing import Literal
 
@@ -67,6 +68,20 @@ def vpncmd_table_value(output: str, field_name: str) -> str | None:
         if separator and left.strip().casefold() == field
     ]
     return values[0] if len(values) == 1 and values[0] else None
+
+
+def vpncmd_server_ipv4(output: str) -> str | None:
+    """Return the connected VPN server's IPv4 address from AccountStatusGet."""
+    value = vpncmd_table_value(output, "Server Name")
+    if value is None:
+        return None
+    host, separator, port = value.partition(":")
+    if separator and (not port.isdecimal() or not 1 <= int(port) <= 65535):
+        return None
+    try:
+        return str(ipaddress.IPv4Address(host.strip()))
+    except ipaddress.AddressValueError:
+        return None
 
 
 def vpncmd_nic_mac(output: str, nic_name: str) -> bytes | None:

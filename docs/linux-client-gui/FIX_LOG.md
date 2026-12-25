@@ -8,9 +8,145 @@
   then removed the background entirely at the user's request. The current PNG
   uses transparent alpha and has no glowing border.
 - Set the icon on the Qt application and main window. Desktop launcher and tray
-  icon integration remain packaging work.
-- Added an image-load test. Visual fit at launcher and tray sizes still needs
-  the user's review.
+  icon integration was added in the system-tray entry below.
+- Added an image-load test. The user approved the transparent RJ45 icon for the
+  application.
+
+## 2026-12-24 — Minimize the GUI to the system tray
+
+- Added a tray icon using the RJ45 application icon. Minimizing hides the window
+  when a system tray is available. Double-clicking the tray icon or choosing
+  **Show SoftEther VPN** restores the window. The tray menu's **Quit** action
+  closes the GUI through its regular save and cleanup path. Sentry remains an
+  independently managed service.
+- If the desktop has no system tray, minimizing keeps the normal window behavior.
+- Verification: all 294 GUI tests pass, Ruff passes, `main.py` syntax
+  compilation and `git diff --check` pass. Mypy currently reports 63 UI typing
+  diagnostics in `main.py`, `safety_dashboard.py`, and `connection_prompts.py`.
+
+## 2026-12-24 — Mark the active favorite and add location labels
+
+- Favorites rows now combine a separate blue **CONNECTED** marker with their
+  green catalog-present or gray not-listed marker. Sentry status reports the
+  connected VPN server IPv4 address, so the row can be identified after GUI
+  startup as well as immediately after a successful connect.
+- Added the server IP and an editable **Your label** column beside the server
+  name in the Favorites tree. The per-favorite label is editable in the details
+  panel, auto-saves, and survives catalog refreshes and omitted entries. The
+  existing freeform note remains separate. When the short label is blank, the
+  row displays the first nonempty note line, matching the location notes users
+  already entered before the label field existed.
+- A live host check confirmed the IPv4 route uses `vpn_vpngate`, DNS is routed
+  through that link, and public egress was `219.100.37.239`; the user confirmed
+  Radiko playback. After disconnect and client stop, a later snapshot showed
+  `vpn_vpngate` absent and the normal route through `eno1`. Brave had established
+  sockets using LAN address `192.168.1.116`, including peers `203.211.199.183`
+  and `203.211.199.122`. Their relation to the radio stream is not confirmed.
+  Direct networking is available after disconnect because there is no firewall
+  or kill switch.
+- Verification: focused widget, state, parser, monitor, and favorites tests
+  pass; all 292 tests pass, Ruff passes, mypy passes across 21 source files,
+  and `git diff --check` passes. No live GUI visual test of the new favorite
+  columns has been done yet.
+
+## 2026-12-24 — Add managed IPv4 route and DNS stage
+
+- Added `route_manager.py`, which captures the physical route to the selected
+  VPN relay, journals a physical relay `/32` plus two VPN `/1` routes, adds
+  them without replacing the existing default route, and removes only entries
+  that still match Sentry's protocol marker and journal.
+- Added `dns_manager.py` for per-link DNS servers, `~.` routing, and default
+  route preference through systemd-resolved. It journals the previous link
+  settings and restores them on explicit Disconnect. `network_configurator.py`
+  orders route and DNS application and rolls routes back if DNS setup fails.
+- Wired the configurator into the managed Sentry service and DHCP session.
+  Missing DHCP gateway/DNS values fail setup. Successful status distinguishes
+  DHCP address, IPv4 routes, and VPN DNS. The GUI explicitly says IPv6 remains
+  unmanaged and this is not firewall or kill-switch protection.
+- On tunnel loss or Sentry restart, Sentry retains the route/DNS journal and
+  IPv4 guard instead of restoring direct routing. Explicit Disconnect is
+  required to restore the previous DNS settings and remove the owned routes.
+  Switching to another server while the guard is active is refused until that
+  explicit cleanup. If route/DNS cleanup fails, service Stop is refused so the
+  guard is not silently discarded.
+- Orderly systemd Sentry shutdown releases DHCP/address state while retaining
+  route/DNS journals. It does not interpret a service restart as a user's
+  request to restore ordinary networking. DNS restoration failure also keeps
+  the IPv4 route guard in place.
+- DHCP renewal overlap checks ignore only the two Sentry-marked split routes on
+  the correlated VPN adapter. Other interfaces and unmarked routes remain in
+  the overlap check. A changed address, gateway, or DNS set on renewal moves
+  the session to guarded status until explicit Disconnect.
+- Updated the roadmap, Sentry design, prototype README, Sentry README, handoff,
+  and Agent Guide to distinguish source implementation from host validation.
+- Verification: 289 GUI tests pass, Ruff passes, mypy passes across 21 source
+  files, and `git diff --check` passes. Route inspection commands could not
+  open netlink in this sandbox, so no host route was changed or inspected.
+  No DNS, route, firewall, or service settings were applied to the host.
+  Installed-service behavior and IPv4 egress/DNS checks still need a controlled
+  live test. IPv6 policy and firewall lockdown remain unimplemented.
+
+## 2026-12-24 — Record future SoftEther Server UI and VM lab
+
+- Added a separate future workstream for exploring SoftEther VPN Server
+  administration after observing the actual server setup and management
+  workflows.
+- Recorded the initial two-Linux-VM lab, isolated VirtualBox internal network,
+  and possible localhost-only server web UI reached through SSH. The first
+  concept is one selected server at a time, with a verified host identity and
+  editable location label. Candidate status, logs, connected-user, and session
+  termination workflows remain subject to discovery.
+- No server UI, VM, SSH connection, or server configuration was created or
+  changed.
+
+## 2026-12-24 — Record optional startup-lockdown direction
+
+- Documented the user's future **Lock internet until VPN** option as an
+  opt-in, whole-computer firewall policy, off by default. When enabled, it
+  should load before interface setup and block every user's ordinary traffic
+  until Sentry verifies the VPN path or the user explicitly releases lockdown.
+- Recorded the deliberate startup exceptions for physical link setup, VPN Gate
+  catalog DNS/HTTPS, and the selected relay. The catalog service and relay can
+  see the user's original source IP; external sites should see the relay's exit
+  address only after verified VPN routing. Multi-hop remains separate future
+  work.
+- This records product direction only. No firewall, routing, boot-service, or
+  live network behavior was implemented or tested.
+
+## 2026-12-24 — Harden managed DHCP validation and tunnel-loss cleanup
+
+- DHCP subnet-mask parsing now checks that the mask has contiguous leading
+  one-bits. Added a regression case for `0.0.255.255`, which Python's
+  `IPv4Network` accepted as `/16` even though it is an inverted mask.
+- If DHCP lifecycle polling or stop fails, Sentry now attempts local cleanup
+  from the exact address journal. When that fails, it retains the cleanup
+  state and retries on later service polls instead of dropping the recovery
+  handle.
+- Managed Sentry now reconciles its DHCP address with SoftEther status. When
+  the app-managed profile is reported disconnected or the SoftEther Client is
+  stopped, it skips remote DHCPRELEASE, removes the journaled local address,
+  and logs the `vpn_lost` state. Unknown SoftEther status does not trigger
+  cleanup. This is source/test verified only, not yet tested live by dropping
+  a VPN session.
+- Preview-controller tests now explicitly select preview mode so an installed
+  managed Sentry service on the test host does not change their expected
+  startup path.
+- The DHCP packet receiver now returns each non-DHCP Ethernet frame to the
+  bounded exchange loop, which stops after a fixed number of unrelated frames
+  instead of spinning inside the raw-socket transport. Invalid DHCP OFFERs are
+  ignored without DHCPDECLINE because the offered address has not been
+  acknowledged. The parser also preserves an empty `yiaddr` rather than
+  substituting `ciaddr` and accidentally treating it as a granted address.
+- DHCPDISCOVER is retried within a bounded total wait, and T1/T2/expiry timing
+  starts when the validated ACK arrives instead of after address application.
+- Received DHCP replies must come from UDP port 67 at the IP address named by
+  the DHCP server-identifier option. A reply from another source is ignored.
+- The IPv4 route planner now parses `ip -j -4 route get` output, represents
+  on-link relays without inventing a gateway, rejects an underlay gateway that
+  overlaps the VPN subnet, and exposes relay-first application order with
+  reverse rollback order. It still does not invoke `ip` or change routes.
+- Verification: all 262 GUI tests pass; Ruff and mypy pass. No live VPN,
+  address, route, DNS, firewall, or system-service state was changed.
 
 ## 2026-12-24 — Validate managed DHCP address cleanup on disconnect
 

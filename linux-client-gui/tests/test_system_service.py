@@ -27,6 +27,10 @@ class SystemServiceAuthorizationTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(RuntimeError, "address remains on vpn0"):
             _require_recovered_network_session(server)
+        server.state.network_session.status = SimpleNamespace(
+            phase="guarded", detail="route guard retained"
+        )
+        _require_recovered_network_session(server)
 
     def test_managed_service_requires_session_owner(self):
         server = SimpleNamespace(state=SimpleNamespace(network_session=None))
@@ -96,7 +100,7 @@ def test_managed_service_cleans_up_owned_dhcp_state_on_orderly_shutdown(
     class StoppableSession:
         status = SimpleNamespace(phase="idle", detail="")
 
-        def stop(self):
+        def shutdown_preserving_guard(self):
             events.append("stop-dhcp")
             return SimpleNamespace(phase="idle", detail="lease released")
 
@@ -132,7 +136,7 @@ def test_managed_service_logs_dhcp_cleanup_failure_without_leaving_socket(
     class FailedStopSession:
         status = SimpleNamespace(phase="idle", detail="")
 
-        def stop(self):
+        def shutdown_preserving_guard(self):
             return SimpleNamespace(phase="failed", detail="address cleanup failed")
 
     class StoppingServer:

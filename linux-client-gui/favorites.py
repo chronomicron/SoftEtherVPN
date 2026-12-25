@@ -40,6 +40,28 @@ class FavoritesModel:
         self._snapshots[server_key] = updated
         return True
 
+    def label(self, server_key: str) -> str:
+        snapshot = self._snapshots.get(server_key, {})
+        value = snapshot.get("label", "")
+        return value if isinstance(value, str) else ""
+
+    def display_label(self, server_key: str) -> str:
+        """Prefer the short label, then fall back to the first nonempty note line."""
+        label = self.label(server_key).strip()
+        if label:
+            return label
+        note = self.note(server_key)
+        return next((line.strip() for line in note.splitlines() if line.strip()), "")
+
+    def set_label(self, server_key: str, label: str) -> bool:
+        snapshot = self._snapshots.get(server_key)
+        if snapshot is None:
+            return False
+        updated = dict(snapshot)
+        updated["label"] = label
+        self._snapshots[server_key] = updated
+        return True
+
     def toggle(self, server: Server) -> bool:
         """Toggle a server favorite and return True if it is now saved."""
         if server.key in self._snapshots:
@@ -53,8 +75,10 @@ class FavoritesModel:
         for server in servers:
             if server.key in self._snapshots:
                 note = self.note(server.key)
+                label = self.label(server.key)
                 snapshot = asdict(server)
                 snapshot["note"] = note
+                snapshot["label"] = label
                 self._snapshots[server.key] = snapshot
 
     def resolve(self, server_key: str, catalog: dict[str, Server]) -> Server | None:

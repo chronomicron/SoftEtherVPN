@@ -10,17 +10,19 @@ from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QThread, Qt, QStandardPaths, QTimer, Signal
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import QEvent, QThread, Qt, QStandardPaths, QTimer, Signal
+from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
     QMainWindow,
     QMessageBox,
     QSplitter,
+    QSystemTrayIcon,
     QTreeWidget,
     QVBoxLayout,
     QWidget,
+    QMenu,
 )
 
 from catalog import CSV_URL, Server, fetch_catalog, fetch_softether_ports
@@ -89,6 +91,7 @@ class ServerBrowser(QMainWindow):
         self.setWindowIcon(QIcon(str(Path(__file__).parent / "assets" / "softether-gui-icon.png")))
         self.resize(1180, 760)
         self.setMinimumSize(760, 520)
+        self._setup_system_tray()
 
         config_location = QStandardPaths.writableLocation(
             QStandardPaths.StandardLocation.AppConfigLocation
@@ -130,9 +133,10 @@ class ServerBrowser(QMainWindow):
         self.servers: dict[str, Server] = {}
         self.favorites = FavoritesModel(self.storage)
         self._pending_favorite_notes: dict[str, str] = {}
+        self._pending_favorite_labels: dict[str, str] = {}
         self._favorite_note_save_timer = QTimer(self)
         self._favorite_note_save_timer.setSingleShot(True)
-        self._favorite_note_save_timer.timeout.connect(self._flush_pending_favorite_notes)
+        self._favorite_note_save_timer.timeout.connect(self._flush_pending_favorite_edits)
         self.fetched_at: str | None = None
         self.fetch_thread: CatalogFetchThread | None = None
         self._close_after_fetch = False
@@ -166,6 +170,50 @@ class ServerBrowser(QMainWindow):
 
     def _setting(self, key: str, default: Any) -> Any:
         return self.settings_store.get_or_create(key, default)
+
+    def _setup_system_tray(self) -> None:
+        self.tray_icon: QSystemTrayIcon | None = None
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        icon = self.windowIcon()
+        tray = QSystemTrayIcon(icon, self)
+        tray.setToolTip("SoftEther VPN — Server Browser")
+        menu = QMenu(self)
+        show_action = QAction("Show SoftEther VPN", menu)
+        show_action.triggered.connect(self._restore_from_tray)
+        menu.addAction(show_action)
+        menu.addSeparator()
+        quit_action = QAction("Quit", menu)
+        quit_action.triggered.connect(self.close)
+        menu.addAction(quit_action)
+        tray.setContextMenu(menu)
+        tray.activated.connect(self._on_tray_activated)
+        tray.show()
+        self.tray_icon = tray
+
+    def _restore_from_tray(self) -> None:
+        self.showNormal()
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def _on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
+        if reason in (
+            QSystemTrayIcon.ActivationReason.Trigger,
+            QSystemTrayIcon.ActivationReason.DoubleClick,
+        ):
+            self._restore_from_tray()
+
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        tray_icon = getattr(self, "tray_icon", None)
+        if (
+            event.type() == QEvent.Type.WindowStateChange
+            and self.isMinimized()
+            and tray_icon is not None
+            and tray_icon.isVisible()
+        ):
+            self.hide()
 
     def _save_settings(self) -> None:
         self.settings_store.set_value("catalog/url", self.catalog_url)
@@ -316,6 +364,7 @@ class ServerBrowser(QMainWindow):
         panel.connect_requested.connect(self._connect_selected_server)
         panel.disconnect_requested.connect(self._disconnect_vpngate)
         panel.note_edited.connect(self._on_favorite_note_edited)
+        panel.label_edited.connect(self._on_favorite_label_edited)
         self.favorite_button = panel.favorite_button
         self.connect_button = panel.connect_button
         self.disconnect_button = panel.disconnect_button
@@ -387,6 +436,8 @@ class ServerBrowser(QMainWindow):
                 status.get("dhcp_interface"),
                 status.get("dhcp_address"),
                 status.get("dhcp_detail", ""),
+                status.get("route_status", "not_managed"),
+                status.get("dns_status", "not_managed"),
             )
         )
         self._debug_log(
@@ -396,7 +447,13 @@ class ServerBrowser(QMainWindow):
             f"uptime={uptime}s, heartbeat_count={count}."
         )
 
-        client_changed, vpn_changed = self.connection_state.observe(client_state, vpn_state)
+        previous_active_server_ip = self.connection_state.active_server_ip
+        reported_server_ip = str(status.get("vpn_server_ip", "")).strip() or None
+        client_changed, vpn_changed = self.connection_state.observe(
+            client_state, vpn_state, reported_server_ip
+        )
+        if previous_active_server_ip != self.connection_state.active_server_ip:
+            self._populate_trees()
         self._sync_connection_phase("Sentry heartbeat")
         if not self.connection_state.connection_action_pending:
             self.disconnect_button.setEnabled(self.connection_state.connected)
@@ -680,6 +737,7 @@ class ServerBrowser(QMainWindow):
             return
         if result.outcome is VpnGateOutcome.CONNECTED:
             self._sync_connection_phase("VPN connection result")
+            self._populate_trees()
             if server is not None and result.certificate_fingerprint:
                 self.settings_store.set_value(
                     f"trust/vpngate/{server.ip}", result.certificate_fingerprint
@@ -693,6 +751,8 @@ class ServerBrowser(QMainWindow):
                     result.raw.get("dhcp_interface"),
                     result.raw.get("dhcp_address"),
                     result.raw.get("dhcp_detail", ""),
+                    result.raw.get("route_status", "not_managed"),
+                    result.raw.get("dns_status", "not_managed"),
                 )
             )
             self.vpn_dot.setStyleSheet("color: #62d98c; font-size: 13pt;")
@@ -710,6 +770,7 @@ class ServerBrowser(QMainWindow):
             return
         if result.outcome is VpnGateOutcome.DISCONNECTED:
             self._sync_connection_phase("VPN disconnection result")
+            self._populate_trees()
             self._append_log(f"Sentry disconnected VPN Gate: {message}")
             self._finish_vpngate_action_ui()
             return
@@ -871,6 +932,11 @@ class ServerBrowser(QMainWindow):
             query,
             favorites_view=True,
             listed_server_keys=set(self.servers),
+            active_server_ip=self.connection_state.active_server_ip,
+            favorite_labels={
+                server.key: self.favorites.display_label(server.key)
+                for server in favorite_servers
+            },
         )
         self.tabs.setTabText(1, f"Favorites ({len(self.favorites)})")
         if selected_key:
@@ -903,7 +969,7 @@ class ServerBrowser(QMainWindow):
     def _update_details(self, *_args: object) -> None:
         if not hasattr(self, "detail_values"):
             return
-        self._flush_pending_favorite_notes()
+        self._flush_pending_favorite_edits()
         self._schedule_ui_save()
         selected = self._current_tree().selectedItems()
         if selected and selected[0].data(0, ROLE_COUNTRY):
@@ -942,6 +1008,9 @@ class ServerBrowser(QMainWindow):
         self.details_panel.set_favorite_note(
             self.favorites.note(server.key) if is_favorite else "", is_favorite
         )
+        self.details_panel.set_favorite_label(
+            self.favorites.label(server.key) if is_favorite else "", is_favorite
+        )
         self.favorite_button.setEnabled(True)
         self.connect_button.setEnabled(True)
         self.disconnect_button.setEnabled(self.connection_state.connected)
@@ -954,6 +1023,7 @@ class ServerBrowser(QMainWindow):
             value.setText("—")
         self.detail_values["server"].setText(prompt)
         self.details_panel.set_favorite_note("", False)
+        self.details_panel.set_favorite_label("", False)
 
     def _on_favorite_note_edited(self, note: str) -> None:
         server = self._selected_server()
@@ -963,23 +1033,50 @@ class ServerBrowser(QMainWindow):
         self.details_panel.set_note_status("Saving note…")
         self._favorite_note_save_timer.start(450)
 
-    def _flush_pending_favorite_notes(self) -> None:
-        if not self._pending_favorite_notes:
+    def _on_favorite_label_edited(self, label: str) -> None:
+        server = self._selected_server()
+        if server is None or not self.favorites.contains(server.key):
+            return
+        self._pending_favorite_labels[server.key] = label
+        self.details_panel.label_editor.setToolTip("Saving label…")
+        self._favorite_note_save_timer.start(450)
+
+    def _flush_pending_favorite_edits(self) -> None:
+        if not self._pending_favorite_notes and not self._pending_favorite_labels:
             return
         self._favorite_note_save_timer.stop()
-        for key, note in self._pending_favorite_notes.items():
+        notes = dict(self._pending_favorite_notes)
+        labels = dict(self._pending_favorite_labels)
+        for key, note in notes.items():
             self.favorites.set_note(key, note)
+        for key, label in labels.items():
+            self.favorites.set_label(key, label)
         try:
             self.favorites.save()
         except OSError as error:
-            self._append_log(f"Could not save favorite note: {error}", "ERROR")
-            self.details_panel.set_note_status(f"Could not save note: {error}")
+            self._append_log(f"Could not save favorite label or note: {error}", "ERROR")
+            if notes:
+                self.details_panel.set_note_status(f"Could not save note: {error}")
+            if labels:
+                self.details_panel.label_editor.setToolTip(f"Could not save label: {error}")
             return
         self._pending_favorite_notes.clear()
-        self.details_panel.set_note_status("Note saved.")
+        self._pending_favorite_labels.clear()
+        if notes:
+            self.details_panel.set_note_status("Note saved.")
+        if labels:
+            self.details_panel.label_editor.setToolTip("Label saved.")
+        if notes or labels:
+            for index in range(self.favorite_tree.topLevelItemCount()):
+                country_item = self.favorite_tree.topLevelItem(index)
+                for child_index in range(country_item.childCount()):
+                    item = country_item.child(child_index)
+                    key = str(item.data(0, ROLE_SERVER_KEY) or "")
+                    if key in notes or key in labels:
+                        item.setText(2, self.favorites.display_label(key))
 
     def _toggle_favorite(self) -> None:
-        self._flush_pending_favorite_notes()
+        self._flush_pending_favorite_edits()
         server = self._selected_server()
         if server is None:
             return
@@ -1005,7 +1102,7 @@ class ServerBrowser(QMainWindow):
                 self.fetch_thread.finished.connect(self.close)
             return
         self.sentry_controller.stop_heartbeat()
-        self._flush_pending_favorite_notes()
+        self._flush_pending_favorite_edits()
         self._save_ui_state()
         super().closeEvent(event)
 

@@ -203,6 +203,8 @@ class MonitorState:
                 "dhcp_address": None,
                 "dhcp_lifetime_seconds": None,
                 "dhcp_detail": "DHCP is not managed by this Sentry process.",
+                "route_status": "not_managed",
+                "dns_status": "not_managed",
             }
         status = session.status
         return {
@@ -212,11 +214,17 @@ class MonitorState:
             "dhcp_address": status.address,
             "dhcp_lifetime_seconds": status.lifetime_seconds,
             "dhcp_detail": status.detail,
+            "route_status": status.route_status,
+            "dns_status": status.dns_status,
         }
 
     def _observe_network_status(self, status: DhcpSessionStatus) -> DhcpSessionStatus:
         if status != self._last_network_status:
-            level = "ERROR" if status.phase in {"failed", "recovery_failed"} else "INFO"
+            level = (
+                "ERROR"
+                if status.phase in {"failed", "recovery_failed", "cleanup_pending"}
+                else "WARN" if status.phase == "guarded" else "INFO"
+            )
             details = f" {status.detail}" if status.detail else ""
             address = f" Address {status.address}." if status.address else ""
             self.log(f"DHCP state changed: {status.phase}.{address}{details}", level)
@@ -228,6 +236,18 @@ class MonitorState:
         if session is None:
             return None
         return self._observe_network_status(session.poll())
+
+    def reconcile_network_with_softether(self) -> DhcpSessionStatus | None:
+        """Drop the managed adapter address when SoftEther reports tunnel loss."""
+        session = self.network_session
+        if session is None or session.status.phase not in {"active", "cleanup_pending"}:
+            return None
+        softether = self._get_softether_status()
+        if softether.get("softether_client") == "stopped" or softether.get(
+            "vpn_connection"
+        ) == "disconnected":
+            return self._observe_network_status(session.vpn_lost())
+        return None
 
     def start_network_session(self, relay_ip: str) -> DhcpSessionStatus | None:
         session = self.network_session
@@ -321,6 +341,9 @@ class MonitorState:
                     }
                     if vpn_state == "connected":
                         status["vpn_detail"] = f"{vpn_detail} {self._vpn_network_summary()}"
+                        server_ip = _vpncmd_parsers.vpncmd_server_ipv4(detail)
+                        if server_ip is not None:
+                            status["vpn_server_ip"] = server_ip
 
             self._softether_status_cache = status
             self._softether_status_checked_at = time.monotonic()
@@ -462,6 +485,17 @@ class MonitorState:
         if command is None:
             return {"ok": False, "action": action, "message": "Unsupported client service action."}
         self.log(f"Received request to {command} the SoftEther VPN Client.")
+
+        if command == "stop" and self.network_session is not None:
+            network_status = self.stop_network_session()
+            if network_status is not None and network_status.phase not in {"idle", "failed", "vpn_lost"}:
+                return {
+                    "ok": False,
+                    "action": action,
+                    "code": "network_cleanup_failed",
+                    "message": "Sentry kept the VPN service running because route or DNS cleanup needs attention.",
+                    "details": network_status.detail,
+                }
 
         binary_name = shutil.which("vpnclient")
         if not binary_name:
@@ -697,6 +731,19 @@ class MonitorState:
                 "action": "connect_vpngate",
                 "code": "invalid_port",
                 "message": "The selected SoftEther TCP port is invalid.",
+            }
+
+        if (
+            self.network_session is not None
+            and self.network_session.status.phase in {"active", "guarded", "vpn_lost", "cleanup_pending"}
+            and getattr(self.network_session, "network_configurator", None) is not None
+        ):
+            return {
+                "ok": False,
+                "action": "connect_vpngate",
+                "code": "disconnect_required",
+                "message": "Disconnect the current or guarded VPN session before choosing another server.",
+                "details": "Sentry keeps the existing IPv4 route and DNS guard until an explicit Disconnect.",
             }
 
         if (
@@ -940,12 +987,14 @@ class MonitorState:
                             "dhcp_address": network_status.address,
                             "dhcp_lifetime_seconds": network_status.lifetime_seconds,
                             "dhcp_detail": network_status.detail,
+                            "route_status": network_status.route_status,
+                            "dns_status": network_status.dns_status,
                         }
                     )
                     if network_status.phase == "active":
                         self.log(
                             f"Sentry applied DHCP address {network_status.address} on "
-                            f"{network_status.interface}; routes and DNS were left unchanged."
+                            f"{network_status.interface}; IPv4 routes and VPN DNS are active. IPv6 is not routed."
                         )
                     else:
                         self.log(
@@ -953,6 +1002,21 @@ class MonitorState:
                             f"{network_status.phase}: {network_status.detail}",
                             "ERROR",
                         )
+                        if network_status.phase in {"failed", "cleanup_pending", "guarded"}:
+                            self._run_vpncmd(["AccountDisconnect", VPNGATE_PROFILE], privileged=False)
+                            return {
+                                "ok": False,
+                                "action": "connect_vpngate",
+                                "code": "network_setup_failed",
+                                "message": "The VPN session connected, but system network setup did not complete.",
+                                "details": network_status.detail,
+                                "dhcp_status": network_status.phase,
+                                "dhcp_detail": network_status.detail,
+                                "dhcp_interface": network_status.interface,
+                                "dhcp_address": network_status.address,
+                                "route_status": network_status.route_status,
+                                "dns_status": network_status.dns_status,
+                            }
                 return response
             time.sleep(1)
 
@@ -983,11 +1047,15 @@ class MonitorState:
             if network_status is not None:
                 response["dhcp_status"] = network_status.phase
                 response["dhcp_detail"] = network_status.detail
-                if network_status.phase == "failed":
+                response["route_status"] = network_status.route_status
+                response["dns_status"] = network_status.dns_status
+                if network_status.phase not in {"idle", "failed"}:
                     response["message"] = (
-                        "VPN Gate account disconnected, but DHCP address cleanup needs attention."
+                        "VPN Gate account disconnected, but Sentry network cleanup needs attention."
                     )
                     response["details"] = network_status.detail
+                    response["code"] = "network_cleanup_pending"
+                    response["ok"] = False
             return response
         detail = str(result.get("message", ""))
         self.log(f"Could not disconnect the GUI-managed VPN Gate account: {detail}", "ERROR")
@@ -1168,6 +1236,7 @@ class SentryServer(socketserver.ThreadingUnixStreamServer):
             return
         while not self._network_poll_stop.is_set():
             self.state.poll_network_session()
+            self.state.reconcile_network_with_softether()
             delay = session.seconds_until_action()
             wait_seconds = 2.0 if delay is None else max(0.1, min(delay, 2.0))
             self._network_poll_stop.wait(wait_seconds)

@@ -12,7 +12,8 @@ chronological record.
   `myfork` is the user's fork. Never push to `origin`; do not access GitHub
   unless the user explicitly asks.
 - The Linux-first PySide6 preview browses VPN Gate servers, keeps per-user
-  settings/cache/favorites, supports favorite notes and catalog-presence marks,
+  settings/cache/favorites, supports favorite notes, location labels, catalog-
+  presence marks, and a current-connection marker,
   and uses the existing SoftEther VPN Client through the development Sentry.
 - Sentry uses protocol/socket v17. When a DHCP session owner is supplied, it
   reports service, VPN session, and managed DHCP lease state,
@@ -32,8 +33,14 @@ chronological record.
   `vpn_vpngate` using Cedar's naming rule, then verifies the link is up. A live
   GUI run confirmed this lookup. The adapter had only its IPv6 link-local
   address, no IPv4 address, and the system default route remained on `eno1`.
-  The preview reported DHCP as unmanaged. Route and DNS setup remain later
-  work.
+  The preview reported DHCP as unmanaged.
+- The managed Sentry source was manually copied into the installed service and
+  restarted on the user's host. Live checks confirmed the IPv4 route through
+  `vpn_vpngate`, DNS on that link, public egress `219.100.37.239`, and working
+  Radiko playback. After disconnect/client stop, the adapter disappeared and
+  the normal route returned. A browser socket snapshot included LAN-sourced
+  Brave connections; the exact relation to the still-playing stream is not yet
+  confirmed. No firewall or kill switch is present.
 - Initial managed Sentry wiring is present locally: a root service entry point,
   dedicated-group peer authorization, root-owned DHCP journal, systemd unit
   template, and GUI selection of the system socket when that unit is installed.
@@ -42,11 +49,11 @@ chronological record.
   `AF_NETLINK` for `ip` operations and `AF_PACKET` for the DHCP client. A
   manual development install is active on the user's host. One live connection
   acquired/applied `10.239.96.44/16` on `vpn_vpngate` with a 3600-second lease.
-  The default route remained on `eno1`; routes and DNS were untouched.
-  Disconnect cleanup and abrupt-exit recovery still need live checks. No
-  package/install flow exists yet. Startup fails closed when recovery of a
-  previously journaled DHCP address does not reach the idle state. The DHCP
-  session lock serializes timer polling with start and stop calls.
+  The default route remained on `eno1`; routes and DNS were untouched in that
+  test. Disconnect cleanup and abrupt-exit recovery still need live checks. No
+  package/install flow exists yet. Startup fails closed when address recovery
+  does not reach idle, and preserves any route/DNS journals as an IPv4 guard.
+  The DHCP session lock serializes timer polling with start and stop calls.
 - Packaging direction is agreed: one `amd64` Debian `.deb` will include the
   GUI with a bundled Python/PySide runtime, Sentry, and SoftEther Client,
   `vpncmd`, and required common files. CMake and compiler tools stay on the
@@ -57,16 +64,32 @@ chronological record.
   validation, address journal/recovery, renewal lifecycle, and malformed-packet
   fuzz-style tests are implemented. `DhcpNetworkSession` now composes these
   pieces behind service-owned start, poll, stop, and startup-recovery methods.
-  It is not integrated into the current unprivileged preview monitor or a
-  packaged system service.
+  The managed Sentry source composes the session with the route/DNS owner below.
 - DHCP replies now retain the first advertised router as validated metadata
   after checking it is in the lease subnet and differs from the client address.
-  Renewals preserve it when the server omits option 3. No route or DNS change
-  has been wired to this value.
+  Renewals preserve it when the server omits option 3. DHCP option 6 is also
+  validated and retained for the DNS stage.
+- Lease validation now rejects noncontiguous masks. Managed Sentry retries
+  local journal-based address cleanup after lifecycle failures and removes the
+  address when SoftEther reports the managed tunnel disconnected or the client
+  stopped. Unknown status is left alone. These paths have unit coverage but
+  still need a live tunnel-drop test.
+- DHCP receive processing now bounds unrelated Ethernet frames, ignores
+  unusable offers without sending `DHCPDECLINE`, and does not substitute
+  `ciaddr` when a reply's `yiaddr` is empty. DISCOVER retransmits within a
+  bounded wait, lease timers start from ACK receipt, and replies are checked
+  against the DHCP server-identifier address and UDP port 67.
 - `sentry/route_plan.py` builds a pure plan for a physical relay `/32` and two
-  tunnel `/1` routes. It preserves the original default route and does not
-  execute commands. Route application and rollback still need a host-tested
-  privileged owner.
+  tunnel `/1` routes. It parses `ip -j -4 route get`, supports an on-link
+  relay with no gateway, rejects an underlay gateway overlapping the VPN
+  subnet, and provides relay-first apply order plus reverse rollback order. It
+  preserves the original default route. `route_manager.py`, `dns_manager.py`,
+  and `network_configurator.py` now implement journaled apply/rollback in the
+  managed service source. These changes have fake-runner coverage only and
+  have not been installed or live-tested. Orderly Sentry shutdown releases the
+  DHCP address while keeping route/DNS guard journals across service restart.
+  Renewal checks ignore only Sentry-marked split routes on the VPN adapter and
+  retain checks for every other route.
 - Live tests on VPN Gate relays `219.100.37.118` and `219.100.37.104` succeeded
   for offer-only, full DHCP ACK/Release, address-only apply/release, and one
   immediate renewal. The latest test applied and verified `10.239.223.224/16`
@@ -75,7 +98,7 @@ chronological record.
   adapter and no DHCP packets on `eno1`. The system default route and DNS were
   not changed; Linux may create a connected subnet route while the address
   exists.
-- The current GUI suite passes (242 tests); Ruff and mypy pass, with mypy
+- The current GUI suite passes (289 tests); Ruff and mypy pass, with mypy
   covering 21 source files. `linux-client-gui/.venv` is for development only;
   the installed app should not require it.
 - The user authorized a management-password experiment on the installed client.
@@ -94,9 +117,10 @@ chronological record.
   Sentry exit/lease expiry, and full target-distribution sandbox behavior
   remain unverified. One live managed-service run acquired/applied a DHCP
   address under the current unit.
-- No route management, DNS management, egress verification, firewall
-  integration, or kill switch is implemented. The current status text must
-  remain explicit about this.
+- Route/DNS source is implemented but not live-validated. IPv6 is not routed
+  or blocked, public egress has not been verified, and firewall/kill-switch
+  integration is not implemented. Keep the status text explicit about these
+  limits.
 - VPN Gate relays are untrusted and may observe traffic not protected
   end-to-end. Certificate pinning is trust-on-first-use.
 
@@ -107,22 +131,25 @@ chronological record.
    returned to IPv6 link-local only and the default route remained via `eno1`.
    The supplied terminal output did not show whether remote DHCPRELEASE was
    acknowledged.
-2. Validate managed Sentry lease renewal, rebind, and abrupt-exit recovery.
-   Immediate renewal has been confirmed on two relays. No extra `dhclient`
-   instances are needed.
-3. Design and implement the route stage, including a persistent physical route
-   to the VPN relay and split default routes through the tunnel, with exact
-   rollback on disconnect/failure. Validate actual egress before adding DNS.
-4. Design DNS separately, including the choice of resolver and per-user
-   privacy messaging. Keep IPv6 policy, egress verification, and firewall
-   lockdown as separate stages. Do not call the app protected until those gates
-   pass.
+2. Validate managed Sentry tunnel-loss cleanup, lease renewal, rebind, and
+   abrupt-exit recovery. Immediate renewal has been confirmed on two relays.
+   No extra `dhclient` instances are needed.
+3. Check whether `vpnclient` is in the Sentry systemd cgroup and decide its
+   service ownership before depending on a long-lived routed session.
+4. Test the managed route/DNS source in a disposable VM or network namespace,
+   then review the exact whole-computer host impact before applying it. Verify
+   relay pinning, IPv4 egress, VPN DNS, rollback, tunnel loss, and Sentry
+   restart. IPv6 is not handled, so do not call this protected.
 5. After VPN transport, addressing, routes, and DNS are validated, return to
    the agreed Debian package goal and test package installation/uninstallation.
+6. As a separate future exploration, set up one SoftEther Server VM and one
+   client VM on an isolated VirtualBox internal network. Observe server setup
+   and administration workflows before deciding whether to build a
+   localhost-only server web UI reached through SSH.
 
-Do not change the default route or DNS in the address-only milestone. The
-current source checkout has no installed system Sentry; the design and probe
-code are not a claim that the GUI currently configures traffic.
+The managed route/DNS source has not been installed or live-validated. Do not
+apply it to the daily-use host before reviewing the journal and recovery path.
+The manually installed unit is not part of a package/install flow.
 
 ## Development commands
 

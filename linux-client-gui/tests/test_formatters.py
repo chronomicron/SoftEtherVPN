@@ -51,11 +51,11 @@ class FormatterTests(unittest.TestCase):
         )
 
         self.assertIn("10.2.3.4/16 on renamed_vpn0", active)
-        self.assertIn("Routes and DNS are not configured", active)
-        self.assertIn("Tunnel address setup failed: No matching adapter.", failed)
+        self.assertIn("IPv4 routes are not verified", active)
+        self.assertIn("Tunnel or network setup failed: No matching adapter.", failed)
         self.assertIn("DHCP is not managed", preview)
         for detail in (active, failed, preview):
-            self.assertIn("egress remain unverified", detail)
+            self.assertIn("not firewall protection or a kill switch", detail)
 
 
 if __name__ == "__main__":

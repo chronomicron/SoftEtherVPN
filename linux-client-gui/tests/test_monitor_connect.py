@@ -59,6 +59,8 @@ def connected_state() -> MonitorState:
             }
         if arguments[0] == "AccountStatusGet":
             return next(status_responses)
+        if arguments[0] == "AccountDisconnect":
+            return {"ok": True, "message": "Disconnected."}
         raise AssertionError(f"Unexpected vpncmd command: {arguments[0]}")
 
     state._run_vpncmd = Mock(side_effect=run_vpncmd)  # type: ignore[method-assign]
@@ -106,6 +108,13 @@ class FakeNetworkSession:
     def stop(self):
         self.calls.append(("stop",))
         self.status = DhcpSessionStatus("idle", detail="lease released")
+        return self.status
+
+    def vpn_lost(self):
+        self.calls.append(("vpn_lost",))
+        self.status = DhcpSessionStatus(
+            "vpn_lost", detail="SoftEther VPN session was lost; address removed."
+        )
         return self.status
 
     def seconds_until_action(self):
@@ -236,7 +245,8 @@ def test_connect_reports_adapter_correlation_failure_without_starting_dhcp():
     ):
         result = state.connect_vpngate(SERVER_IP, FINGERPRINT, 443)
 
-    assert result["ok"] is True
+    assert result["ok"] is False
+    assert result["code"] == "network_setup_failed"
     assert result["dhcp_status"] == "failed"
     assert "no matching Linux link" in result["dhcp_detail"]
     assert network.calls == [("failure", "no matching Linux link")]
@@ -252,6 +262,21 @@ def test_connect_fails_closed_when_previous_address_recovery_failed():
 
     assert result["code"] == "dhcp_recovery_failed"
     state._run_vpncmd.assert_not_called()  # type: ignore[attr-defined]
+
+
+def test_managed_reconnect_requires_explicit_disconnect_to_keep_route_guard():
+    state = connected_state()
+    network = FakeNetworkSession(
+        DhcpSessionStatus("active", "vpn_vpngate", SERVER_IP, "10.211.2.4/16", 3600)
+    )
+    network.network_configurator = object()
+    state.network_session = network
+
+    result = state.connect_vpngate(SERVER_IP, FINGERPRINT, 443)
+
+    assert result["ok"] is False
+    assert result["code"] == "disconnect_required"
+    state._run_vpncmd_batch.assert_not_called()  # type: ignore[attr-defined]
 
 
 def test_connect_reports_failed_profile_batch():
@@ -313,6 +338,64 @@ def test_status_exposes_managed_dhcp_lease_separately_from_vpn_session():
     assert status["dhcp_interface"] == "vpn_vpngate"
     assert status["dhcp_address"] == "10.211.2.4/16"
     assert status["dhcp_lifetime_seconds"] == 3600
+
+
+def test_status_reports_connected_server_ip_for_favorite_marker():
+    state = MonitorState()
+    state._run_vpncmd = Mock(  # type: ignore[method-assign]
+        side_effect=[
+            {"ok": True, "message": "Virtual Network Adapter Name | VPNGate\n"},
+            {"ok": True, "message": "VPN Connection Setting Name | SoftEtherGUI\n"},
+            {
+                "ok": True,
+                "message": (
+                    "Session Status | Connection Completed (Session Established)\n"
+                    "Server Name | 219.100.37.104\n"
+                ),
+            },
+        ]
+    )
+    state._vpn_network_summary = Mock(return_value="")  # type: ignore[method-assign]
+
+    status = state._get_softether_status()
+
+    assert status["vpn_connection"] == "connected"
+    assert status["vpn_server_ip"] == "219.100.37.104"
+
+
+@pytest.mark.parametrize(
+    "softether_status",
+    [
+        {"softether_client": "running", "vpn_connection": "disconnected"},
+        {"softether_client": "stopped", "vpn_connection": "unavailable"},
+    ],
+)
+def test_reconcile_removes_managed_address_when_softether_tunnel_is_lost(softether_status):
+    network = FakeNetworkSession(
+        DhcpSessionStatus("active", "vpn_vpngate", SERVER_IP, "10.211.2.4/16", 3600)
+    )
+    state = MonitorState(network)
+    network.calls.clear()
+    state._get_softether_status = Mock(return_value=softether_status)  # type: ignore[method-assign]
+
+    result = state.reconcile_network_with_softether()
+
+    assert result is not None and result.phase == "vpn_lost"
+    assert network.calls == [("vpn_lost",)]
+
+
+def test_reconcile_keeps_address_when_softether_status_is_unknown():
+    network = FakeNetworkSession(
+        DhcpSessionStatus("active", "vpn_vpngate", SERVER_IP, "10.211.2.4/16", 3600)
+    )
+    state = MonitorState(network)
+    network.calls.clear()
+    state._get_softether_status = Mock(  # type: ignore[method-assign]
+        return_value={"softether_client": "unknown", "vpn_connection": "unknown"}
+    )
+
+    assert state.reconcile_network_with_softether() is None
+    assert network.calls == []
 
 
 def test_disconnect_reports_vpncmd_failure():

@@ -47,16 +47,23 @@ def format_vpn_status_detail(
     dhcp_interface: object = None,
     dhcp_address: object = None,
     dhcp_detail: object = "",
+    route_status: object = "not_managed",
+    dns_status: object = "not_managed",
 ) -> str:
-    """Explain tunnel address state without implying system routing is active."""
+    """Explain IPv4 tunnel, route, DNS, and unhandled IPv6 state accurately."""
     phase = str(dhcp_status)
     if phase == "active":
         interface = str(dhcp_interface or "VPN adapter")
         address = str(dhcp_address or "address unknown")
-        suffix = f" Tunnel address {address} on {interface}. Routes and DNS are not configured."
+        routes = "IPv4 system traffic is routed through the VPN." if str(route_status) == "active" else "IPv4 routes are not verified."
+        dns = "DNS is using the VPN link." if str(dns_status) == "active" else "VPN DNS is not verified."
+        suffix = f" Tunnel address {address} on {interface}. {routes} {dns} IPv6 routing is not managed."
+    elif phase == "guarded":
+        reason = str(dhcp_detail or "Previous Sentry network settings remain installed.")
+        suffix = f" VPN route/DNS guard is retained. {reason} IPv6 routing is not managed."
     elif phase in {"failed", "recovery_failed"}:
         reason = str(dhcp_detail or "No additional details were returned.")
-        suffix = f" Tunnel address setup failed: {reason} Routes and DNS are not configured."
+        suffix = f" Tunnel or network setup failed: {reason}"
     elif phase == "not_managed":
         reason = str(dhcp_detail or "")
         suffix = f" {reason}" if reason else " DHCP address setup is not managed here."
@@ -65,4 +72,4 @@ def format_vpn_status_detail(
         suffix = f" DHCP is idle. {reason}" if reason else " DHCP is idle."
     else:
         suffix = f" DHCP status: {phase}."
-    return f"{vpn_detail}{suffix} System routing and egress remain unverified."
+    return f"{vpn_detail}{suffix} This is IPv4 routing only, not firewall protection or a kill switch."

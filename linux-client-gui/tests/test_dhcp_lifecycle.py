@@ -107,6 +107,25 @@ def test_start_applies_lease_and_sets_t1_t2_and_expiry_deadlines():
     assert manager.applied == [("vpn_vpngate", client.grant)]
 
 
+def test_lease_clock_starts_when_ack_is_received_before_address_application():
+    clock = FakeClock()
+
+    class SlowAddressManager(FakeAddressManager):
+        def apply(self, interface, grant):
+            super().apply(interface, grant)
+            clock.advance(10)
+
+    lifecycle, _client, _manager, _clock = make_lifecycle(
+        address_manager=SlowAddressManager(), clock=clock
+    )
+
+    lifecycle.start()
+
+    assert lifecycle.expires_at == 100 + 3600
+    assert lifecycle.renew_at == 100 + 1800
+    assert lifecycle.seconds_until_action() == 1790
+
+
 def test_renewal_ack_reapplies_address_lifetime_and_resets_schedule():
     lifecycle, client, manager, clock = make_lifecycle()
     lifecycle.start()

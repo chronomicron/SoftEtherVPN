@@ -50,19 +50,30 @@ class ServerDetailsPanelTests(unittest.TestCase):
     def test_favorite_note_editor_is_enabled_only_for_favorites(self):
         panel = ServerDetailsPanel()
         notes = []
+        labels = []
         panel.note_edited.connect(notes.append)
+        panel.label_edited.connect(labels.append)
 
         self.assertFalse(panel.note_editor.isEnabled())
+        self.assertFalse(panel.label_editor.isEnabled())
         panel.set_favorite_note("Saved reminder", True)
+        panel.set_favorite_label("Kyoto", True)
         self.assertTrue(panel.note_editor.isEnabled())
+        self.assertTrue(panel.label_editor.isEnabled())
         self.assertEqual(panel.note_editor.toPlainText(), "Saved reminder")
+        self.assertEqual(panel.label_editor.text(), "Kyoto")
         self.assertEqual(notes, [])
+        self.assertEqual(labels, [])
 
         panel.note_editor.setPlainText("Try this relay for radio")
+        panel.label_editor.setText("Shizuoka")
         self.assertEqual(notes, ["Try this relay for radio"])
+        self.assertEqual(labels, ["Shizuoka"])
 
         panel.set_favorite_note("", False)
+        panel.set_favorite_label("", False)
         self.assertFalse(panel.note_editor.isEnabled())
+        self.assertFalse(panel.label_editor.isEnabled())
         panel.close()
 
 

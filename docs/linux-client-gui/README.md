@@ -45,7 +45,7 @@ SoftEther VPN Client service (vpnclient)
 
 The privileged companion is named **SoftEther VPN Sentry**. On Linux, its planned executable and systemd unit names are `softether-sentry` and `softether-sentry.service`. It is a companion to the existing SoftEther VPN Client, not a new VPN engine. The GUI and Sentry remain sibling components in this repository and local branch.
 
-Sentry should be developed in stages. The local prototype verifies GUI heartbeats, controls the SoftEther client service, and makes an initial VPN Gate anonymous connection using fixed validated parameters. Next, improve status reporting and verify routes and DNS. Add firewall lockdown only after connection status and service lifecycle are solid; firewall changes remain out of scope for the current prototype.
+Sentry should be developed in stages. The local prototype verifies GUI heartbeats, controls the SoftEther client service, and makes an initial VPN Gate anonymous connection using fixed validated parameters. Managed Sentry source now includes an IPv4 route and DNS stage, which still needs isolated and live validation. Add firewall lockdown only after connection status, network routing, DNS, IPv6 policy, and service lifecycle are verified.
 
 ### SoftEther integration
 
@@ -97,7 +97,30 @@ The intended states are:
 
 The app should never claim the user is protected merely because the `vpnclient` process is running. If Sentry cannot verify the lock or tunnel state, it must show that protection is uncertain and keep its restrictive state wherever possible. The release action is explicit; a dropped link must not silently fall back to ordinary internet.
 
-On a locked startup, the VPN Gate list should come from cache. Refreshing it outside the tunnel would itself use regular internet. The app can refresh after the VPN is protected or after the user explicitly releases protection.
+### Optional startup lockdown
+
+Users may opt in to **Lock internet until VPN**. When enabled, this is a
+whole-computer policy that applies to every user and system service. It should
+load before network interfaces are configured, then block ordinary internet
+traffic until Sentry verifies the VPN tunnel, address, routes, DNS, and actual
+egress. systemd's `network-pre.target` is intended for firewall services that
+must establish policy before interface configuration begins
+([systemd networking documentation](https://github.com/systemd/systemd/blob/main/docs/NETWORK_ONLINE.md)).
+
+The locked state needs narrowly scoped bootstrap exceptions for physical-link
+configuration, DNS and HTTPS to VPN Gate's catalog service, and the selected
+VPN relay's connection traffic. The server-list refresh is a deliberate direct
+internet exception, so VPN Gate can observe the user's public IP during that
+fetch. The chosen relay also necessarily sees the user's source IP. After
+verified routing, external sites should see the relay's egress address. A
+future multi-hop feature could change which relay sees the original source IP,
+but it is outside this phase.
+
+If tunnel setup or verification fails, the whole computer remains blocked
+until the user reconnects or explicitly releases lockdown. The option is off
+by default. Its UI and setup must clearly disclose its system-wide impact and
+provide a documented administrator recovery path. This is a future feature;
+the current prototype has no firewall or route enforcement.
 
 The system firewall may already be managed by UFW, firewalld, or another tool. Sentry must detect known managers, explain what it found, and integrate without replacing their policies. If it cannot safely coexist, it must report that lockdown is unavailable rather than claim protection. It must modify only clearly identified Sentry-owned rules. Linux's nftables is the preferred low-level rules engine; systemd supervises Sentry, and Polkit is a candidate for desktop authorization.
 
@@ -126,6 +149,9 @@ In the current prototype, refreshing the catalog updates each favorite's marker:
 
 - **Green check:** the favorite is present in the latest catalog.
 - **Gray circle:** it is absent from the latest catalog, but remains saved with its last known details and note.
+- **Blue connected marker:** the favorite matches the server Sentry reports as connected. This marker can appear alongside either catalog-presence marker.
+
+Each favorite also has an editable location label shown next to its IP address in the Favorites tree. Labels such as Kyoto or Shizuoka are saved with that user's favorite and remain when a refresh omits the server. When the short label is blank, the list shows the first nonempty line of the personal note, so an existing city or station reminder appears there too. The full note remains available in the details panel.
 
 These markers describe catalog presence only, not endpoint health or connection success. Endpoint availability checks and a red failure state are future work; a plain ICMP ping can be inconclusive, so prefer checking the actual VPN endpoint when port/protocol information is available. If added, check favorites only on refresh, keep checks lightweight, and show the last-check time. The server row should expose quality data and, in details, operator and logging information.
 
@@ -160,12 +186,19 @@ User configuration and data should remain separate from the installed program fi
 
 Windows and macOS installers are later phases. A future Windows target discussed was Windows 11 and Windows 10 22H2, with a bundled Python/Qt runtime and a native service/driver setup step. Each platform will require its own privileged Sentry/firewall implementation and installer even if the GUI is shared.
 
+A separate future workstream may explore SoftEther VPN Server administration.
+The initial concept is a localhost-only web UI on each headless server, reached
+through an SSH tunnel, with one active server shown at a time. It should show
+the verified host identity next to an editable location or role label and
+clear stale information when switching hosts. Start by observing real server
+workflows in the two-VM lab described in the [roadmap](ROADMAP.md).
+
 ## Open decisions
 
 - Which install-time flow reliably grants the selected desktop user access to the Sentry control group?
 - Should protection re-arm after a reboot, or only survive GUI closure/crash during the current boot?
 - How should Sentry coexist with UFW and firewalld, and which existing-firewall configurations are supported initially?
-- The DHCP backend is selected: a built-in client in installed Sentry owns address acquisition and lease lifecycle. Its transport/capabilities and the separate route/DNS mechanisms still need validation and design.
+- The DHCP backend is selected: a built-in client in managed Sentry owns address acquisition and lease lifecycle. Its transport/capabilities have live DHCP validation on two relays; the route/DNS source stage now has fake-runner coverage but still needs isolated and live validation.
 - How should Sentry verify egress through the tunnel without permitting a direct-network leak?
 - Does the first version use `vpncmd` for prototyping, then move to the C client-management API, or link the API from the start?
 - How should server health be tested when the CSV omits the VPN service port/protocol details?

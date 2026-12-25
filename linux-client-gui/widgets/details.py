@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
     QPlainTextEdit,
     QVBoxLayout,
@@ -20,6 +21,7 @@ class ServerDetailsPanel(QFrame):
     connect_requested = Signal()
     disconnect_requested = Signal()
     note_edited = Signal(str)
+    label_edited = Signal(str)
 
     FIELDS = (
         ("country", "Country"),
@@ -93,6 +95,16 @@ class ServerDetailsPanel(QFrame):
             value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             form.addRow(label, value)
             self.detail_values[key] = value
+            if key == "ip":
+                self.label_editor = QLineEdit()
+                self.label_editor.setObjectName("favoriteLabelEditor")
+                self.label_editor.setPlaceholderText("Kyoto, Shizuoka, or another location")
+                self.label_editor.setClearButtonEnabled(True)
+                self.label_editor.setEnabled(False)
+                self.label_editor.textChanged.connect(self.label_edited)
+                label = QLabel("Your label:")
+                label.setObjectName("detailsFieldLabel")
+                form.addRow(label, self.label_editor)
         layout.addLayout(form)
         note_heading = QLabel("Your note")
         note_heading.setObjectName("detailsHeading")
@@ -123,6 +135,17 @@ class ServerDetailsPanel(QFrame):
             if enabled
             else "Save this server as a favorite to add a note."
         )
+
+    def set_favorite_label(self, label: str, enabled: bool) -> None:
+        blocker = QSignalBlocker(self.label_editor)
+        self.label_editor.setText(label)
+        self.label_editor.setEnabled(enabled)
+        self.label_editor.setToolTip(
+            "Saved automatically as you edit."
+            if enabled
+            else "Save this server as a favorite to add a label."
+        )
+        del blocker
 
     def set_note_status(self, text: str) -> None:
         self.note_status.setText(text)

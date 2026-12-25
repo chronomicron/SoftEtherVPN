@@ -745,118 +745,337 @@ Move the hook's rules into a pure module `sentry/lease.py` and apply them before
 
 ---
 
-# Implementation status addendum — 2026-12-21
+# Review of commits `13a88ae`, `7eb3d18`, `abe2031` (2026-12-22): built-in DHCP client
 
-The following updates supersede the proposed/future-tense status above; the
-recommendations and their rationale are retained as review history.
+Method: fetched `abe2031`, ran the suite myself (**157 tests pass, `ruff` clean, `mypy` clean on 6 files**), read `sentry/lease.py`, `dhcp_packet.py`, `dhcp_client.py`, `dhcp_address.py`, `dhcp_lifecycle.py`, the hook diff and the FIX_LOG entries, and checked the packet-size assumption against SoftEther's own DHCP server code. I did not run anything against a live relay.
 
-- **DHCP backend decision:** accepted. The canonical decision is recorded in
-  [`docs/linux-client-gui/SENTRY_DESIGN.md`](docs/linux-client-gui/SENTRY_DESIGN.md):
-  a small DHCPv4 client inside the future installed Sentry, with interface
-  binding and address-only ownership in the first network stage.
-- **Offline WP4 prototype:** implemented in `linux-client-gui/sentry/lease.py`,
-  `dhcp_packet.py`, `dhcp_client.py`, `dhcp_address.py`, and
-  `dhcp_lifecycle.py`. It validates leases; exchanges DHCP discover/request,
-  renew, rebind, decline, and release messages; journals and verifies the exact
-  adapter address; and schedules renewal, retry, rebind, and expiry cleanup.
-  Tests use fake sockets, runners, and clocks. The decoder also has deterministic
-  fuzz-style tests for arbitrary, mutated, and truncated packets.
-- **Static checks:** pytest reports 163 passing tests; Ruff passes; configured
-  mypy now covers 18 source files, including the Sentry monitor/controller and
-  DHCP modules.
-- **Transport probe partially exercised:** the first live run showed that the
-  relay returns a 290-byte valid offer and the original UDP send selected
-  `192.168.1.116` as its source. The parser's too-large minimum was corrected,
-  and sends now include interface-specific `IP_PKTINFO` as well as
-  `SO_BINDTODEVICE`. The probe now stops after DISCOVER/OFFER, so it does not
-  request or leave a lease active. The updated transport needs another live
-  capture to verify `0.0.0.0` source behavior and confirm no DHCP packets leave
-  via `eno1`.
-- **Still outstanding:** the privileged transport/capability spike, a physical
-  interface capture proving DHCP does not leave through `eno1`, live
-  renew/rebind/release and unclean-expiry checks on multiple relays, and
-  integration into the installed Sentry service with distinct connection
-  outcomes. Route, DNS, egress verification, firewall, and lockdown remain
-  separate later stages.
-- The installed service design still needs decisions on SoftEther management
-  authentication, `vpnclient` lifecycle ownership, and GUI-to-Sentry IPC. None
-  of the offline DHCP modules are wired into the current unprivileged preview
-  monitor.
+## Verdict
 
-### 2026-12-23 transport-spike update
+**No blocking errors.** This is solid, careful work and it follows the decision record closely. One real validation bug, one design trap that the tests cannot catch yet, and several smaller protocol items. Nothing here needs to be undone.
 
-The next live capture showed the UDP probe's DISCOVER on `vpn_vpngate` with
-source `192.168.1.116`, plus a matching DHCPOFFER (xid and client MAC matched)
-that the UDP socket did not consume. The simultaneous capture on `eno1` saw no
-DHCP traffic. A first interface-bound `AF_PACKET` datagram revision then
-produced no captured packets. The current transport uses `AF_PACKET` raw and
-builds the complete Ethernet/IPv4/UDP frame, with source `0.0.0.0`. The latest
-live capture confirms Discover source `0.0.0.0` and a matching Offer on
-`vpn_vpngate`, with no DHCP packets on `eno1`, but the probe still times out.
-The first raw receiver reported zero frames despite the capture. The root cause
-was applying `htons()` to Python AF_PACKET address-tuple protocol values, which
-Python converts internally. Bind and send tuples now use the host-order Ethernet
-protocol value while socket construction still uses `htons()`. The offer-only
-probe succeeds on relay `219.100.37.118`, reporting `10.240.244.238/16` from
-`10.240.254.254` with a 3600-second offered lifetime. No lease was requested or
-applied. The opt-in `--acquire-release` mode was subsequently live-tested on
-that relay: it received ACK `10.240.73.204/16` and sent DHCPRELEASE successfully
-without applying the address. The opt-in `--apply-address` mode was also
-live-tested on relay `219.100.37.118`: it applied and verified `10.240.89.118/16`,
-sent DHCPRELEASE, then removed the journaled address. It did not change the
-default route or DNS; Linux may add a connected subnet route while the address
-is present. Still outstanding are live renewal/rebind, another relay, unclean
-expiry, and integration into the installed Sentry service.
+## What matches the decision record
 
-### 2026-12-23 code and plan review update
+- `lease.py` is the shared validator; the hook now imports it. Relay IP is **mandatory** (fail closed); lifetime below 5 minutes is **rejected** (stricter than my clamp suggestion, fine) and above 24 h is clamped; subnet-overlap check is separate and injectable.
+- The hook refuses `REBOOT` and `TIMEOUT` events as stale-lease events.
+- `dhcp_packet.py`: bounded length (300 to 1500 bytes), cookie check, required end marker, truncated and **duplicate** options rejected, only the options it needs are returned, client messages encoded with strict per-type rules. I checked that SoftEther pads its own DHCP replies to `DHCP_MIN_SIZE` = 300 (`src/Mayaqua/TcpIp.h`), so the 300-byte minimum is compatible with VPN Gate hubs.
+- `dhcp_client.py`: one interface, `SO_BINDTODEVICE`, injected socket/clock/xid, offers validated *before* requesting, ACK re-validated, server-identity and address-change checks between OFFER and ACK, caps on rejected offers and ignored packets, renew (unicast), rebind (broadcast), release.
+- `dhcp_address.py`: write-ahead journal (`applying`, `active`, `releasing`), atomic write with `fsync` of file and directory, mode 0600, address applied with `valid_lft`/`preferred_lft`, address verified after applying, removal verified, recovery from any journal state.
+- `dhcp_lifecycle.py`: T1 (1/2), T2 (7/8), retries capped by expiry, NAK or rejected lease or server change removes the address, expiry removes it locally, no threads, injected clock.
+- FIX_LOG is honest: the supervisor is not yet called by the monitor, transport and capability validation is outstanding, and no live network state changed.
 
-- The one-relay live address-only apply/release result above is confirmed by
-  the user's latest run. It does not mean DHCP renewal/rebind or installed
-  service integration is complete.
-- Added read-only IPv6 adapter-address and default-route diagnostics alongside
-  IPv4 diagnostics. The preview still does not route or block IPv6; it must
-  remain unprotected/unknown until a separate explicit IPv6 policy is built.
-- Before starting a connection, Sentry now sets the app-owned SoftEther profile
-  to zero automatic retries and removes its startup-connection flag. This
-  addresses the source default of infinite retries without changing other
-  SoftEther profiles.
-- Startup cleanup now preserves an obsolete monitor when it reports a
-  state-changing action in progress. The status includes that bit and a
-  regression test confirms cleanup does not signal the process in that case.
-- Ruff coverage now includes Bugbear (`B`), pyupgrade (`UP`), and simplification
-  (`SIM`) rules, with the findings fixed. Mypy remains configured for 18 source
-  files. The full suite is now 170 passing tests.
-- `SENTRY_DESIGN.md` now chooses a group-restricted `/run` Unix socket with
-  `SO_PEERCRED` checks as the initial installed transport, with D-Bus deferred
-  unless per-action Polkit is needed. It also records idempotent write-ahead
-  undo, per-user pins keyed by authorized UID, and a package-owned systemd unit
-  for the existing SoftEther Client. The unit still needs implementation and
-  distribution validation.
-- The current open DHCP items are timed T1/T2 behavior, rebind, another relay,
-  unclean expiry, and installed-service sandbox/capability validation. The
-  built-in DHCP modules are not connected to the current preview monitor.
-- Added `--renew-once` to the manual probe so a live renewal REQUEST/ACK can be
-  checked before release without waiting for the lease T1 timer. The first
-  successful run below confirms one immediate renewal; fake-clock tests still
-  cover T1/T2 scheduling.
-- The first user's live renewal attempt applied the address but failed the
-  second overlap check because it counted the VPN adapter's own connected
-  route. DHCPRELEASE and address cleanup succeeded. The snapshot now excludes
-  only the connected route that exactly matches an address on that adapter;
-  other VPN-adapter routes and all other interfaces remain checked. The user
-  reran it successfully: renewed address `10.240.136.178/16`, received a
-  3600-second ACK, sent DHCPRELEASE, and removed the exact journaled address.
-  Timed T1/T2, rebind, other relay, and unclean expiry checks remain outstanding.
-- The installed-client management-password experiment was authorized by the
-  user, but was not run in this unattended session: the installed config is
-  root-protected and no noninteractive administrative access is available.
-  Do not substitute a `vpncmd` password on a process command line. Before the
-  experiment, prepare and verify a root-protected backup/restore procedure
-  while the user is present.
-- Source review found `PasswordSet [password]`; omitting the optional argument
-  makes the command prompt interactively. Passing the password as an argument
-  is unsafe because it is visible in process arguments. Test only the prompt
-  or another protected handoff and verify that rollback restores access.
-- `main.py` remains about 990 lines. Pause unrelated GUI features until the
-  address stage is integrated into installed Sentry; use a below-700-line
-  review target for later tested extractions.
+## Issues, in priority order
+
+### 1. Subnet-mask validation accepts an inverted mask (real bug, small fix)
+
+I ran `parse_ipv4_lease` with mask `0.0.255.255`: it is **accepted as `/16`**. Python's `ipaddress` treats that form as a host mask, so the code's check for a valid mask passes. A hostile server can therefore send a malformed mask and still get a lease accepted. Fix: parse the mask as a 32-bit integer and require contiguous leading ones (and at least `/8`, at most `/30`), reject everything else, and add `0.0.255.255` and `0.0.0.0` to the hostile-lease tests. The same applies anywhere the old hook-style `IPv4Network("0.0.0.0/<mask>")` trick still exists.
+
+### 2. The production `network_snapshot` does not exist yet, and it is a trap
+
+The client takes a `network_snapshot` callable for the overlap check, but nothing in the repo implements it outside tests (grep finds only the parameter). On every **renewal and rebind** the client re-validates the ACK with that snapshot. If the real snapshot includes the VPN adapter's own address and its connected `10.211.0.0/16` route, the renewed lease will "overlap" itself, be rejected as `subnet_overlap`, and the lifecycle will **remove the address at the first renewal** (it treats `lease_rejected` as fatal). Fake snapshots in unit tests will never show this.
+
+Required: implement the snapshot (reuse the hook's `_existing_networks` logic), **exclude the VPN adapter's own addresses and routes** (by interface), and add a test that builds the snapshot from realistic `ip -j` output containing the active VPN interface and then renews successfully.
+
+### 3. `DhcpClient` protocol details
+
+- **No retransmission.** One DISCOVER, one 8-second wait. A single lost packet fails the connection. Retry with backoff (for example sends at 0, 2, 4 seconds inside the window), reusing the same `xid`.
+- **`DHCPDECLINE` for an unwanted OFFER is not protocol-correct.** DECLINE is for an address the client received in an ACK and found unusable. For a rejected OFFER, simply do not send a REQUEST. Keep DECLINE for rejected ACKs only.
+- **Reply source is ignored** (`_source` is discarded). For unicast replies (renewals) require the source address to equal the recorded server identifier; log a warning if an OFFER/ACK arrives from a source different from its own server-identifier option.
+- **`yiaddr` fallback.** `parse_packet` uses `ciaddr` when `yiaddr` is zero. For an OFFER or ACK, a zero `yiaddr` is invalid; falling back to `ciaddr` means a renewal ACK that omits the address would compare equal to the bound address and pass. Reject OFFER/ACK with `yiaddr == 0.0.0.0`.
+- **Other clients on the same virtual hub can spoof replies.** The `xid` and MAC match only identifies the exchange; anyone on that L2 segment sees the broadcast. The existing server-identifier consistency checks are a good partial mitigation; add the source check above and log a changed server on rebind (the RFC allows another server to answer a rebind, but on an untrusted hub it should be noticed).
+- **Port 68 sharing** with the host's other DHCP clients is still unverified (the transport spike). Capture and test with NetworkManager running before relying on `0.0.0.0:68` bound to the device.
+
+### 4. Lifecycle ordering and timing
+
+- **`stop()` order is right** (remote RELEASE first, while the address and connected route still exist, then remove the address). **`start()`'s failure path is not:** it calls `address_manager.recover()` first and `client.release()` second, so the release is sent after the address and route are gone and will usually fail (reported only as a cleanup message). Where the address was applied but verification failed, release first, then recover; where it was never applied, the server lease can only expire.
+- **Lease start time.** T1/T2/expiry are measured from after `apply()` finishes. The lease actually starts when the REQUEST was sent. Capture `monotonic()` before sending the REQUEST (inside `DhcpLeaseGrant`) and compute timers from it. The difference is seconds, but expiry should be conservative.
+- **Caller obligations.** `poll()` can raise `AddressManagerError` (for example from `release()` during expiry or rejection) and `LeaseLifecycleError`; the event loop must catch them and leave the system in a defined safe state, and it must define the policy after `REJECTED`/`EXPIRED` (re-acquire, reconnect the VPN session, or surface the failure).
+- **Production capability and ownership** are still a design item: the code assumes the privileges of the future root Sentry, and `IP_COMMAND = "/usr/sbin/ip"` is still hard-coded (check it exists at start).
+
+### 5. Smaller points
+
+- `DhcpClient.release()` sends with `broadcast=False` to the server's unicast address; good, but it only works while the address is applied (same ordering point as above).
+- No DHCP client-identifier or hostname option is sent, which is good for privacy; keep it that way and say so in the docs.
+- The journal directory is created with `0o700` but an existing directory's ownership and mode are not verified; add the same owner/mode checks you wrote for `lifecycle.py` when it moves to `/var/lib`.
+- Lease rejection below 300 seconds means a hub that offers short leases will always fail. That is safe; just make sure the UI message says why.
+
+## What to do next (in order)
+
+1. **Fix the mask validation** and add the hostile-mask tests (issue 1).
+2. **Write the real `network_snapshot`** excluding the VPN adapter, with a realistic-output renewal test (issue 2).
+3. **Protocol fixes**: DISCOVER retransmission, no DECLINE for offers, source check, reject zero `yiaddr` (issue 3).
+4. **Lifecycle fixes**: release-before-recover ordering and request-time lease start (issue 4).
+5. **Transport spike on your machine** (the open item in FIX_LOG): with NetworkManager running, connect to a relay and run one real acquire through `DhcpClient` against the live hub, apply with `DhcpAddressManager`, ping the gateway through the interface, force a renewal (temporarily scale the timers in a test harness rather than waiting 30 minutes), release, and capture on `eno1` to confirm no DHCP packets left the physical interface. Record which capabilities were actually required.
+6. **Run a controlled live test of `valid_lft` expiry** (kill the process after apply and confirm the kernel removes the address when the lifetime ends; use a short lifetime in a test harness only).
+7. Then proceed to the integration step (WP4): call the lifecycle from the monitor behind a feature flag, with the distinct outcomes `no_session`, `no_adapter`, `dhcp_timeout`, `dhcp_nak`, `lease_rejected`, `address_applied`, and keep the UI at "connected, routing unverified".
+
+---
+
+# Review of commits `822ed38` and `67da350` (2026-12-23): live DHCP validation, packet transport, doc updates
+
+Method: fetched `67da350`, ran the suite myself (**170 tests pass, `ruff` clean, `mypy` clean on 18 files**), read the full FIX_LOG additions, the diffs for `dhcp_client.py`, `dhcp_packet.py`, `monitor.py`, `lifecycle.py`, `dhcp_lifecycle.py`, the roadmap and `SENTRY_DESIGN.md` changes, and the `dhcp_client.py` transport code in full. I did not run anything live; the live results below are the ones you recorded in FIX_LOG. I did not read `HANDOFF.md` or `manual_dhcp_transport_probe.py` line by line.
+
+## Verdict
+
+**No blocking errors, and this is the most valuable stretch of work so far because it replaced assumptions with live evidence.** The docs are accurate: they keep saying "not run live", "manual probe", "immediate renewal only", and "no route or DNS changed". Several of my earlier warnings were confirmed by your own tests, and one of my claims was wrong; both are below. The remaining issues are mostly the unfinished items from my previous review plus one new hang risk in the packet transport.
+
+## Where I was right and where I was wrong
+
+- **Wrong: "SoftEther pads DHCP replies to 300 bytes."** I read `DHCP_MIN_SIZE = 300` in `src/Mayaqua/TcpIp.h` and the padding code in `Virtual.c`, and told you your 300-byte minimum was compatible. Your capture showed a valid **290-byte** OFFER from a VPN Gate relay, so the decoder rejected real replies and the first probe timed out. You found it with a live capture and fixed it (`DHCP_MIN_REPLY_BYTES`, with tests for the observed 290-byte offer and a minimal NAK). Lesson recorded: reading the server source is not a substitute for the capture, and the relay may not run the stock virtual DHCP code path. Keep decoder bounds as loose as the protocol allows and validate the *fields*, not the padding.
+- **Right: the self-overlap trap.** I predicted that the production snapshot would see the VPN adapter's own connected route and reject its own renewal. Your first live `--renew-once --apply-address` hit exactly that (`10.240.0.0/16` on `vpn_vpngate`). The fix, excluding only the target adapter's connected route when it exactly matches one of its own addresses and keeping every other route in the overlap check, is the right narrow fix.
+- **Resolved: the capability question.** The built-in client now needs `AF_PACKET`, which needs **`CAP_NET_RAW`** (the root Sentry will have it; put it in the unit's capability list explicitly with `CAP_NET_ADMIN`). The UDP/68 route failed live: the Discover left with the physical LAN address as source (`192.168.1.116`) and the Python socket never received the offer. Moving to interface-bound packet sockets with source `0.0.0.0` was necessary, not just a preference.
+
+## What is good
+
+- Live evidence recorded for: offer-only probe, full ACK and release, address apply and exact removal, immediate renewal on **two relays**, and a capture showing **no DHCP packets on `eno1`**. Each stage is a separate opt-in probe mode (`--acquire-release`, `--apply-address`, `--renew-once`), which is exactly how risky changes should be validated.
+- The `AF_PACKET` byte-order bug (protocol number converted twice) was found and explained precisely in the log.
+- `AccountRetrySet /NUM:0` and `AccountStartupRemove` are now part of the connect batch, so a failed GUI attempt cannot keep retrying in the background or auto-connect at boot. Correct and well documented.
+- IPv6 adapter-address and default-route diagnostics are read-only and clearly labeled as not protection.
+- `action_in_progress` now protects an old monitor from being killed mid-request; the lifecycle code requires a version-checked `gui_process_alive` before terminating.
+- `SENTRY_DESIGN.md` decisions now match the earlier discussion: group-restricted Unix socket with `SO_PEERCRED` and per-request UID checks, per-user pins keyed by UID, a write-ahead idempotent undo journal, built-in DHCP, and a package-owned `softether-vpnclient.service` unit. It also records that `PasswordSet` with an argument would expose the password in the process list.
+- Tooling: ruff now includes Bugbear/pyupgrade/simplify rules; mypy covers 18 files including the monitor and DHCP modules.
+
+## Open issues (the transport code is new; items 1 to 3 are the ones to fix first)
+
+1. **The packet receiver can hang past its deadline (new).** `DhcpClient._receive` computes a deadline and sets a socket timeout for each call, but `_LinuxPacketSocket.recvfrom` contains its own `while True` loop that silently discards every frame that is not DHCP. That inner loop never checks the deadline or counts frames. On a shared virtual hub, other clients' IPv4 broadcast traffic (or a hostile member) arriving more often than the timeout keeps the loop alive indefinitely, so an acquire, renew or release can block Sentry's request thread. Fix: pass the deadline into the transport (or make it return control to `_receive` after every frame), add a frame-count cap, and add a test that feeds endless non-DHCP frames and expects a timeout.
+2. **Subnet-mask validation still accepts an inverted mask.** I re-ran it: `0.0.255.255` is **accepted** (parsed as `/16`); `255.0.255.0` and `0.0.0.0` are correctly rejected. `lease.py` was not changed in these commits. Parse the mask as a 32-bit integer and require contiguous leading ones, then add the hostile-mask tests.
+3. **No DISCOVER retransmission.** One DISCOVER and one 8-second wait; a single lost frame fails the connection. Retry with backoff inside the window, same `xid`.
+4. **`DHCPDECLINE` is still sent for an unwanted OFFER.** DECLINE belongs only after an ACK you cannot use. For a rejected OFFER simply do not send a REQUEST.
+5. **Reply source is ignored** (`_source` discarded). Require the source address of renewal replies to equal the recorded server identifier, and log when an OFFER's source differs from its own server-identifier option. Also log a changed server on rebind.
+6. **`yiaddr == 0` falls back to `ciaddr`** in `parse_packet`. An OFFER or ACK with no `yiaddr` is invalid; reject it instead of reusing the client's own address.
+7. **Unicast frames use a broadcast destination MAC.** The raw sender always writes `ff:ff:ff:ff:ff:ff` even for renewals and releases to the server's unicast IP. It works on the observed hubs, but it is non-standard and makes your renewal visible to every client on the hub. Resolve the server's MAC from the OFFER's source MAC (the cooked receive socket exposes it) and use it for unicast messages.
+8. **Lifecycle timing and ordering (from last review, unchanged):** timers start after `apply()` rather than when the REQUEST was sent, and `start()`'s failure path still removes the address before sending DHCPRELEASE. `stop()` has the right order.
+9. **The probe is a manual tool inside the `sentry` package.** Make sure packaging does not install it as an executable entry point for ordinary users, and that it can never be invoked through the Sentry API.
+
+## Important consequence for the lockdown design
+
+`AF_PACKET` raw sends **bypass netfilter's output hooks**, and the cooked receive socket sees frames **before** the firewall's input chain. That is good news: the DHCP exchange on `vpn_vpngate` will keep working under a default-drop firewall without any DHCP exception rules, so lockdown does not need to open UDP 67/68 on the tunnel interface. It also means the firewall will *not* protect against anything Sentry itself sends over packet sockets, so keep that code path minimal and reviewed.
+
+## Where the project actually stands
+
+- **The GUI's Connect button still produces no usable network.** `monitor.py` contains no reference to the DHCP modules (I grepped). The built-in client, address journal and lifecycle supervisor are validated by the manual probe only. A user clicking Connect gets a SoftEther session with no address, no routes and no DNS, exactly as before.
+- Live-verified: offer, ACK, release, address apply and exact removal, immediate renewal, on two relays. **Not verified:** timed T1/T2 behavior, rebind, unclean expiry (`valid_lft` removal after a crash), a third relay, the installed service's sandbox and capabilities, and any behavior with NetworkManager actively managing a different interface at the same time.
+- Not started: relay host route, default routing through the tunnel, DNS, egress verification, route/link watcher, root service, firewall lockdown.
+
+---
+
+# Recommended path to a complete VPN, then the lockdown
+
+## A. Finish and harden the DHCP stage (small, do first)
+
+1. Fix open issues 1 to 6 above (receiver deadline, mask, retransmit, no decline for offers, source check, `yiaddr`), each with a failing test first.
+2. Ordering/timing fixes (issue 8) and unicast MAC (issue 7).
+3. Outstanding live checks with a **scaled-timer harness** (inject the clock so T1/T2 happen in seconds rather than 30 minutes): timed renewal, rebind, NAK, server vanishing, unclean expiry with a short `valid_lft`, a third relay, and a capture on `eno1` for each.
+
+## B. Integrate address handling into the connect flow (WP4)
+
+4. Correlate the SoftEther adapter with its OS interface instead of using `vpn_vpngate` as a constant.
+5. After "Session Established", run the lifecycle supervisor in the monitor behind a feature flag. Report distinct outcomes: `no_session`, `no_adapter`, `dhcp_timeout`, `dhcp_nak`, `lease_rejected`, `address_applied`, plus a gateway-reachability result (ping through the interface).
+6. On disconnect, failed connect, expiry, rejection, and crash recovery: send RELEASE first, then remove only the journaled address.
+7. New GUI phases (for example "connected, no address", "connected, address only"), protocol bump, and the dashboard still labeled "routing unverified".
+
+## C. Root Sentry service skeleton (before routes and firewall)
+
+Neither routes nor firewall rules can be managed safely from the per-user prototype. Build, in this order:
+8. `softether-sentry.service` as root with a group-restricted socket in `/run/softether-sentry/` (mode `0660`, dedicated group), `SO_PEERCRED` plus per-request UID authorization, fixed absolute paths, a root-owned state directory for the journal and pins, and a minimal capability set (`CAP_NET_ADMIN`, `CAP_NET_RAW`; add others only when a test proves they are needed).
+9. The package-owned `softether-vpnclient.service` unit and Sentry control of it through systemd.
+10. The management-password experiment from the design doc (prompt-based handoff, never an argument), then move account setup and connection to the protected interface.
+11. Move the existing actions onto the service one at a time, keeping the message schema and tests.
+
+## D. Make the tunnel carry the traffic
+
+12. **Relay host route** before anything else: record the physical route (`ip -j route get <relay>`), add `<relay>/32` via the physical gateway, journal it.
+13. **Tunnel default**: two routes, `0.0.0.0/1` and `128.0.0.0/1` via the lease's gateway on the tunnel interface, never deleting the original default; verify with `ip route get` for a public address and for the relay; roll back from the journal.
+14. **DNS**: apply to the tunnel interface through `resolvectl` (`dns`, `domain '~.'`), flush caches, revert on disconnect; decide relay DNS versus a resolver you choose; report "DNS not managed" on unsupported setups.
+15. **IPv6**: decide and implement either routing through the tunnel or blocking. VPN Gate relays are IPv4-only in practice, so the expected answer is block.
+16. **Egress and MTU verification**: bind a check to the tunnel interface, compare the observed public address with the pre-connect one, verify a DNS lookup through the tunnel, test a large packet path and set MSS clamping or MTU if needed. Only after this passes does the UI leave "routing unverified".
+17. **Route/link watcher** (netlink or `ip monitor`): re-assert the relay route when the physical network changes, detect tunnel or adapter loss, reconnect with backoff.
+
+## E. Lockdown (kill switch): design for "VPN drops, everything stops, tell the user"
+
+Goal as you stated it: all traffic goes through the VPN; if the VPN server disconnects, **all other traffic is blocked**, and the user is told the VPN is disconnected. The key design principle: **routes alone cannot do this.** When the tunnel interface disappears, its routes disappear and the normal default route on `eno1` takes over, so traffic leaks. Only a firewall policy that stays in the kernel independently of the tunnel and of any user-space process enforces "stop".
+
+### E.1 Firewall shape (nftables, Sentry-owned table)
+
+- One dedicated table, `table inet softether_sentry`, covering IPv4 and IPv6 with a **drop policy** in its own base chains (`output`, `input`, `forward`). Because other tables (UFW, firewalld, Docker) are evaluated independently and a verdict of `drop` in any of them wins, our table can only *add* restrictions. That is the right property for coexistence: it never touches their rules. (The limit: we cannot override *their* drops, so a user firewall that blocks the relay will block the tunnel; Sentry must report that rather than fight it.)
+- Allowed while locked, and nothing else:
+  - loopback;
+  - traffic to and from the **tunnel interface** (the correlated adapter name);
+  - outbound **TCP to the relay IP and SoftEther port** (and the matching replies) so the tunnel can be established or re-established. Optionally restrict this to `meta skuid 0` so only the root `vpnclient` can use the bootstrap path, not user processes;
+  - optionally, DHCP on the *physical* interface so the machine can keep its local lease (a user setting, default on);
+  - optionally, the local subnet (a user setting, default **off**, because LAN access is a deliberate exception).
+- IPv6 has no exceptions except loopback and the tunnel; **forwarded traffic** (containers, VMs, hotspot) is dropped; say so in the UI because it surprises users.
+- A sketch (untested, interface and addresses are placeholders; generate it from a fixed template with validated values, never from free-form strings):
+
+```
+table inet softether_sentry {
+  chain output {
+    type filter hook output priority filter; policy drop;
+    oifname "lo" accept
+    oifname "vpn_vpngate" accept
+    meta skuid 0 ip daddr 219.100.37.118 tcp dport 443 accept
+    udp sport 68 udp dport 67 accept          # optional: physical DHCP
+  }
+  chain input {
+    type filter hook input priority filter; policy drop;
+    iifname "lo" accept
+    iifname "vpn_vpngate" accept
+    ip saddr 219.100.37.118 tcp sport 443 ct state established accept
+    udp sport 67 udp dport 68 accept          # optional: physical DHCP
+  }
+  chain forward { type filter hook forward priority filter; policy drop; }
+}
+```
+
+  The relay rule deliberately does not name the physical interface, so Wi-Fi/Ethernet changes do not break reconnection. Check it with `nft -c -f` before loading and load it as one atomic transaction.
+
+### E.2 State machine and order of operations
+
+| State | Firewall | What the user sees |
+|---|---|---|
+| Protection off | none of ours | "Unprotected" |
+| Locked, connecting | table loaded, only bootstrap allowed | "Lockdown on. VPN not connected. Internet blocked." |
+| Protected | same table; tunnel carries traffic, verified | "VPN connected. Internet protected via [relay]." |
+| VPN lost | table unchanged (this is the point) | **"VPN disconnected. All network traffic is blocked."** with Reconnect, Choose another server, Release protection |
+| Released | table deleted (ours only) | "Protection released. Internet is unprotected." |
+
+Order: **load the lock first**, then connect, then address, relay route, tunnel default, DNS, verify, and only then report "Protected". Never remove the lock automatically. Release is a separate, explicit, confirmed action that deletes only Sentry's table.
+
+### E.3 Survive failures, including Sentry's own
+
+- **GUI crash or exit:** nothing changes; rules live in the kernel. The next GUI start asks Sentry for state and shows the blocked banner.
+- **Sentry crash or restart:** rules persist; on start Sentry **adopts** the existing table (matches by table name and journal entry), verifies it matches the expected ruleset, and never opens traffic as a side effect of starting.
+- **`vpnclient` restart or tunnel loss:** the lock stays; Sentry reconnects with backoff to the same relay.
+- **Someone flushes the ruleset** (some distributions' `nftables.service` begins with `flush ruleset`, and some tools run it on reload): the lock would vanish. Sentry should (a) re-verify the table on a timer and on netlink events and reapply it, reporting "protection uncertain" in the gap, and (b) evaluate the nftables **`owner`** table flag (newer kernels and `nft` versions), which makes the table untouchable by other processes' `flush ruleset`. Check version support and the exact `persist` semantics on your target kernels before relying on it.
+- **Reboot:** by default the lock is gone. Provide an opt-in **"always-on" mode**: a tiny blocking-only ruleset loaded early in boot by a systemd unit ordered before the network comes up, so the machine never has unprotected network between boot and the VPN. State this choice clearly in the UI, because it makes an unconfigured laptop appear to have no network at all.
+- **Relay dies:** the machine stays blocked. The user chooses another relay explicitly; Sentry adds *that* relay's IP to the allow rule (and removes the old one). The catalog cannot be refreshed while locked except through a working tunnel, so the cached list is used, which the docs already state. A user-configured failover list is optional and widens the bootstrap hole, so it must be an explicit setting.
+
+### E.4 Telling the user
+
+- Sentry pushes a `vpn_lost` event to the GUI over the socket; the GUI shows a prominent, persistent banner and tray state, wording as in the table, plus a desktop notification.
+- **If the GUI is not running**, the user would just see a dead network with no explanation. The root Sentry should notify logged-in users through logind and their session bus (root can address `/run/user/<uid>/bus`), and also write to the journal. Prototype this early; it is the difference between a kill switch and a mysterious outage.
+- A command-line fallback (`softether-sentryctl status` and `release`) and a documented emergency step (`nft delete table inet softether_sentry`, run as root) so nobody gets locked out.
+
+### E.5 Safety valves while developing
+
+- Never enable lockdown from the per-user prototype; it needs the root service.
+- In development builds give the lock a **dead-man timer**: automatically release after a few minutes unless the developer confirms. Test first in a **network namespace or VM**, not on your daily machine.
+- Add a hidden "release all" path that does not depend on the GUI or on network access.
+
+### E.6 Tests for lockdown
+
+- Golden-text tests of the generated ruleset and strict validation of every substituted value (IPv4 literal, port integer, interface name regex).
+- Netns tests: with the lock loaded and the tunnel interface removed, assert that **no packet reaches the physical interface** except the bootstrap traffic; assert that pre-existing UFW or firewalld tables are byte-for-byte unchanged after load and after release; assert adoption after killing and restarting Sentry; assert reapplication after `nft flush ruleset`.
+- The leak harness from the earlier section: packet capture on the physical interface during connect, steady state, tunnel loss, reconnect, suspend/resume, network switch, and reboot with always-on mode.
+
+### E.7 Where lockdown fits in the order
+
+The *blocking-only* ruleset does not depend on routes, DNS or verification, so it can be built and tested in a namespace as soon as the root service skeleton (section C) exists, in parallel with section D. What must wait for D is the **"Protected" claim** and the *automatic* lock-before-connect flow, because the lock must never be applied before the connect path knows how to open the tunnel through it. Do not call the product protected until egress, DNS, IPv6 and the loss-of-tunnel tests all pass; until then keep the wording "connected, routing unverified".
+
+## F. Suggested order of work
+
+1. Fix the DHCP transport items (A), then finish the live checks.
+2. Integrate the address stage into connect (B).
+3. Root Sentry service skeleton (C); develop the lockdown ruleset module and its netns tests in parallel.
+4. Routes, DNS, IPv6 policy, verification, watcher (D).
+5. Lockdown integration, notification path, always-on option, leak harness (E).
+6. Packaging, then an independent security review before any "protected" wording.
+
+---
+
+# Findings from a live `AccountStatusGet` (2026-12-23, relay `219.100.37.104:443`)
+
+Source: output you pasted from `/usr/local/vpnclient` (`vpncmd` 4.44 build 9807; `vpnclient` runs as root with working directory `/root`, `hamcore.se2` lives beside the binaries in `/usr/local/vpnclient`).
+
+What it shows:
+- Session established; one TCP connection; server is SoftEther VPN Server **4.32 build 9729**; compression off; QoS off.
+- **Encryption: `AES128-SHA`.** That is an RSA-key-exchange CBC suite with no forward secrecy. Acceptable for a throwaway public relay (the relay operator is already trusted with the traffic), but not what you want for a server you control. For custom profiles, expose cipher selection (`AccountCipherSet` in `vpncmd`; verify the exact name and options on your build) and recommend an ECDHE/AEAD suite on your own server.
+- **UDP Acceleration is Supported: Yes, Active: Yes.** The data path is partly UDP to the relay, not just the TCP 443 connection.
+- Adapter counters: outgoing unicast packets **0**, outgoing broadcast **29**, incoming unicast **13**. Consistent with "link up, nothing configured": only broadcasts leave the adapter and no normal traffic flows through it.
+
+## Consequences for the lockdown design (correction to my earlier sketch)
+
+My nftables sketch allowed only **TCP to the relay IP and port**. With UDP acceleration active, that rule set would drop the UDP data path. SoftEther would probably fall back to the TCP connection, but the behavior would be unpredictable and slower. Decide explicitly, per profile:
+1. **Disable UDP acceleration** for the app-managed profile (check `AccountDetailSet`/`AccountCreate` help for the exact option on your build) so the firewall only needs TCP to the relay. This is my recommendation for the first lockdown version: fewer holes, predictable rules, and it matches the Windows client's route-tracking code, which has to add extra host routes for the NAT-T/UDP peer when acceleration is on.
+2. Or **allow UDP to the relay IP** (any port, because the acceleration port is negotiated) and add the matching host route. More performance, a wider bootstrap hole.
+
+Either way, record the choice in `SENTRY_DESIGN.md`, and make the lockdown tests assert that no UDP leaves the physical interface except to the relay when option 2 is chosen.
+
+## A safe way to prove the data path before touching the system default route (proposed, not yet implemented)
+
+Today no command can prove traffic crosses the tunnel, because the probe applies and removes the address in one run. Add a `--hold SECONDS` mode to `manual_dhcp_transport_probe.py` that keeps the validated address (journaled, with `valid_lft` set) until the timer ends or Ctrl-C, then releases and cleans up as it does now.
+
+While it holds, use **source-based policy routing**, which affects only traffic that originates from the VPN address and leaves your main default route alone (untested sketch; substitute the real address and gateway):
+
+```bash
+VPNADDR=10.239.x.y            # address printed by the probe
+GW=10.239.254.254             # server/gateway from the lease
+sudo ip route add default via $GW dev vpn_vpngate table 100
+sudo ip rule add from $VPNADDR lookup 100
+curl --interface $VPNADDR http://1.1.1.1/cdn-cgi/trace    # 'ip=' should be the relay's public address, not yours
+ip route get 1.1.1.1 from $VPNADDR
+# cleanup
+sudo ip rule del from $VPNADDR lookup 100
+sudo ip route del default table 100
+```
+
+Why this is safe and informative: the relay's own packets still use the main table (no loop), your normal traffic is untouched, and a changed `ip=` value in the trace proves the relay is carrying and NATing the traffic. Also compare `Outgoing Data Size` and unicast packet counters in `AccountStatusGet` before and after. Remember that `1.1.1.1` is a third-party service; use it only as a test.
+
+This experiment is exactly the first half of the route stage (WP6): it checks the gateway, NAT, and MTU behavior of the relay before Sentry takes responsibility for system routes. Record the results in FIX_LOG.
+
+---
+
+# Review of commits `8199dc2` … `21f0c53` (2026-12-24): managed Sentry service, DHCP in the connect path, route planner
+
+Method: fetched `21f0c53` (14 commits, 39 files, +2,602/-152), ran the suite myself (**242 tests pass, `ruff` clean, `mypy` clean on 21 files**), and read `system_service.py`, `systemd/softether-sentry.service`, `route_plan.py`, the `monitor.py`, `lease.py`, `dhcp_client.py` and `dhcp_packet.py` diffs, the `network_session.py` poll/stop paths, and the FIX_LOG, ROADMAP and SENTRY_DESIGN changes. I did not read the GUI/controller diffs in detail or `HANDOFF.md`, and I ran nothing live.
+
+## Verdict
+
+**No blocking errors, and this is the biggest step so far:** a root-owned managed Sentry now exists, the DHCP lifecycle is wired into Connect/Disconnect, and a manual live run on your host acquired and applied `10.239.96.44/16` through it and removed the address on disconnect. The docs remain accurate ("one host", "not packaged", "no route, DNS or firewall"). The issues below are about robustness, a few items carried over from earlier reviews, and what must exist before routes are applied.
+
+## What is good
+
+- **Adapter name correction.** You found that `NicGetSetting` is unsupported on Linux (SoftEther error 33), confirmed it in the source, and switched to Cedar's naming rule (`vpn_` plus the lowercased adapter name, truncated to 15 characters) with a link-up check. A real example of a live test beating an assumption. The socket version was bumped so a stale monitor could not be reused.
+- **Fail-closed managed startup.** Recovery must leave the DHCP owner idle before the socket is exposed; a failure removes only the socket the process created and exits non-zero with the reason on stderr (journal). Orderly stop releases the lease and removes the exact journaled address before closing the socket.
+- **Authorization.** Per-request check of `SO_PEERCRED` UID against current group membership, root allowed, errors in lookup treated as "unauthorized". The socket is created inside a `0750 root:softether-sentry` directory and only chowned/chmod'ed `0660` after recovery succeeds, so there is no window where it is reachable.
+- **Serialization.** One reentrant lock across start, poll, stop and recovery, with a test proving stop waits for an in-flight poll.
+- **Disconnect order is right:** DHCP release and address removal happen before `AccountDisconnect`. Reconnecting to a different relay cleans the old lease first and aborts if cleanup fails.
+- **Route planner** is pure and strict: usable-unicast IPv4 checks, valid interface names, physical and tunnel interfaces must differ, lease prefix `/8`–`/30`, relay must not lie inside the lease subnet, gateway must be inside the subnet and not the network or broadcast address. The relay pin plus two `/1` routes is the right shape, and the existing default route is preserved.
+- **DHCP router option** is now requested, bounds-checked, validated against the subnet, and retained across renewals that omit it.
+- **Unit tests for the systemd unit** (capabilities, `AF_NETLINK`, `AF_PACKET`, search path) and a regression test for standalone `monitor.py --help`.
+
+## Issues, highest priority first
+
+1. **`vpnclient` may live and die with Sentry.** If the managed service starts `vpnclient`, the daemon runs inside `softether-sentry.service`'s cgroup and sandbox. With default `KillMode=control-group`, `systemctl restart softether-sentry`, a crash followed by `Restart=on-failure`, or a package upgrade will kill the VPN client and drop the session. The sandbox (`ProtectSystem=strict`, bounded capabilities, restricted address families, `NoNewPrivileges`) also applies to a daemon that was not designed for it. Check with `systemctl status softether-sentry` (look for `vpnclient` under the CGroup tree). The design document already says a package-owned `softether-vpnclient.service` is the answer; make that decision real before routes depend on a long-lived session. As a stopgap, `KillMode=process` in the Sentry unit avoids killing the client, but a separate unit is cleaner.
+2. **The DHCP session is not tied to the SoftEther session.** The lease lifecycle runs on its own timers. If the relay drops the VPN session, the adapter keeps its address until a renewal fails and the lease expires. Nothing reconciles "SoftEther says disconnected" with "DHCP says active". Add a reconciliation step in the status path: when the profile reports not connected while the DHCP owner is active, stop the DHCP session (remote release will fail with no path, so skip it) and remove the journaled address, and emit a `vpn_lost` event. The same event is what the lockdown stage needs.
+3. **Lifecycle failure leaves state behind.** `DhcpNetworkSession.poll()` catches lifecycle, address-manager and OS errors, sets the phase to `failed`, and clears its handles. The applied address then remains until `valid_lft` expires, and `stop()` has no lifecycle to work with. Make the failed phase actively retry address removal (or remove immediately), keep the journal entry until removal succeeds, and surface "needs attention" until it does. Also consider whether a failed lease should end the SoftEther session when the user selected a protected mode (see issue 6).
+4. **Mask validation still accepts an inverted mask.** I re-ran it on this commit: `255.255.0.0` accepted (correct), **`0.0.255.255` accepted as `/16` (wrong)**, `255.0.255.0` and `0.0.0.0` rejected. `lease.py` gained only the gateway validator in this range. Fix by parsing the mask as a 32-bit integer and requiring contiguous leading ones.
+5. **Transport items from the previous review are not in this diff:** receiver loop that can outlast its deadline on a busy hub, no DISCOVER retransmission, `DHCPDECLINE` for unwanted offers, reply source ignored, `yiaddr == 0` falling back to `ciaddr`, unicast frames sent to a broadcast MAC, lease timers measured from after apply, and `start()` releasing after recovery. Treat them as still open; the first one (a hang in the managed root process) matters more now that the code runs in the service.
+6. **DHCP failure leaves a connected session with no address.** The connect response is `ok: true` with a `dhcp_status` detail when DHCP fails, and the SoftEther session stays up. That is honest for development. For any mode that promises protection, a session without an address must fail closed (disconnect and report), because it silently carries no traffic.
+7. **Unit hardening can go further** (all low risk; verify with `systemd-analyze security softether-sentry`): `ProtectKernelModules=yes`, `ProtectKernelLogs=yes`, `ProtectClock=yes`, `ProtectHostname=yes`, `RestrictRealtime=yes`, `RestrictNamespaces=yes`, `SystemCallArchitectures=native`, and `DevicePolicy=closed` with `DeviceAllow=/dev/net/tun rw` if `vpnclient` stays in this unit. Record the resulting exposure score in FIX_LOG. Also note that `ReadWritePaths=/usr/local/vpnclient` gives the service write access to the directory containing the SoftEther executables; in the package, separate configuration and logs from binaries.
+8. **Route planner gaps before it is applied:** it needs a companion that captures the physical route (`ip -j route get <relay>`), handles an on-link relay (no gateway), validates that the captured gateway is not inside the VPN subnet, and returns an ordered step list (relay route first, tunnel routes second) with the reverse order for rollback. IPv6 has no plan yet; the doc's rule ("route it through the VPN or block it") needs an implementation choice.
+9. **Unconfirmed in the docs (the docs say so honestly):** remote `DHCPRELEASE` on disconnect is not separately confirmed. Check `journalctl -u softether-sentry -n 100` for the release line, or capture on the adapter during a disconnect.
+
+## Where the project stands now
+
+- **Works and is live-verified once:** session established, adapter identified, DHCP lease acquired and applied by the managed root Sentry, address removed on disconnect.
+- **Not implemented:** relay host route application, tunnel default routes, DNS, IPv6 handling, egress verification, tunnel-loss reconciliation and reconnect, firewall lockdown, packaging.
+- **So the VPN still does not carry your traffic.** The next code is the route stage; the managed service it needs now exists.
+
+## Recommended next steps (in order)
+
+1. **Small fixes first (a day):** inverted-mask validation; receiver deadline and frame cap; DISCOVER retransmission; no DECLINE for offers; source check and `yiaddr` strictness; release-before-recover ordering. Each gets a failing test first.
+2. **Decide `vpnclient` ownership** (issue 1): check the cgroup, then either add `KillMode=process` as a stopgap or create the separate unit.
+3. **Add tunnel-loss reconciliation** (issue 2) with a `vpn_lost` event, and make failed DHCP cleanup retry (issue 3).
+4. **Live checks that are still cheap:** `kill -9` the Sentry process and confirm the restart removes the journaled address; confirm the release line in the journal; one more relay for a genuinely different third result.
+5. **Build the route stage (WP6) in the managed Sentry, off by default behind an explicit setting:**
+   - `route_apply.py` captures the physical route, builds the plan, and applies with a write-ahead journal entry per route (`ip route replace`), relay route first, then the two `/1` routes.
+   - Verify with `ip route get` for a public address (must use the tunnel) and for the relay (must use the physical interface); roll back automatically on any failure, on disconnect, on tunnel loss, and on startup recovery.
+   - For the first live tests, give it a **dead-man timer** that removes the routes after a few minutes unless confirmed, so a mistake cannot strand your network.
+   - Tests: fake command runner, partial-failure rollback, journal replay after a crash, planner/journal agreement.
+6. **DNS (`resolvectl`), IPv6 policy, egress and MTU verification** (the checks listed in the earlier sections). Only then may the UI leave "routing unverified".
+7. **Lockdown module in parallel** (design in the earlier section): the blocking-only nftables ruleset and its network-namespace tests do not depend on routes or DNS, and the managed root service now exists. Remember the UDP acceleration correction: either disable UDP acceleration for the profile or allow UDP to the relay.
+8. **Tunnel watcher and reconnect policy**, then **packaging** once the connection path is complete (your own roadmap already defers packaging).
+
+## Answer to "I want the VPN to work"
+
+Steps 1 to 5 are the shortest path to a working, reversible VPN that carries your traffic, with a rollback and a safety timer. Steps 6 and 7 turn it into one you can trust when the tunnel fails. The route stage is the next piece of code worth writing.

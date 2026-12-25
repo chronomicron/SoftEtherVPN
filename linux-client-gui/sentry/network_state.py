@@ -101,6 +101,7 @@ def network_snapshot(
     *,
     runner: Callable[[Sequence[str]], Any] = _run_ip,
     ip_command: str = IP_COMMAND,
+    ignore_sentry_tunnel_routes: bool = False,
 ) -> tuple[ipaddress.IPv4Network, ...]:
     """Read other interfaces' IPv4 subnets and non-default routes."""
     address_result = runner([ip_command, "-j", "-4", "address", "show"])
@@ -146,6 +147,13 @@ def network_snapshot(
             continue
         if not isinstance(destination, str):
             raise OSError("The ip utility returned an invalid route destination.")
+        if (
+            ignore_sentry_tunnel_routes
+            and route.get("dev") == interface
+            and str(route.get("protocol", route.get("proto", ""))) == "200"
+            and destination in {"0.0.0.0/1", "128.0.0.0/1"}
+        ):
+            continue
         try:
             parsed_network = ipaddress.ip_network(destination, strict=False)
         except ValueError as exc:

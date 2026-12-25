@@ -39,10 +39,13 @@ def parse_ipv4_lease(
         raise LeaseValidationError("invalid_relay", "VPN relay address is invalid.") from exc
 
     try:
-        mask_network = ipaddress.IPv4Network(f"0.0.0.0/{subnet_mask_text}")
-        prefix = mask_network.prefixlen
+        mask_value = int(ipaddress.IPv4Address(subnet_mask_text))
     except (ipaddress.AddressValueError, ipaddress.NetmaskValueError) as exc:
         raise LeaseValidationError("invalid_lease", "IPv4 subnet mask is invalid.") from exc
+    inverse_mask = (~mask_value) & 0xFFFFFFFF
+    if inverse_mask & (inverse_mask + 1):
+        raise LeaseValidationError("invalid_lease", "IPv4 subnet mask is not contiguous.")
+    prefix = mask_value.bit_count()
     if not 8 <= prefix <= 30:
         raise LeaseValidationError("invalid_lease", "IPv4 prefix must be between /8 and /30.")
 

@@ -34,8 +34,8 @@ class ServerBrowserPanelTests(unittest.TestCase):
         self.assertIn(("search", "Tokyo"), events)
         self.assertTrue(any(event[0] == "sort" for event in events if isinstance(event, tuple)))
         self.assertIn(("tab", 0), events)
-        self.assertEqual(panel.country_tree.columnCount(), 5)
-        self.assertEqual(panel.favorite_tree.columnCount(), 5)
+        self.assertEqual(panel.country_tree.columnCount(), 7)
+        self.assertEqual(panel.favorite_tree.columnCount(), 7)
         panel.close()
 
     def test_populates_country_tree_and_shows_empty_filter_state(self):
@@ -70,17 +70,24 @@ class ServerBrowserPanelTests(unittest.TestCase):
             "",
             favorites_view=True,
             listed_server_keys={listed.key},
+            active_server_ip=missing.ip,
+            favorite_labels={listed.key: "Shizuoka", missing.key: "Kyoto"},
         )
 
         country = panel.favorite_tree.topLevelItem(0)
         listed_row = country.child(0)
         missing_row = country.child(1)
         self.assertEqual(listed_row.text(0), "✓  listed")
-        self.assertEqual(missing_row.text(0), "○  missing")
+        self.assertEqual(missing_row.text(0), "● CONNECTED · ○  missing")
+        self.assertEqual(listed_row.text(1), listed.ip)
+        self.assertEqual(listed_row.text(2), "Shizuoka")
+        self.assertEqual(missing_row.text(1), missing.ip)
+        self.assertEqual(missing_row.text(2), "Kyoto")
         self.assertEqual(listed_row.foreground(0).color().name(), "#62d98c")
-        self.assertEqual(missing_row.foreground(0).color().name(), "#aab4c3")
+        self.assertEqual(missing_row.foreground(0).color().name(), "#7cc7ff")
         self.assertIn("Found in the latest server list", listed_row.toolTip(0))
         self.assertIn("Not in the latest server list", missing_row.toolTip(0))
+        self.assertIn("Currently connected to this server", missing_row.toolTip(0))
         panel.close()
 
 
