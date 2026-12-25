@@ -1,5 +1,17 @@
 # Linux Client GUI Fix Log
 
+## 2026-12-24 — Add a custom RJ45-plug app icon
+
+- Added `linux-client-gui/assets/softether-gui-icon.png`, a generated square
+  photorealistic RJ45 plug illustration based on the user's reference image.
+  Replaced the first neon-outline concept after review with a lighter treatment,
+  then removed the background entirely at the user's request. The current PNG
+  uses transparent alpha and has no glowing border.
+- Set the icon on the Qt application and main window. Desktop launcher and tray
+  icon integration remain packaging work.
+- Added an image-load test. Visual fit at launcher and tray sizes still needs
+  the user's review.
+
 ## 2026-12-24 — Validate managed DHCP address cleanup on disconnect
 
 - After the user disconnected the remote VPN session, `vpn_vpngate` showed

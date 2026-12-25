@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QThread, Qt, QStandardPaths, QTimer, Signal
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -85,6 +86,7 @@ class ServerBrowser(QMainWindow):
         super().__init__()
         self.connection_prompts = ConnectionPrompts(self)
         self.setWindowTitle("SoftEther VPN — Server Browser Preview")
+        self.setWindowIcon(QIcon(str(Path(__file__).parent / "assets" / "softether-gui-icon.png")))
         self.resize(1180, 760)
         self.setMinimumSize(760, 520)
 
@@ -1012,6 +1014,7 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setOrganizationName(APP_ORGANIZATION)
     app.setApplicationName(APP_NAME)
+    app.setWindowIcon(QIcon(str(Path(__file__).parent / "assets" / "softether-gui-icon.png")))
     window = ServerBrowser()
     window.show()
     return app.exec()
