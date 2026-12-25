@@ -80,14 +80,28 @@ chronological record.
   bounded wait, lease timers start from ACK receipt, and replies are checked
   against the DHCP server-identifier address and UDP port 67.
 - `sentry/route_plan.py` builds a pure plan for a physical relay `/32` and two
-  tunnel `/1` routes. It parses `ip -j -4 route get`, supports an on-link
-  relay with no gateway, rejects an underlay gateway overlapping the VPN
-  subnet, and provides relay-first apply order plus reverse rollback order. It
-  preserves the original default route. `route_manager.py`, `dns_manager.py`,
-  and `network_configurator.py` now implement journaled apply/rollback in the
-  managed service source. These changes have fake-runner coverage only and
-  have not been installed or live-tested. Orderly Sentry shutdown releases the
-  DHCP address while keeping route/DNS guard journals across service restart.
+  tunnel `/1` routes. `route_manager.py` now checks that a relay lookup uses
+  the physical interface and a public IPv4 lookup uses the VPN interface after
+  route installation. Route-path mismatch triggers exact rollback. `dns_manager.py`
+  journals and restores per-link systemd-resolved settings, and treats a
+  confirmed disappeared VPN link as having no remaining per-link DNS state to
+  restore. Fake-runner tests cover route mismatch rollback and missing-link
+  recovery. Live checks confirmed `1.1.1.1` routes through `vpn_vpngate`, the
+  relay `219.100.37.104` routes through `eno1`, DNS is configured on the VPN
+  link with routing domain `~.`, and public IPv4 egress was `219.100.37.239`.
+  Explicit Disconnect restored both lookups to `eno1`, removed routes marked
+  with protocol 200, and cleared active DNS scopes on the VPN link while
+  leaving the SoftEther Client service running. The VPN adapter also had no
+  IPv4 address after disconnect. A `resolvectl query example.com` result used
+  `vpn_vpngate`. DNS leak/failure checks and target-system validation remain
+  outstanding. Sentry retains route/DNS
+  journals across its restart.
+  A subsequent reconnect received a DHCPNAK after selecting an offered lease.
+  Cleanup succeeded and the system returned to the physical route. The DHCP
+  client now retries configuration once with a fresh transaction ID after a
+  NAK. The updated module is now installed in managed Sentry. The latest
+  session has a valid lease, VPN IPv4 routes and DNS, and correct relay
+  underlay. Its logs do not show whether the NAK retry branch was exercised.
   Renewal checks ignore only Sentry-marked split routes on the VPN adapter and
   retain checks for every other route.
 - Live tests on VPN Gate relays `219.100.37.118` and `219.100.37.104` succeeded
@@ -98,9 +112,11 @@ chronological record.
   adapter and no DHCP packets on `eno1`. The system default route and DNS were
   not changed; Linux may create a connected subnet route while the address
   exists.
-- The current GUI suite passes (289 tests); Ruff and mypy pass, with mypy
-  covering 21 source files. `linux-client-gui/.venv` is for development only;
-  the installed app should not require it.
+- The current GUI suite, Ruff, and configured project-wide mypy check pass;
+  mypy covers 21 source files. A separate `.venv/bin/mypy main.py` invocation
+  reports additional UI typing diagnostics outside the configured source set.
+  `linux-client-gui/.venv` is for development only; the installed app should
+  not require it.
 - The user authorized a management-password experiment on the installed client.
   It has not run yet: the client config is root-protected and this session has
   no noninteractive admin access. At the user's computer, first make and verify
@@ -117,10 +133,12 @@ chronological record.
   Sentry exit/lease expiry, and full target-distribution sandbox behavior
   remain unverified. One live managed-service run acquired/applied a DHCP
   address under the current unit.
-- Route/DNS source is implemented but not live-validated. IPv6 is not routed
-  or blocked, public egress has not been verified, and firewall/kill-switch
-  integration is not implemented. Keep the status text explicit about these
-  limits.
+- Route/DNS selection and public IPv4 egress were live-checked on one host.
+  A user-run DNS query used `vpn_vpngate`, but DNS leak behavior and Sentry's
+  independent query/egress verification remain unverified. Cleanup under
+  failure injection, IPv6 routing/blocking, and firewall/kill-switch behavior
+  remain unverified or unimplemented. Keep the status text explicit about
+  these limits.
 - VPN Gate relays are untrusted and may observe traffic not protected
   end-to-end. Certificate pinning is trust-on-first-use.
 
@@ -136,10 +154,12 @@ chronological record.
    No extra `dhclient` instances are needed.
 3. Check whether `vpnclient` is in the Sentry systemd cgroup and decide its
    service ownership before depending on a long-lived routed session.
-4. Test the managed route/DNS source in a disposable VM or network namespace,
-   then review the exact whole-computer host impact before applying it. Verify
-   relay pinning, IPv4 egress, VPN DNS, rollback, tunnel loss, and Sentry
-   restart. IPv6 is not handled, so do not call this protected.
+4. Test the latest managed route/DNS source in a disposable VM or network
+   namespace. An earlier manually installed version already passed basic
+   route, DNS-configuration, and public-egress checks on the host. Verify the
+   new route-path check, relay pinning, DNS lookup path, rollback, tunnel loss,
+   missing-adapter recovery, and Sentry restart. IPv6 is not handled, so do
+   not call this protected.
 5. After VPN transport, addressing, routes, and DNS are validated, return to
    the agreed Debian package goal and test package installation/uninstallation.
 6. As a separate future exploration, set up one SoftEther Server VM and one
@@ -147,9 +167,10 @@ chronological record.
    and administration workflows before deciding whether to build a
    localhost-only server web UI reached through SSH.
 
-The managed route/DNS source has not been installed or live-validated. Do not
-apply it to the daily-use host before reviewing the journal and recovery path.
-The manually installed unit is not part of a package/install flow.
+The latest route-path verification is installed and passed during a normal
+connection. Missing-adapter DNS recovery has not been triggered live. Failure
+injection and exact DNS restoration still need VM or controlled host checks.
+The manual unit is not part of a package/install flow.
 
 ## Development commands
 

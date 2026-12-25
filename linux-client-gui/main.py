@@ -31,6 +31,7 @@ from formatters import (
     format_number,
     format_speed,
     format_timestamp,
+    format_tray_status,
     format_uptime,
     format_vpn_status_detail,
 )
@@ -173,12 +174,17 @@ class ServerBrowser(QMainWindow):
 
     def _setup_system_tray(self) -> None:
         self.tray_icon: QSystemTrayIcon | None = None
+        self.tray_status_action: QAction | None = None
         if not QSystemTrayIcon.isSystemTrayAvailable():
             return
         icon = self.windowIcon()
         tray = QSystemTrayIcon(icon, self)
         tray.setToolTip("SoftEther VPN — Server Browser")
         menu = QMenu(self)
+        status_action = QAction("VPN status: waiting for Sentry", menu)
+        status_action.setEnabled(False)
+        menu.addAction(status_action)
+        menu.addSeparator()
         show_action = QAction("Show SoftEther VPN", menu)
         show_action.triggered.connect(self._restore_from_tray)
         menu.addAction(show_action)
@@ -190,6 +196,21 @@ class ServerBrowser(QMainWindow):
         tray.activated.connect(self._on_tray_activated)
         tray.show()
         self.tray_icon = tray
+        self.tray_status_action = status_action
+
+    def _update_tray_status(self, status: dict[str, object] | None = None) -> None:
+        if self.tray_status_action is None:
+            return
+        values = status or {}
+        vpn_status = values.get("vpn_connection", self.connection_state.vpn_status)
+        server_ip = values.get("vpn_server_ip") or self.connection_state.active_server_ip
+        route_status = values.get("route_status", "not_managed")
+        dns_status = values.get("dns_status", "not_managed")
+        summary = format_tray_status(vpn_status, server_ip, route_status, dns_status)
+        self.tray_status_action.setText(summary)
+        if self.tray_icon is not None:
+            short_server = f" · {server_ip}" if server_ip else ""
+            self.tray_icon.setToolTip(f"SoftEther VPN — {str(vpn_status).title()}{short_server}")
 
     def _restore_from_tray(self) -> None:
         self.showNormal()
@@ -452,6 +473,7 @@ class ServerBrowser(QMainWindow):
         client_changed, vpn_changed = self.connection_state.observe(
             client_state, vpn_state, reported_server_ip
         )
+        self._update_tray_status(status)
         if previous_active_server_ip != self.connection_state.active_server_ip:
             self._populate_trees()
         self._sync_connection_phase("Sentry heartbeat")
@@ -487,6 +509,7 @@ class ServerBrowser(QMainWindow):
         self.sentry_value.setText("Not responding")
         self.sentry_detail.setText(f"GUI heartbeat not detected. {reason}")
         self.sentry_dot.setStyleSheet("color: #ff7474; font-size: 13pt;")
+        self._update_tray_status({"vpn_connection": "unknown"})
         self._debug_log(f"Sentry heartbeat failure: {reason}")
         if self._last_sentry_state != "offline":
             self._append_log(f"Sentry monitor unavailable: {reason}", "WARN")
@@ -738,6 +761,7 @@ class ServerBrowser(QMainWindow):
         if result.outcome is VpnGateOutcome.CONNECTED:
             self._sync_connection_phase("VPN connection result")
             self._populate_trees()
+            self._update_tray_status(result.raw)
             if server is not None and result.certificate_fingerprint:
                 self.settings_store.set_value(
                     f"trust/vpngate/{server.ip}", result.certificate_fingerprint
@@ -771,6 +795,7 @@ class ServerBrowser(QMainWindow):
         if result.outcome is VpnGateOutcome.DISCONNECTED:
             self._sync_connection_phase("VPN disconnection result")
             self._populate_trees()
+            self._update_tray_status(result.raw)
             self._append_log(f"Sentry disconnected VPN Gate: {message}")
             self._finish_vpngate_action_ui()
             return

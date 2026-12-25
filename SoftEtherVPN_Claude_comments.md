@@ -1079,3 +1079,280 @@ Method: fetched `21f0c53` (14 commits, 39 files, +2,602/-152), ran the suite mys
 ## Answer to "I want the VPN to work"
 
 Steps 1 to 5 are the shortest path to a working, reversible VPN that carries your traffic, with a rollback and a safety timer. Steps 6 and 7 turn it into one you can trust when the tunnel fails. The route stage is the next piece of code worth writing.
+
+---
+
+# Consolidated roadmap (supersedes the earlier "next steps" lists)
+
+Baseline: commit `21f0c53` (2026-12-24). Sizes: **S** under a day, **M** a few days, **L** about a week or more. Sizes are rough and assume one developer. Nothing below has been run by me; every "exit" criterion is something you verify on your machine.
+
+## 1. Decision record: which firewall?
+
+**Decision: use the kernel's nftables with one Sentry-owned table. Do not write a packet filter, and do not drive UFW or firewalld.**
+
+Reasons:
+- **Writing a filter** means a kernel module or eBPF program: much more code, harder to audit, and a bug means a leak or a self-lockout.
+- **UFW/firewalld** are user-managed policy layers. Editing them violates your rule never to modify the user's firewall, their reloads/resets can erase our rules, they cannot cleanly express "drop everything except the tunnel and one relay", and behavior differs per distribution.
+- **An owned nftables table** gives full control with about 30 lines of ruleset generated from a fixed template. Other firewalls' tables are untouched; a `drop` in any table wins, so ours can only add restrictions. It stays in the kernel when the GUI or Sentry dies.
+
+Known limits to document: a user firewall that blocks the relay will also block the tunnel (report it, do not fight it); containers and VMs lose network unless the forward chain is excepted; some systems run `flush ruleset` on reload (detect and reapply; evaluate the table `owner` flag); `iptables` frontends are compatibility layers, so detect `nft` and kernel support and report "lockdown unavailable" otherwise.
+
+## 2. Where we are
+
+| Area | Status |
+|---|---|
+| SoftEther session via managed root Sentry | Works, live-verified |
+| Adapter identification (`vpn_` naming rule) | Works, live-verified |
+| DHCP (built-in client, journal, lifecycle) | Acquire, apply, immediate renewal, release verified on two relays; managed-service acquire and disconnect cleanup verified once |
+| Route plan | Pure planner only, not applied |
+| DNS, IPv6, egress verification | Not implemented |
+| Tunnel-loss handling | Not implemented |
+| Firewall lockdown | Not implemented |
+| Custom servers and authentication | Not implemented |
+| Packaging | Deferred by decision |
+
+The VPN session exists, but **no user traffic crosses it yet**.
+
+## 3. Phases
+
+### Phase 0 — Stabilize what exists (M, do first)
+
+Tasks (each with a failing test first):
+1. **Lease and DHCP fixes:** inverted-mask rejection (`0.0.255.255` is accepted today), packet receiver deadline and frame cap, DISCOVER retransmission with backoff, no DECLINE for unwanted offers, reply source check, strict `yiaddr`, unicast destination MAC, lease timers from request time, release-before-recover ordering in `start()`.
+2. **`vpnclient` ownership:** check whether `vpnclient` sits in the Sentry cgroup; then either add a package-style `softether-vpnclient.service` (preferred) or `KillMode=process` as a stopgap. Sentry controls it via systemd or direct start accordingly.
+3. **Loss reconciliation:** if SoftEther reports the profile disconnected while the DHCP owner is active, stop the owner and remove the journaled address; emit a `vpn_lost` event (this event is reused by the lockdown phase).
+4. **Failed-cleanup retries:** in the `failed` DHCP phase keep retrying address removal and keep the journal entry until it succeeds; surface "needs attention".
+5. **Cheap live checks:** `kill -9` Sentry then confirm recovery removes the address; confirm the remote RELEASE line in the journal; one more distinct relay; timed T1 using a scaled-clock harness; unclean expiry via short `valid_lft`.
+6. **Hardening pass on the unit:** add the low-risk sandbox options, run `systemd-analyze security`, record the score.
+
+Exit criteria: all tests green; live checks recorded in FIX_LOG; killing Sentry, `vpnclient`, or the relay session leaves no stale address.
+
+### Phase 1 — Route stage: make traffic use the tunnel (L)
+
+Prerequisites: Phase 0 items 2 to 4.
+
+Tasks:
+1. `sentry/route_state.py`: read-only capture of the physical route to the relay (`ip -j route get <relay>`), handling an on-link relay and rejecting a gateway inside the VPN subnet.
+2. `sentry/route_apply.py`: from the validated plan produce an **ordered step list** (relay `/32` first, then `0.0.0.0/1` and `128.0.0.0/1`), apply each with `ip route replace` after writing a **write-ahead journal entry**, verify, and provide the exact reverse rollback. Journal replay runs at Sentry startup.
+3. Verification: `ip route get <public address>` must use the tunnel interface; `ip route get <relay>` must use the physical interface; mismatch triggers rollback.
+4. Off by default behind an explicit user setting ("Route traffic through VPN (experimental)"), with a clear UI state and protocol fields.
+5. **Dead-man timer** for the first live runs: routes are removed automatically after a few minutes unless confirmed.
+6. Tests with a fake command runner: partial failure rollback, crash then journal replay, planner and journal agreement, relay route present before tunnel routes.
+
+Exit criteria: with the setting on, `curl` through the default path shows the relay's public address; disconnect, failure, and Sentry restart each restore the original routing exactly; the UI says "connected, routing verified for IPv4, DNS and egress unverified".
+
+### Phase 2 — DNS, IPv6, egress and MTU (M–L)
+
+1. **DNS:** apply to the tunnel interface with `resolvectl dns` and `domain '~.'`, flush caches, `resolvectl revert` on teardown; detect unsupported setups and report "DNS not managed". Decide relay DNS versus a user-selected resolver and say so in the UI.
+2. **IPv6:** VPN Gate relays are IPv4-only in practice, so implement **block** (unreachable default or firewall drop in Phase 4) and verify no IPv6 egress outside the tunnel.
+3. **Egress verification:** a tunnel-bound request to an IP-echo endpoint compared with the pre-connect public address, plus a DNS lookup through the tunnel; treat any endpoint as untrusted data with a timeout; failure means "unverified", never "protected".
+4. **MTU:** record the interface MTU, test a large-packet path, set MSS clamping or an MTU value if large transfers stall.
+5. **UDP acceleration decision:** disable it for the app-managed profile (recommended, keeps the firewall rule to TCP only) or allow UDP to the relay.
+
+Exit criteria: leak checks (capture on the physical interface) show only relay traffic; DNS lookups go through the tunnel; the UI may say "connected, routing verified" but **not "protected"**.
+
+### Phase 3 — Watcher and reconnect (M)
+
+1. Route/link/address watcher (netlink or `ip monitor`): re-assert the relay route when the physical network changes; detect adapter or tunnel loss.
+2. Reconnect with backoff to the same relay; explicit user choice for another relay; reaction to suspend/resume.
+3. Emit `vpn_lost` and `vpn_restored` events to the GUI.
+4. User setting to disable all network management (equivalent of the Windows client's `NoRoutingTracking`).
+
+Exit criteria: pulling the network cable, switching Wi-Fi/Ethernet, and killing the session each end in a defined, reported state with routes restored or re-asserted.
+
+### Phase 4 — Lockdown (kill switch) (L)
+
+Prerequisite for the module: managed Sentry (exists). Prerequisite for integration: Phases 1 to 3.
+
+- **L1 Ruleset module (M, can start now, in parallel with Phases 1 to 3):** `sentry/lockdown.py` generates the owned `inet softether_sentry` table from a fixed template with strict validation of every substituted value (IPv4 literal, port integer, interface-name regex). Default drop for output, input and forward; allow loopback, the tunnel interface, TCP to the relay (restricted to `meta skuid 0`), and optional physical DHCP and local subnet. Check with `nft -c -f`, load atomically, verify with `nft -j list table`. Golden-text tests. **No integration with Connect yet.**
+- **L2 Namespace tests (M):** with the lock loaded and the tunnel interface removed, no packet reaches the physical interface except bootstrap traffic; other tables (UFW, firewalld, Docker) are byte-for-byte unchanged after load and after release; the table is adopted after a Sentry kill and restart; reapplied after `nft flush ruleset`.
+- **L3 Integration (M):** lock first, then connect, address, routes, DNS, verify, then open the tunnel path; explicit confirmed **Release** deletes only Sentry's table; `vpn_lost` leaves the lock in place and starts reconnect.
+- **L4 Telling the user (M):** event push to the GUI with a persistent banner "VPN disconnected. All network traffic is blocked."; fallback notification through logind and the user's session bus when the GUI is not running; a `softether-sentryctl status|release` command and a documented emergency `nft delete table inet softether_sentry`.
+- **L5 Persistence (S–M):** optional always-on mode that loads a blocking-only ruleset early in boot; clear UI wording; default off.
+- **L6 Dev safety:** dead-man auto-release in development builds; first tests only in a namespace or VM.
+
+Exit criteria: the leak harness passes for tunnel loss, relay death, GUI kill, Sentry kill, `vpnclient` kill, suspend/resume, network switch and (if enabled) reboot; only then may the UI say "protected".
+
+### Phase 5 — Real servers and authentication (L)
+
+1. Custom Connect: server, port, hub, username, authentication type (anonymous, password, client certificate).
+2. Credential storage in the desktop Secret Service; hand credentials to Sentry without process arguments; decide `PasswordSet` for `vpnclient` management and how Sentry receives it.
+3. Proper server identity (CA-signed or pre-provisioned pinned certificate); cipher selection (`AES128-SHA` was negotiated with the relay; prefer an ECDHE/AEAD suite on your own server).
+4. Server-side hardening checklist document.
+
+Exit criteria: connect to a server you control with certificate or strong-password authentication and no trust-on-first-use prompt.
+
+### Phase 6 — Harden, package, review (L)
+
+1. Fuzz and property tests for the API message parser and every field that reaches a command or ruleset; log redaction tests.
+2. Debian package per the agreed goal (one `amd64` `softether-gui` package with bundled runtime, Sentry, SoftEther client files, unit, group setup, clean uninstall that removes only what Sentry created including the firewall table and routes); install tests on the candidate matrix.
+3. Pinned, hashed dependencies; reviewed CI permissions; signed packages.
+4. **Independent security review** of Sentry and the lockdown rules before any "protected" claim.
+
+## 4. Dependencies and parallel lanes
+
+```
+Phase 0 ──► Phase 1 ──► Phase 2 ──► Phase 3 ──► Phase 4 L3–L5 ──► Phase 6
+   │                                                ▲
+   └──► Phase 4 L1–L2 (ruleset module + netns) ─────┘
+Phase 5 can start after Phase 1 and proceeds independently of Phases 2–4.
+```
+
+Suggested lanes: **Lane A** Phase 0 then Phase 1 to 3 (the working VPN). **Lane B** lockdown L1 and L2 (pure module and tests, no host risk). **Lane C** Phase 5 design and credential handling. Do not mix structural moves and behavior changes in one commit.
+
+## 5. What the UI may claim at each milestone
+
+| After | Allowed wording |
+|---|---|
+| Today | "Connected, routing unverified" |
+| Phase 0 | same; plus accurate "no address" and "connection lost" states |
+| Phase 1 | "Connected, IPv4 routes verified; DNS and egress unverified" |
+| Phase 2 | "Connected, routing verified" (no protection claim, no kill switch) |
+| Phase 4 (all gates) | "Protected" only after the leak harness and failure matrix pass |
+
+## 6. Rules for every phase
+
+- Tests first for anything that parses or decides; `pytest`, `ruff`, `mypy` stay green; widen `mypy` as modules stabilize.
+- No firewall flush, no GUI as root, no stored admin password, per-user data stays per-user.
+- Every change that touches routes, DNS, or the firewall has a journal entry, an automatic rollback, and a dead-man timer during development.
+- FIX_LOG entries state what was verified and what was not; keep "routing unverified" wording until a phase actually verifies it.
+- Bump `PROTOCOL_VERSION` for any message or status change.
+
+## 7. Open decisions (with my default recommendation)
+
+| Decision | Default recommendation |
+|---|---|
+| Firewall backend | Owned nftables table (decided above) |
+| `vpnclient` lifecycle | Separate package-owned systemd unit |
+| UDP acceleration | Disable for the app-managed profile at first |
+| IPv6 | Block, verify no leak |
+| DNS source | Relay DNS only as an explicit, labeled choice; otherwise a user-selected resolver |
+| Local network access while locked | Off by default, user setting |
+| Containers and VMs while locked | Blocked by default, documented |
+| Always-on across reboot | Opt-in |
+| Reaction to DHCP failure in protected mode | Disconnect and report (fail closed) |
+| Transport for the Sentry API | Keep the group-restricted Unix socket |
+
+## 8. Release gates (all must pass before the word "protected")
+
+1. Egress through the tunnel, DNS through the tunnel, no IPv6 leak, MTU sane.
+2. Lockdown survives GUI kill, Sentry kill, `vpnclient` kill, tunnel loss, relay death, suspend/resume, network switch, and (if enabled) reboot, with no packets on the physical interface other than bootstrap.
+3. Existing firewalls' rules are unchanged by load and release.
+4. Every change reverses on disconnect, release, uninstall, and crash recovery.
+5. Independent review completed and findings addressed.
+
+## 9. Suggested first three tasks
+
+1. Phase 0 item 1: the inverted-mask fix and the receiver deadline fix (smallest, concrete, protect the root service).
+2. Phase 0 item 2: check the cgroup and decide `vpnclient` ownership.
+3. Phase 1 item 1: read-only physical route capture with tests; it is safe to run live and unblocks everything after it.
+
+---
+
+# Review of commits `c71771f` and `ff6482f` (2026-12-24): managed routing and DNS, DHCP hardening, tray
+
+Method: fetched `ff6482f` (51 files, +3,195/-390), ran the suite myself (**294 tests pass, `ruff` clean, `mypy` clean on 21 files**), read `route_manager.py`, `dns_manager.py`, `network_configurator.py` in full, the `network_session.py`, `monitor.py`, `system_service.py`, `route_plan.py`, `network_state.py`, `lease.py`, `dhcp_client.py`, `dhcp_packet.py`, `dhcp_lifecycle.py` diffs, and the README changes. I did not read the tray or favorites UI code in detail and ran nothing live; the READMEs say this code is not yet installed or live-tested, and I agree with that description.
+
+## Verdict
+
+**No blocking errors in what the tests can see, but two things must be settled before the first live run on your daily machine:** routing and DNS are switched on by default in the managed service with no opt-in and no safety timer, and I found a likely stuck-state bug in cleanup. The rest is strong, and you fixed nearly everything I listed last time.
+
+## Items from my previous review that are now fixed (verified)
+
+- **Inverted subnet mask:** `parse_ipv4_lease` now parses the mask as an integer and requires contiguous ones. I re-ran my cases: `255.255.0.0` accepted; `0.0.255.255`, `255.0.255.0`, `0.0.0.0` rejected.
+- **Receiver hang:** the packet transport now raises after each ignored frame so `_receive` re-checks its deadline and counts ignored frames toward the cap.
+- **DISCOVER retransmission:** three attempts, each with a share of the total timeout.
+- **No DECLINE for unwanted offers:** removed.
+- **Reply source check:** replies must come from the DHCP server identifier on port 67, otherwise they are ignored and counted.
+- **`yiaddr` fallback:** removed; an unspecified offered address is no longer replaced by `ciaddr`.
+- **Lease timers:** now start at the validated ACK, not after the address was applied.
+- **Loss reconciliation:** `reconcile_network_with_softether()` runs in the poll loop and calls `vpn_lost()` when SoftEther reports the client stopped or the profile disconnected; remote RELEASE is skipped because the tunnel is gone.
+- **Failed cleanup retries:** the `cleanup_pending` phase is retried by the poll loop from the durable journal.
+- **DNS from the lease:** option 6 requested and validated (unusable DNS addresses reject the lease).
+
+Still open from earlier: unicast frames are sent with a broadcast destination MAC; `start()`'s failure path order; the management-password handoff; and the other design-level items below.
+
+## What is good in the new code
+
+- **Route manager:** the full three-route rollback set is journaled and fsynced **before the first `ip route add`**; relay `/32` goes in first; routes are tagged `proto 200`; existing routes are never replaced (conflict refuses the whole operation); recovery only deletes routes whose destination, gateway, device and protocol still match, and refuses (leaves untouched) a route whose identity changed.
+- **DNS manager:** per-link only (`resolvectl dns`, `domain ~.`, `default-route yes`), previous per-link state journaled and restored exactly with verification; other links are never modified.
+- **Configurator ordering:** routes before DNS on apply, DNS restored **before** routes removed on release; DNS failure rolls routes back; failed rollback keeps the guard and reports it.
+- **Lifecycle design:** a systemd restart of Sentry deliberately **keeps** the route and DNS journals ("guarded") instead of restoring ordinary networking, and a renewal that changes address, gateway or DNS is treated as a failure.
+- **`disconnect_required`:** you cannot pick another server while a guard is installed.
+- **Honest docs in the READMEs** ("not yet installed or live-tested", "IPv6 is not routed").
+
+## Issues
+
+### 1. Routing and DNS are on by default, with no opt-in and no safety timer (important)
+
+`system_service.py` always constructs `SystemNetworkConfigurator` and passes it to the session. My roadmap asked for an explicit setting (off by default) and a dead-man timer for the first live runs; neither exists (I grepped for a timer). Once the unit is installed, the first Connect changes your whole machine's IPv4 default path and DNS. The rollback design is good, but a first-run bug in a code path that has only been tested with fake runners could leave you without usable networking.
+
+Recommendations before the first live install:
+- **Test in a VM first.** Your repository now has a `vm-downloads/` directory, which suggests you already planned that; do it.
+- Add an explicit switch (for example an environment variable or a root-owned config file read by Sentry; later a GUI setting) that defaults to **off**.
+- Add a **dead-man timer** for the first live runs: a development-only watchdog that calls the same recovery path after N minutes unless confirmed.
+- Keep the emergency undo handy and tested: `sudo ip route flush proto 200`, `sudo resolvectl revert vpn_vpngate`, then stop the VPN client.
+
+### 2. Likely stuck state when the adapter disappears (bug to reproduce and test)
+
+`SystemdResolvedManager.recover()` restores state by running `resolvectl dns/domain/default-route <interface>`, then `inspect()`. If the TAP interface no longer exists (for example `vpnclient` killed or stopped outside the GUI), I expect `resolvectl` to fail with an unknown-link error. Then:
+- `release()` raises, the route guard is deliberately retained, and the status stays `cleanup_pending`;
+- the DNS journal is never cleared;
+- **Disconnect cannot succeed** and **Connect is refused** (`disconnect_required` and `guarded`), so there is no path out except deleting journal files by hand.
+
+Normal Stop in the GUI is safe, because the monitor releases the network session before stopping `vpnclient`. The risky cases are crashes and external stops. Please reproduce it: connect, then `sudo pkill -x vpnclient`, then press Disconnect, and look at the status. If confirmed, the fix is that a missing link means "nothing to restore": detect absence (`ip link show <iface>` failing or an unknown-link message) and clear the DNS journal, and in route recovery treat vanished routes as already removed (that part already works because absent routes are skipped). Add a test `test_dns_recover_when_link_is_gone`.
+
+### 3. The route "guard" may not hold, and it is not a kill switch
+
+After `vpn_lost()` or an expired lease the address is removed but the `/1` routes stay in the journal as a "guard against direct-network fallback". Whether the kernel keeps routes that use a gateway on a subnet whose address was just removed is something to **check empirically** (`ip route show proto 200` immediately after `sudo ip addr flush dev vpn_vpngate`); my expectation is that the kernel may flush them, in which case traffic falls back to `eno1` and leaks. Even if they stay, routes do not stop applications that bind to the physical interface, traffic to more-specific local routes, or IPv6. Treat the "guard" wording as describing intent, keep telling the user the firewall lockdown is a separate unimplemented feature, and use the firewall design for real fail-closed behavior.
+
+### 4. No verification step after applying routes
+
+`route_manager` verifies that each route exists with the right owner, but nothing yet asks the kernel the user-relevant questions: `ip route get 1.1.1.1` must go through the tunnel, `ip route get <relay>` must use the physical interface, and DNS must resolve through the tunnel. Add a verification step that rolls everything back if it fails, then egress verification as in the roadmap. Until then the UI must not say "routing verified".
+
+### 5. Behavior on hosts without systemd-resolved
+
+DNS setup failure rolls the routes back and fails the connect, so Connect will not work at all on systems using plain `/etc/resolv.conf` or another resolver. Failing closed is defensible, but decide it explicitly: either require systemd-resolved and say so, or offer a clearly labeled "DNS not managed" degraded mode.
+
+### 6. IPv6 is still unmanaged
+
+The code and docs both say so. A dual-stack host will send IPv6 traffic outside the tunnel. Implement the planned **block** (unreachable default or firewall drop) and test it, or document loudly that the tunnel is IPv4-only.
+
+### 7. Route plan edge cases
+
+- `RouteJournal.load()` requires exactly three routes; any future IPv6 route will change the format, so keep `version` and plan a migration.
+- If a route to the relay already exists (for example from the manual `ip route add <relay>/32` I suggested earlier), connect fails with `route_conflict`. Remove such manual routes before the first test, and consider reporting that case with a clearer message.
+- `/1` routes have no explicit metric; fine today, but another VPN or VM network using the same `/1` split would also conflict (the manager refuses, which is correct).
+
+### 8. Documentation drift
+
+The READMEs were updated, but `FIX_LOG.md`, `ROADMAP.md`, `SENTRY_DESIGN.md` and `HANDOFF.md` were **not** changed in these two commits (the docs directory is untouched; the newest route/DNS mentions in FIX_LOG are older DHCP entries). Someone reading only FIX_LOG would believe no route or DNS code exists. Add FIX_LOG entries for: route manager, DNS manager, configurator, the `guarded` semantics, loss reconciliation, the DHCP hardening items above, and "fake-tested only, not installed". Move "route stage" from future work to "implemented, not yet live-validated" in the ROADMAP.
+
+### 9. Icon and tray
+
+- `assets/softether-gui-icon.png` is **1.35 MB**. For a window/tray icon provide appropriately sized PNGs (for example 16, 24, 32, 48, 64, 128, 256) or an SVG; a photorealistic image will not read at 16 px in a tray.
+- State must be visible by symbol and text, not only the app icon: the design requires distinct Protected, Blocked and Unprotected tray states, which this icon cannot show. Add overlay or alternate icons when lockdown exists.
+- Confirm the image's provenance and license (the project README restricts reuse of the Icons8 set; a custom image is fine, but record where it came from, especially if it is generated).
+- Behavior is reasonable: minimize hides to the tray when one is available, Quit closes only the GUI, Sentry keeps running.
+
+## Live test plan for routing and DNS (VM first, then host; commands are untested)
+
+Run each step and write the result in FIX_LOG.
+
+1. **Before Connect:** `ip route`, `ip -6 route`, `resolvectl status`, `curl -s http://1.1.1.1/cdn-cgi/trace | grep ip=` (note your public address).
+2. **Connect in the GUI.** Then check: `ip route show proto 200` (expect the relay `/32` via your gateway on `eno1` and two `/1` routes via `vpn_vpngate`), `ip route get 1.1.1.1` (must show `vpn_vpngate`), `ip route get <relay>` (must show `eno1`), `resolvectl status vpn_vpngate` (VPN DNS and `~.`), `resolvectl query example.com`, and the `curl` trace again (the `ip=` value should be the relay's).
+3. **Large-transfer check** for MTU trouble (a large download or `ping -M do -s 1372 <relay-side address>` through the tunnel); note any stalls.
+4. **Disconnect in the GUI:** everything in step 1 must return exactly (no `proto 200` routes, DNS link settings gone, address removed).
+5. **Failure injection, one at a time, each followed by a recovery check:** `sudo pkill -x vpnclient` (this reproduces issue 2); `sudo systemctl restart softether-sentry` (guard must persist, then Disconnect must restore); `sudo kill -9` the Sentry process (restart adopts the journal); unplug and replug the network; suspend and resume.
+6. **IPv6 check:** `curl -6 https://ifconfig.co` (or any IPv6 endpoint) while connected; if it works, IPv6 is leaking, as documented.
+7. **Capture on `eno1`** during connect and steady state to confirm only relay traffic leaves the physical interface after the routes are in place.
+
+## Recommended next steps
+
+1. Gate routing behind an off-by-default switch and add the development dead-man timer (issue 1).
+2. Reproduce and fix the stuck-state bug with a failing test first (issue 2); check the guard behavior empirically (issue 3).
+3. Add route verification and rollback inside Sentry (issue 4), then egress and DNS verification.
+4. Run the live test plan in a VM, then on the host, and record results in FIX_LOG.
+5. Update the stale docs (issue 8).
+6. Implement the IPv6 block and decide the no-resolved behavior (issues 5 and 6).
+7. Start the lockdown ruleset module and namespace tests in parallel (the managed service exists, and the route work gives them a real tunnel to test against). That is the first piece that turns "traffic uses the tunnel" into "traffic stops when the tunnel dies".

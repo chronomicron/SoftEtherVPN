@@ -1,5 +1,72 @@
 # Linux Client GUI Fix Log
 
+## 2026-12-25 — Restart DHCP discovery once after NAK
+
+- A live connection received a DHCP NAK after selecting an offered address.
+  Sentry safely removed the local address, did not install routes or VPN DNS,
+  and the GUI returned to Idle. Inspection showed that the DHCP client stopped
+  after the first NAK instead of restarting configuration.
+- The DHCP acquisition path now retries one fresh DISCOVER/REQUEST exchange
+  after a NAK using a new transaction ID. A second NAK still fails closed.
+- Added fake-socket regression coverage for successful retry and bounded
+  repeated NAK. Full verification: 304 tests passed, Ruff passed, configured
+  mypy passed on 21 source files. The updated module was installed and the
+  managed service restarted. A subsequent live session had address
+  `10.239.124.91/16`, routed `1.1.1.1` through `vpn_vpngate`, routed relay
+  `219.100.37.104` through `eno1`, and applied VPN-link DNS. The latest
+  connection succeeded, although its logs do not establish whether that
+  attempt exercised the NAK retry branch. A user-run
+  `resolvectl query example.com` returned results on `vpn_vpngate`; the
+  resolver identified the response as unauthenticated and not encrypted at
+  the DNS transport layer.
+
+## 2026-12-24 — Add route-path checks and recovery/tray status details
+
+- Sentry now checks the kernel's relay route lookup against the physical
+  interface and the lookup for a public IPv4 target against the VPN interface
+  after installing the three journaled routes. A mismatch rolls back only
+  Sentry-owned routes. Existing route conflicts now explain that Sentry left
+  the route unchanged and will not remove it automatically.
+- DNS journal recovery first checks whether the recorded VPN interface still
+  exists. If the link is confirmed absent, the per-link resolver state is
+  already gone and the stale DNS journal is cleared. If link inspection itself
+  fails, the journal stays in place and recovery reports the uncertainty.
+- The tray menu now summarizes the latest VPN, IPv4 route, and DNS states
+  separately and explicitly reports that firewall status is not managed. It
+  does not call the connection protected.
+- Docs now distinguish the user's successful one-host route, VPN-link DNS,
+  public IPv4 egress, and Radiko checks from the still-outstanding failure
+  injection, Sentry-side DNS query-path, independent egress, IPv6, and firewall
+  tests.
+- Verification: 303 GUI tests pass, Ruff passes, configured project-wide mypy
+  passes across 21 source files, changed modules compile, and `git diff --check`
+  passes. The route verification changes have fake-runner coverage only and
+  have not been installed or live-tested.
+
+## 2026-12-25 — Live-check managed Sentry route verification
+
+- The user updated the installed service with the latest `dns_manager.py` and
+  `route_manager.py`, restarted `softether-sentry.service`, and confirmed it
+  was active. A connection to `219.100.37.104` established with anonymous
+  authentication and a pinned certificate. Sentry reported DHCP active with
+  `10.239.43.46/16`, IPv4 routes active, and VPN-link DNS active.
+- The user's `ip -4 route get 1.1.1.1` output selected gateway
+  `10.239.254.254`, device `vpn_vpngate`, source `10.239.43.46`. This confirms
+  public IPv4 route selection for that session. Sentry's newly installed
+  route manager also completed its relay-underlay and public-route lookups
+  before reporting the network setup active. The user's follow-up
+  `ip -4 route get 219.100.37.104` selected `192.168.1.1` on `eno1`, confirming
+  the relay stays reachable through the physical underlay. `resolvectl status
+  vpn_vpngate` showed VPN-link DNS servers `10.239.254.254` and `8.8.8.8`, with
+  routing domain `~.`. On explicit Disconnect, Sentry reported DHCP idle and
+  restored VPN DNS and its owned routes. Follow-up lookups for both `1.1.1.1`
+  and the relay used `eno1`, `ip route show proto 200` was empty, and
+  `resolvectl status vpn_vpngate` showed no active scopes or default-route
+  setting. A final `ip -4 -brief address show dev vpn_vpngate` returned no
+  IPv4 address. The SoftEther Client service remained running as expected.
+- This is not IPv6 routing or firewall protection. No failure-injection test
+  was run on the daily-use host.
+
 ## 2026-12-24 — Add a custom RJ45-plug app icon
 
 - Added `linux-client-gui/assets/softether-gui-icon.png`, a generated square
@@ -20,9 +87,11 @@
   closes the GUI through its regular save and cleanup path. Sentry remains an
   independently managed service.
 - If the desktop has no system tray, minimizing keeps the normal window behavior.
-- Verification: all 294 GUI tests pass, Ruff passes, `main.py` syntax
-  compilation and `git diff --check` pass. Mypy currently reports 63 UI typing
-  diagnostics in `main.py`, `safety_dashboard.py`, and `connection_prompts.py`.
+- Verification at that revision: all 294 GUI tests passed, Ruff passed,
+  `main.py` syntax compilation and `git diff --check` passed. Configured
+  project-wide mypy passes across 21 source files. A direct `.venv/bin/mypy
+  main.py` invocation reports additional diagnostics outside that configured
+  source set.
 
 ## 2026-12-24 — Mark the active favorite and add location labels
 

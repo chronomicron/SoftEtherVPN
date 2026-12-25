@@ -5,18 +5,23 @@ boundary. The source includes a system-service entry point and systemd unit
 template. A manual development install has passed one live DHCP address
 acquisition on the user's host, but the service is not packaged and its full
 lifecycle and target-distribution behavior remain unvalidated. Source now
-contains a journaled IPv4 route and systemd-resolved DNS stage, covered by fake
-command runners only. That stage has not been installed or live-validated. When
-no system unit is installed, the GUI uses a per-user process and private Unix
-socket. Firewall rules and IPv6 routing/blocking are not implemented. Current
-behavior is recorded in the [Sentry README](../../linux-client-gui/sentry/README.md).
+contains journaled IPv4 route and systemd-resolved DNS stages. A manual host
+install confirmed route selection, VPN-link DNS configuration, changed public
+IPv4 egress, and Radiko playback. The latest route-path verification was
+installed and passed during a normal connection. Missing-link DNS recovery has
+fake-runner tests but has not been triggered live. Failure injection, resolver
+DNS leak/failure verification, target-system behavior, firewall rules, and
+IPv6 routing/blocking remain unverified or unimplemented. A user-run
+`resolvectl query example.com` returned via `vpn_vpngate`. When no system unit is installed, the GUI uses a
+per-user process and private Unix socket. Current behavior is recorded in the
+[Sentry README](../../linux-client-gui/sentry/README.md).
 
 ## Goals and boundaries
 
 Sentry is the small, privileged Linux companion for the GUI. It supervises and
 controls the existing SoftEther VPN Client (`vpnclient`) and owns the DHCP
-adapter address plus source-implemented, not-yet-live-validated IPv4 route and
-DNS operations. Firewall operations remain future work. It does not
+adapter address plus IPv4 route and DNS operations. Firewall operations remain
+future work. It does not
 implement the VPN protocol or replace SoftEther.
 
 The GUI remains an unprivileged user application. It can request fixed actions
@@ -248,8 +253,11 @@ restart, and explicit cleanup have been exercised in a disposable environment.
    system does not silently fall back to direct IPv4. The user must explicitly
    Disconnect to restore the previous DNS and remove the routes. Switching
    servers while a managed route guard is active is refused until that action.
-   This behavior has source-level fake-runner coverage only and needs isolated
-   and then host validation.
+   The source has isolated fake-runner coverage, and the installed route-path
+   check passed during a normal host connection. Explicit disconnect restored
+   the route and DNS state and removed the adapter IPv4 address on the host.
+   Failure injection and missing-link recovery still need isolated and host
+   validation.
 4. IPv6 remains neither routed nor blocked. The safety UI must say so. The
    current source does not verify public egress and does not provide firewall
    protection or a kill switch. Do not call a connection protected until an

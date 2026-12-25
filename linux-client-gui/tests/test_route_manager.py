@@ -1,4 +1,5 @@
 import json
+import ipaddress
 import subprocess
 from pathlib import Path
 
@@ -18,14 +19,30 @@ class FakeIp:
         self.routes = {}
         self.commands = []
         self.fail_add_destination = None
+        self.lookup_overrides = {}
 
     def __call__(self, argv):
         command = list(argv[1:])
         self.commands.append(command)
         if command[:4] == ["-j", "-4", "route", "get"]:
-            route = {"dev": "eno1", "dst": command[4]}
-            if self.gateway is not None:
-                route["gateway"] = self.gateway
+            target = command[4]
+            route = self.lookup_overrides.get(target)
+            if route is None:
+                target_address = ipaddress.IPv4Address(target)
+                selected = None
+                for destination, entries in self.routes.items():
+                    network = ipaddress.IPv4Network(destination, strict=False)
+                    if (
+                        target_address in network
+                        and entries
+                        and (selected is None or network.prefixlen > selected[0])
+                    ):
+                        selected = (network.prefixlen, entries[0])
+                route = selected[1] if selected else {"dev": "eno1", "gateway": self.gateway}
+            route_gateway = route.get("gateway")
+            route = {"dev": route["dev"], "dst": target}
+            if route_gateway is not None:
+                route["gateway"] = route_gateway
             return subprocess.CompletedProcess(argv, 0, json.dumps([route]), "")
         if command[:5] == ["-j", "-4", "route", "show", "exact"]:
             destination = command[5]
@@ -133,8 +150,36 @@ def test_preexisting_route_is_never_replaced_or_journaled(tmp_path):
         manager.apply_for_tunnel(**plan_args())
 
     assert error.value.code == "route_conflict"
+    assert "ip -4 route show exact 0.0.0.0/1" in str(error.value)
     assert fake_ip.routes["0.0.0.0/1"][0]["dev"] == "other0"
     assert manager.journal.load() is None
+
+
+def test_path_verification_failure_rolls_back_all_routes(tmp_path):
+    manager, fake_ip = make_manager(tmp_path)
+    fake_ip.lookup_overrides["1.1.1.1"] = {"dev": "eno1", "gateway": "192.168.1.1"}
+
+    with pytest.raises(RouteManagerError) as error:
+        manager.apply_for_tunnel(**plan_args())
+
+    assert error.value.code == "route_path_verify_failed"
+    assert "Public IPv4 route lookup" in str(error.value)
+    assert fake_ip.routes == {}
+    assert manager.journal.load() is None
+
+
+def test_path_verification_checks_relay_underlay_and_public_tunnel_paths(tmp_path):
+    manager, fake_ip = make_manager(tmp_path)
+
+    manager.apply_for_tunnel(**plan_args())
+
+    route_lookups = [
+        command[4]
+        for command in fake_ip.commands
+        if command[:4] == ["-j", "-4", "route", "get"]
+    ]
+    assert route_lookups == ["219.100.37.104", "219.100.37.104", "1.1.1.1"]
+    assert len(fake_ip.routes) == 3
 
 
 def test_partial_apply_failure_rolls_back_routes_and_clears_journal(tmp_path):

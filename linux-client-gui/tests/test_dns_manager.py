@@ -3,7 +3,13 @@ from pathlib import Path
 
 import pytest
 
-from sentry.dns_manager import DnsJournal, DnsManagerError, SystemdResolvedManager
+from sentry.dns_manager import (
+    DnsJournal,
+    DnsManagerError,
+    LinkDnsState,
+    SystemdResolvedManager,
+    _default_interface_exists,
+)
 
 
 class FakeResolved:
@@ -52,8 +58,81 @@ def make_manager(tmp_path: Path):
         DnsJournal(tmp_path / "dns.json"),
         runner=resolved,
         resolvectl_command="resolvectl",
+        interface_exists=lambda _interface: True,
     )
     return manager, resolved
+
+
+def test_recovery_clears_dns_journal_when_vpn_link_disappeared(tmp_path):
+    resolved = FakeResolved()
+    journal = DnsJournal(tmp_path / "dns.json")
+    journal.save(LinkDnsState("vpn_vpngate", ("192.168.1.1",), ("home.arpa",), False))
+    manager = SystemdResolvedManager(
+        journal,
+        runner=resolved,
+        resolvectl_command="resolvectl",
+        interface_exists=lambda _interface: False,
+    )
+
+    assert manager.recover()
+
+    assert journal.load() is None
+    assert resolved.commands == []
+
+
+def test_recovery_keeps_dns_journal_when_link_inspection_is_uncertain(tmp_path):
+    resolved = FakeResolved()
+    journal = DnsJournal(tmp_path / "dns.json")
+    original = LinkDnsState("vpn_vpngate", ("192.168.1.1",), ("home.arpa",), False)
+    journal.save(original)
+
+    def inspection_failed(_interface):
+        raise DnsManagerError("dns_link_inspect_failed", "injected ip failure")
+
+    manager = SystemdResolvedManager(
+        journal,
+        runner=resolved,
+        resolvectl_command="resolvectl",
+        interface_exists=inspection_failed,
+    )
+
+    with pytest.raises(DnsManagerError) as error:
+        manager.recover()
+
+    assert error.value.code == "dns_link_inspect_failed"
+    assert journal.load() == original
+    assert resolved.commands == []
+
+
+def test_default_interface_check_recognizes_existing_link(monkeypatch):
+    def fake_run(argv, **_kwargs):
+        assert argv == ["/usr/sbin/ip", "-j", "link", "show", "dev", "vpn_vpngate"]
+        return subprocess.CompletedProcess(argv, 0, '[{"ifname":"vpn_vpngate","ifindex":9}]', "")
+
+    monkeypatch.setattr("sentry.dns_manager.subprocess.run", fake_run)
+
+    assert _default_interface_exists("vpn_vpngate")
+
+
+def test_default_interface_check_recognizes_missing_link(monkeypatch):
+    def fake_run(argv, **_kwargs):
+        return subprocess.CompletedProcess(argv, 1, "", 'Device "vpn_vpngate" does not exist.')
+
+    monkeypatch.setattr("sentry.dns_manager.subprocess.run", fake_run)
+
+    assert not _default_interface_exists("vpn_vpngate")
+
+
+def test_default_interface_check_keeps_uncertain_errors_distinct(monkeypatch):
+    def fake_run(argv, **_kwargs):
+        return subprocess.CompletedProcess(argv, 2, "", "ip permission denied")
+
+    monkeypatch.setattr("sentry.dns_manager.subprocess.run", fake_run)
+
+    with pytest.raises(DnsManagerError) as error:
+        _default_interface_exists("vpn_vpngate")
+
+    assert error.value.code == "dns_link_inspect_failed"
 
 
 def test_apply_routes_all_dns_to_vpn_and_restores_previous_link_settings(tmp_path):

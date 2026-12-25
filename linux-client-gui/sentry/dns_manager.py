@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 RESOLVECTL_COMMAND = "/usr/bin/resolvectl"
+IP_COMMAND = "/usr/sbin/ip"
 JOURNAL_VERSION = 1
 _INTERFACE_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,15}$")
 _DOMAIN_RE = re.compile(r"^~?[A-Za-z0-9_.-]+$")
@@ -135,6 +136,40 @@ def _default_runner(argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(argv, capture_output=True, text=True, check=False, timeout=5.0)
 
 
+def _default_interface_exists(interface: str) -> bool:
+    """Distinguish a vanished link from an inspection failure."""
+    try:
+        result = subprocess.run(
+            [IP_COMMAND, "-j", "link", "show", "dev", interface],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5.0,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise DnsManagerError("dns_link_inspect_failed", f"Could not inspect VPN link: {exc}") from exc
+    if result.returncode == 0:
+        try:
+            records = json.loads(result.stdout)
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise DnsManagerError("dns_link_inspect_failed", "ip returned invalid link JSON.") from exc
+        if (
+            isinstance(records, list)
+            and len(records) == 1
+            and isinstance(records[0], dict)
+            and records[0].get("ifname") == interface
+        ):
+            return True
+        raise DnsManagerError("dns_link_inspect_failed", "ip returned unexpected link data.")
+    detail = f"{result.stderr} {result.stdout}".casefold()
+    if "cannot find device" in detail or "does not exist" in detail:
+        return False
+    raise DnsManagerError(
+        "dns_link_inspect_failed",
+        str(result.stderr).strip() or "Could not determine whether the VPN link still exists.",
+    )
+
+
 class SystemdResolvedManager:
     """Temporarily route DNS for one VPN link and restore its prior settings."""
 
@@ -144,10 +179,12 @@ class SystemdResolvedManager:
         *,
         runner: Callable[[Sequence[str]], Any] = _default_runner,
         resolvectl_command: str = RESOLVECTL_COMMAND,
+        interface_exists: Callable[[str], bool] = _default_interface_exists,
     ) -> None:
         self.journal = journal
         self.runner = runner
         self.resolvectl_command = resolvectl_command
+        self.interface_exists = interface_exists
 
     def apply(self, interface: str, servers: Sequence[str]) -> None:
         self._validate_interface(interface)
@@ -190,6 +227,12 @@ class SystemdResolvedManager:
         before = self.journal.load()
         if before is None:
             return False
+        self._validate_interface(before.interface)
+        if not self.interface_exists(before.interface):
+            # systemd-resolved drops per-link configuration with the link. The
+            # DNS journal has nothing left to restore in that case.
+            self.journal.clear()
+            return True
         self._set_values("dns", before.interface, before.servers)
         self._set_values("domain", before.interface, before.domains)
         self._run(

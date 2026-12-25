@@ -28,6 +28,7 @@ from .route_plan import (
 
 IP_COMMAND = "/usr/sbin/ip"
 SENTRY_ROUTE_PROTOCOL = 200
+ROUTE_VERIFY_TARGET = "1.1.1.1"
 JOURNAL_VERSION = 1
 _INTERFACE_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,15}$")
 _TUNNEL_DESTINATIONS = {
@@ -204,6 +205,7 @@ class IPv4RouteManager:
                     raise RouteManagerError(
                         "route_verify_failed", f"Sentry route {route.destination} did not verify."
                     )
+            self.verify_active_paths(plan)
         except (RouteManagerError, OSError, subprocess.TimeoutExpired) as exc:
             try:
                 self.recover()
@@ -214,6 +216,42 @@ class IPv4RouteManager:
             if isinstance(exc, RouteManagerError):
                 raise
             raise RouteManagerError("route_apply_failed", f"Could not apply VPN routes: {exc}") from exc
+
+    def verify_active_paths(self, plan: IPv4TunnelRoutePlan) -> None:
+        """Check that route lookup selects the underlay for the relay and VPN for public IPv4."""
+        relay_ip = str(plan.relay_route.destination.network_address)
+        relay_path = self._lookup(relay_ip)
+        if relay_path.interface != plan.relay_route.interface or relay_path.gateway != plan.relay_route.gateway:
+            raise RouteManagerError(
+                "route_path_verify_failed",
+                f"VPN relay path resolves to {relay_path.interface} via {relay_path.gateway or 'on-link'}, "
+                f"expected {plan.relay_route.interface} via {plan.relay_route.gateway or 'on-link'}.",
+            )
+
+        public_ip = next(
+            candidate
+            for candidate in (ROUTE_VERIFY_TARGET, "8.8.8.8", "9.9.9.9")
+            if candidate != relay_ip
+        )
+        public_path = self._lookup(public_ip)
+        tunnel_route = plan.tunnel_routes[0]
+        if public_path.interface != tunnel_route.interface or public_path.gateway != tunnel_route.gateway:
+            raise RouteManagerError(
+                "route_path_verify_failed",
+                f"Public IPv4 route lookup for {public_ip} resolves to {public_path.interface} "
+                f"via {public_path.gateway or 'on-link'}, expected VPN interface "
+                f"{tunnel_route.interface} via {tunnel_route.gateway}.",
+            )
+
+    def _lookup(self, address: str):
+        result = self._run(
+            [self.ip_command, "-j", "-4", "route", "get", address],
+            "route_path_verify_failed",
+        )
+        try:
+            return parse_underlay_route_get(result.stdout)
+        except RoutePlanError as exc:
+            raise RouteManagerError("route_path_verify_failed", str(exc)) from exc
 
     def recover(self) -> bool:
         routes = self.journal.load()
@@ -262,7 +300,10 @@ class IPv4RouteManager:
             raise RouteManagerError("route_inspect_failed", "ip returned unexpected route data.")
         if entries:
             raise RouteManagerError(
-                "route_conflict", f"A route for {route.destination} already exists; Sentry left it unchanged."
+                "route_conflict",
+                f"A route for {route.destination} already exists. Sentry did not replace it. "
+                f"Inspect it with `ip -4 route show exact {route.destination}` before retrying. "
+                "Sentry will not remove it automatically.",
             )
 
     def _route_is_owned(self, expected: RouteSpec) -> bool:

@@ -145,14 +145,15 @@ def client_packet_type(packet):
     raise AssertionError("DHCP message-type option is missing")
 
 
-def make_client(replies=(), networks=(), sources=()):
+def make_client(replies=(), networks=(), sources=(), xids=None):
     connection = FakeSocket(replies, sources)
+    xid_values = iter(xids) if xids is not None else None
     client = DhcpClient(
         "vpn_vpngate",
         MAC,
         lambda: networks,
         socket_factory=lambda *_args: connection,
-        xid_factory=lambda: XID,
+        xid_factory=(lambda: next(xid_values)) if xid_values is not None else (lambda: XID),
         timeout_seconds=1,
     )
     return client, connection
@@ -250,10 +251,20 @@ def test_acquire_ignores_invalid_offers_without_declining_unacknowledged_address
 
 
 def test_acquire_reports_nak_and_timeout():
-    nak_client, nak_socket = make_client([server_reply(DhcpMessageType.NAK)])
+    nak_client, nak_socket = make_client(
+        [
+            server_reply(DhcpMessageType.NAK, xid=XID),
+            server_reply(DhcpMessageType.NAK, xid=XID + 1),
+        ],
+        xids=(XID, XID + 1),
+    )
     with pytest.raises(DhcpClientError) as nak:
         nak_client.acquire(str(ipaddress.IPv4Address("115.179.206.241")))
     assert nak.value.code == "dhcp_nak"
+    assert [client_packet_type(packet) for packet, _ in nak_socket.sent] == [
+        DhcpMessageType.DISCOVER,
+        DhcpMessageType.DISCOVER,
+    ]
     assert nak_socket.closed
 
     timeout_client, timeout_socket = make_client([])
@@ -266,6 +277,36 @@ def test_acquire_reports_nak_and_timeout():
         DhcpMessageType.DISCOVER,
         DhcpMessageType.DISCOVER,
     ]
+
+
+def test_acquire_restarts_discovery_once_after_requested_lease_nak():
+    client, connection = make_client(
+        [
+            server_reply(DhcpMessageType.OFFER, xid=XID),
+            server_reply(DhcpMessageType.NAK, xid=XID),
+            server_reply(DhcpMessageType.OFFER, xid=XID + 1),
+            server_reply(DhcpMessageType.ACK, xid=XID + 1),
+        ],
+        xids=(XID, XID + 1),
+    )
+
+    grant = client.acquire("115.179.206.241")
+
+    assert grant.lease.address == ipaddress.IPv4Interface("10.211.2.4/16")
+    assert [client_packet_type(packet) for packet, _ in connection.sent] == [
+        DhcpMessageType.DISCOVER,
+        DhcpMessageType.REQUEST,
+        DhcpMessageType.DISCOVER,
+        DhcpMessageType.REQUEST,
+    ]
+    # AF_PACKET send buffers include Ethernet, IPv4, and UDP headers before BOOTP.
+    assert [struct.unpack_from("!I", packet, 46)[0] for packet, _ in connection.sent] == [
+        XID,
+        XID,
+        XID + 1,
+        XID + 1,
+    ]
+    assert connection.closed
 
 
 def test_acquire_retransmits_discover_after_first_attempt_times_out():

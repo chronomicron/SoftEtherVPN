@@ -34,6 +34,7 @@ DHCP_SERVER_PORT = 67
 DHCP_CLIENT_PORT = 68
 ETH_P_IP = 0x0800
 MAX_DISCOVER_ATTEMPTS = 3
+MAX_NAK_RESTARTS = 1
 MAX_IGNORED_PACKETS = 64
 _INTERFACE_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,15}$")
 
@@ -406,75 +407,87 @@ class DhcpClient:
 
     def acquire(self, relay_ip: str) -> DhcpLeaseGrant:
         """Discover, select a valid offer, request it, and validate its ACK."""
-        xid = self.xid_factory()
         connection = self._open_socket()
         try:
-            discover = build_packet(DhcpMessageType.DISCOVER, xid, self.client_mac)
-            rejected = 0
-            selected_offer: tuple[DhcpPacket, DhcpLeaseGrant] | None = None
-            attempt_timeout = self.timeout_seconds / MAX_DISCOVER_ATTEMPTS
-            for _ in range(MAX_DISCOVER_ATTEMPTS):
-                self._send(connection, discover, DHCP_SERVER)
+            for restart in range(MAX_NAK_RESTARTS + 1):
+                xid = self.xid_factory()
                 try:
-                    offer = self._receive(
-                        connection,
-                        xid,
-                        {DhcpMessageType.OFFER, DhcpMessageType.NAK},
-                        timeout_seconds=attempt_timeout,
-                    )
+                    return self._acquire_once(connection, relay_ip, xid)
                 except DhcpClientError as exc:
-                    if exc.code == "dhcp_timeout":
-                        continue
-                    raise
-                if offer.message_type is DhcpMessageType.NAK:
-                    raise DhcpClientError("dhcp_nak", "DHCP server rejected the discovery request.")
-                try:
-                    offered_grant = self._validate_packet_lease(offer, relay_ip)
-                except DhcpClientError as exc:
-                    if exc.code != "lease_rejected":
+                    if exc.code != "dhcp_nak" or restart >= MAX_NAK_RESTARTS:
                         raise
-                    rejected += 1
-                    continue
-                selected_offer = (offer, offered_grant)
-                break
-            if selected_offer is None:
-                if rejected:
-                    raise DhcpClientError("lease_rejected", "DHCP server offered no valid lease.")
-                raise DhcpClientError("dhcp_timeout", "No matching DHCP server response arrived in time.")
-
-            _offer, offered_grant = selected_offer
-            request = build_packet(
-                DhcpMessageType.REQUEST,
-                xid,
-                self.client_mac,
-                requested_ip=offered_grant.lease.address.ip,
-                server_identifier=offered_grant.server_identifier,
-            )
-            self._send(connection, request, DHCP_SERVER)
-            reply = self._receive(
-                connection,
-                xid,
-                {DhcpMessageType.ACK, DhcpMessageType.NAK},
-            )
-            if reply.message_type is DhcpMessageType.NAK:
-                raise DhcpClientError("dhcp_nak", "DHCP server rejected the requested lease.")
-            try:
-                grant = self._validate_packet_lease(reply, relay_ip)
-            except DhcpClientError as exc:
-                if exc.code == "lease_rejected":
-                    self._decline(connection, xid, reply)
-                raise
-            if grant.server_identifier != offered_grant.server_identifier:
-                self._decline(connection, xid, reply)
-                raise DhcpClientError(
-                    "server_changed", "A different DHCP server answered the selected offer."
-                )
-            if grant.lease.address.ip != offered_grant.lease.address.ip:
-                self._decline(connection, xid, reply)
-                raise DhcpClientError("lease_rejected", "DHCP ACK changed the offered address.")
-            return grant
+            raise DhcpClientError("dhcp_nak", "DHCP server repeatedly rejected lease configuration.")
         finally:
             connection.close()
+
+    def _acquire_once(
+        self, connection: DhcpTransport, relay_ip: str, xid: int
+    ) -> DhcpLeaseGrant:
+        """Run one DISCOVER/REQUEST sequence with one transaction identifier."""
+        discover = build_packet(DhcpMessageType.DISCOVER, xid, self.client_mac)
+        rejected = 0
+        selected_offer: tuple[DhcpPacket, DhcpLeaseGrant] | None = None
+        attempt_timeout = self.timeout_seconds / MAX_DISCOVER_ATTEMPTS
+        for _ in range(MAX_DISCOVER_ATTEMPTS):
+            self._send(connection, discover, DHCP_SERVER)
+            try:
+                offer = self._receive(
+                    connection,
+                    xid,
+                    {DhcpMessageType.OFFER, DhcpMessageType.NAK},
+                    timeout_seconds=attempt_timeout,
+                )
+            except DhcpClientError as exc:
+                if exc.code == "dhcp_timeout":
+                    continue
+                raise
+            if offer.message_type is DhcpMessageType.NAK:
+                raise DhcpClientError("dhcp_nak", "DHCP server rejected the discovery request.")
+            try:
+                offered_grant = self._validate_packet_lease(offer, relay_ip)
+            except DhcpClientError as exc:
+                if exc.code != "lease_rejected":
+                    raise
+                rejected += 1
+                continue
+            selected_offer = (offer, offered_grant)
+            break
+        if selected_offer is None:
+            if rejected:
+                raise DhcpClientError("lease_rejected", "DHCP server offered no valid lease.")
+            raise DhcpClientError("dhcp_timeout", "No matching DHCP server response arrived in time.")
+
+        _offer, offered_grant = selected_offer
+        request = build_packet(
+            DhcpMessageType.REQUEST,
+            xid,
+            self.client_mac,
+            requested_ip=offered_grant.lease.address.ip,
+            server_identifier=offered_grant.server_identifier,
+        )
+        self._send(connection, request, DHCP_SERVER)
+        reply = self._receive(
+            connection,
+            xid,
+            {DhcpMessageType.ACK, DhcpMessageType.NAK},
+        )
+        if reply.message_type is DhcpMessageType.NAK:
+            raise DhcpClientError("dhcp_nak", "DHCP server rejected the requested lease.")
+        try:
+            grant = self._validate_packet_lease(reply, relay_ip)
+        except DhcpClientError as exc:
+            if exc.code == "lease_rejected":
+                self._decline(connection, xid, reply)
+            raise
+        if grant.server_identifier != offered_grant.server_identifier:
+            self._decline(connection, xid, reply)
+            raise DhcpClientError(
+                "server_changed", "A different DHCP server answered the selected offer."
+            )
+        if grant.lease.address.ip != offered_grant.lease.address.ip:
+            self._decline(connection, xid, reply)
+            raise DhcpClientError("lease_rejected", "DHCP ACK changed the offered address.")
+        return grant
 
     def inspect_offer(self, relay_ip: str) -> DhcpLeaseGrant:
         """Observe and validate one OFFER without requesting or applying a lease."""

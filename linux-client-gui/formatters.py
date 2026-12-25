@@ -73,3 +73,34 @@ def format_vpn_status_detail(
     else:
         suffix = f" DHCP status: {phase}."
     return f"{vpn_detail}{suffix} This is IPv4 routing only, not firewall protection or a kill switch."
+
+
+def format_tray_status(
+    vpn_status: object,
+    server_ip: object = None,
+    route_status: object = "not_managed",
+    dns_status: object = "not_managed",
+    firewall_status: object = "not_managed",
+) -> str:
+    """Summarize separately observed VPN, routing, DNS, and firewall state."""
+    vpn = str(vpn_status).replace("_", " ").title()
+    server = str(server_ip or "").strip()
+    route = {
+        "active": "IPv4 routed",
+        "guarded": "IPv4 guarded",
+        "failed": "IPv4 route failed",
+    }.get(str(route_status), "IPv4 route unknown")
+    dns = {
+        "active": "DNS configured",
+        "guarded": "DNS guarded",
+        "failed": "DNS setup failed",
+    }.get(str(dns_status), "DNS unknown")
+    firewall = {
+        "active": "Firewall active",
+        "locked": "Firewall locked",
+        "inactive": "Firewall inactive",
+        "not_managed": "Firewall not managed",
+        "unknown": "Firewall unknown",
+    }.get(str(firewall_status), "Firewall unknown")
+    server_detail = f" · {server}" if server else ""
+    return f"VPN {vpn}{server_detail} · {route} · {dns} · {firewall}"

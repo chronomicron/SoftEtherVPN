@@ -4,6 +4,7 @@ from formatters import (
     format_number,
     format_speed,
     format_timestamp,
+    format_tray_status,
     format_uptime,
     format_vpn_status_detail,
 )
@@ -56,6 +57,25 @@ class FormatterTests(unittest.TestCase):
         self.assertIn("DHCP is not managed", preview)
         for detail in (active, failed, preview):
             self.assertIn("not firewall protection or a kill switch", detail)
+
+    def test_tray_status_keeps_firewall_state_separate_from_vpn_state(self) -> None:
+        status = format_tray_status(
+            "connected", "219.100.37.104", "active", "active", "not_managed"
+        )
+
+        self.assertEqual(
+            status,
+            "VPN Connected · 219.100.37.104 · IPv4 routed · DNS configured · Firewall not managed",
+        )
+        self.assertNotIn("protected", status.casefold())
+
+    def test_tray_status_does_not_infer_route_or_firewall_from_connected_session(self) -> None:
+        status = format_tray_status("connected", "219.100.37.104")
+
+        self.assertIn("VPN Connected", status)
+        self.assertIn("IPv4 route unknown", status)
+        self.assertIn("DNS unknown", status)
+        self.assertIn("Firewall not managed", status)
 
 
 if __name__ == "__main__":
