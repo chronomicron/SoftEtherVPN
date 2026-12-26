@@ -138,7 +138,9 @@ chronological record.
   independent query/egress verification remain unverified. Cleanup under
   failure injection, IPv6 routing/blocking, and firewall/kill-switch behavior
   remain unverified or unimplemented. Keep the status text explicit about
-  these limits.
+  these limits. On the tested host, `ip -6 route` had only link-local routes
+  and a public IPv6 route lookup returned unreachable. That is a host-specific
+  observation, not IPv6 tunnel or leak protection.
 - VPN Gate relays are untrusted and may observe traffic not protected
   end-to-end. Certificate pinning is trust-on-first-use.
 

@@ -75,6 +75,7 @@ The GUI is Linux-first and currently exploratory. The managed Sentry source now 
 - `linux-client-gui/tests/test_vpncmd_parsers.py` — tests for SoftEther output parsing using redacted user-provided fixtures.
 - `linux-client-gui/tests/fixtures/` — small SoftEther output excerpts used by parser tests; provenance and omissions are documented in its README.
 - `linux-client-gui/requirements-dev.txt` and `linux-client-gui/pyproject.toml` — GUI test/lint/type-check dependencies and tool configuration.
+- `linux-client-gui/install_preview.sh` — interactive Linux Mint/Debian source-preview setup helper; creates a local test venv and launches the GUI, without installing SoftEther or managed Sentry.
 - `linux-client-gui/tests/test_activity_log_widget.py` — offscreen widget smoke test for log panel action signals.
 - `linux-client-gui/tests/test_details_widget.py` — offscreen widget test for the detail fields and action signals.
 - `linux-client-gui/tests/test_server_browser_widget.py` — offscreen widget test for browser controls and tree setup.

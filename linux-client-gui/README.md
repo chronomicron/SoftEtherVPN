@@ -15,6 +15,15 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
+For a guided GUI-preview setup on Linux Mint, open a terminal in this directory
+and run `bash install_preview.sh`. The script creates the local preview
+environment, asks before installing `python3-venv` with `sudo` if needed,
+installs PySide6 into the preview environment, and launches the GUI. It writes
+a setup log under `~/.local/state/softether-gui-preview/setup.log`. It does not
+install SoftEther VPN Client or the managed Sentry service and does not change
+system networking. Without those local services, use it for the interface and
+catalog preview only.
+
 ## Run checks
 
 Install the GUI and development dependencies, then run the same checks used by the GUI workflow:

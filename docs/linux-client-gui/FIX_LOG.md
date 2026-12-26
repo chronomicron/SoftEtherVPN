@@ -18,7 +18,21 @@
   attempt exercised the NAK retry branch. A user-run
   `resolvectl query example.com` returned results on `vpn_vpngate`; the
   resolver identified the response as unauthenticated and not encrypted at
-  the DNS transport layer.
+  the DNS transport layer. On the connected host, `ip -6 route` showed only
+  link-local routes, and a lookup for a public IPv6 address returned
+  `Network is unreachable`. This confirms no usable IPv6 route on that host
+  at the time of the test. It does not verify IPv6 tunneling or blocking on
+  networks that provide global IPv6 connectivity.
+
+## 2026-12-25 — Add a guided Linux GUI preview setup
+
+- Added `linux-client-gui/install_preview.sh` for transferring and running the
+  GUI source preview on another Mint/Debian desktop. It asks before installing
+  `python3-venv`, creates a local `.venv`, installs the GUI requirements, and
+  launches the preview. It does not install SoftEther Client or managed Sentry,
+  and it does not alter system networking.
+- Updated the GUI README and Agent Guide. `bash -n` and `git diff --check`
+  pass. The refreshed source archive checksum verifies successfully.
 
 ## 2026-12-24 — Add route-path checks and recovery/tray status details
 
@@ -700,3 +714,10 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
 - `SentryServer` runs lease polling in a dedicated worker when a network session is supplied. Sentry logs DHCP state changes and refuses VPN setup when startup address recovery failed. The default per-user preview still supplies no network session, so it does not acquire a lease or change the adapter.
 - Bumped the protocol and runtime socket to v16 for the DHCP status fields. Added tests for post-session acquisition, cleanup ordering, recovery failure, and independent DHCP status.
 - Verification: all 192 GUI tests pass; Ruff passes; mypy passes across 20 source files; `git diff --check` passes. No system service or live network configuration was changed. A packaged system service still needs to instantiate the owner with its root-owned journal and restricted socket.
+
+## 2026-12-26 — Confirm IPv6 has no egress on the tested connection
+
+- While connected to VPN Gate relay `219.100.37.104`, the user checked IPv6 addresses and routes. The host had only loopback and link-local IPv6 addresses, with no global IPv6 address or default route.
+- `ip -6 route get 2606:4700:4700::1111` returned `Network is unreachable`, and `curl -6 https://api64.ipify.org` failed to connect. This confirms no IPv6 egress on this host and connection at test time.
+- This result does not establish behavior on other networks or relays. IPv6 routing remains unsupported, and firewall lockdown must still account for IPv6 so another network cannot bypass the intended policy.
+- No code or live network settings were changed during this check.
