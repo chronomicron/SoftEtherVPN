@@ -1,6 +1,10 @@
 # Linux Client GUI Preview
 
-This is a Linux SoftEther VPN GUI prototype. It fetches the VPN Gate CSV catalog and displays servers in an expandable country-to-server tree. Its Sentry companion exchanges local heartbeats and accepts fixed requests to manage the SoftEther VPN Client and make a default anonymous VPN Gate connection. Managed Sentry source includes journaled IPv4 route and DNS ownership. A manual host install confirmed route selection, VPN-link DNS configuration and lookup, public IPv4 egress, and Radiko playback. The installed Sentry route-path check and a user-run lookup to `1.1.1.1` both selected `vpn_vpngate`. Missing-link recovery, DNS leak/failure behavior, and broader failure recovery still need host or VM testing. IPv6 routing and firewall/kill-switch protection are not implemented.
+This is a Linux SoftEther VPN GUI prototype. It fetches the VPN Gate CSV catalog and displays servers in an expandable country-to-server tree. Its Sentry companion exchanges local heartbeats and accepts fixed requests to manage the SoftEther VPN Client and make a default anonymous VPN Gate connection. Managed Sentry owns journaled IPv4 routes and VPN-link DNS. Host checks confirmed route selection, DNS, public IPv4 egress, and Radiko playback. A two-VM Linux Mint lab also verified a controlled SoftEther server/client connection, SecureNAT DHCP and traffic, managed Sentry operation after reboot, public VPN routing, and cleanup when the client service is stopped. Broader failure recovery and target-system validation remain. IPv6 routing and firewall/kill-switch protection are not implemented.
+
+Firewall development currently has a render-only nftables policy builder for a
+connected-state VM test. It has not been wired into Sentry and does not change
+system firewall state.
 
 Project direction and implementation tracking live in [the GUI design overview](../docs/linux-client-gui/README.md), [the roadmap](../docs/linux-client-gui/ROADMAP.md), and [the fix log](../docs/linux-client-gui/FIX_LOG.md). Repository and file guidance for contributors is in the root [AGENTS.md](../AGENTS.md).
 
@@ -14,6 +18,12 @@ python3 -m venv .venv
 python -m pip install -r requirements.txt
 python main.py
 ```
+
+After setup, `./run_gui.sh` launches `main.py` with the project `.venv`
+interpreter without requiring manual activation. It accepts and forwards
+additional arguments. The GUI uses a per-user single-instance lock. Launching
+it again asks the existing window to come forward instead of opening another
+window and tray icon.
 
 For a guided GUI-preview setup on Linux Mint, open a terminal in this directory
 and run `bash install_preview.sh`. The script creates the local preview

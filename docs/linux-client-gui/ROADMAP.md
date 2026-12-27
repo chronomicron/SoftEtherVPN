@@ -2,7 +2,7 @@
 
 This roadmap tracks the Linux-first GUI and Sentry prototype. It has no target dates. The current behavior is described in the [GUI README](../../linux-client-gui/README.md); background design and constraints are in the [design overview](README.md).
 
-The installed Sentry privilege and lifecycle design is documented in [SENTRY_DESIGN.md](SENTRY_DESIGN.md). A manual development install of the managed service has passed live DHCP, IPv4 route, DNS-configuration, and public egress checks on one host. The user confirmed Radiko playback through a Japan-based VPN egress. After disconnect, a later snapshot showed the VPN adapter gone and the ordinary default route back on `eno1`; exact prior DNS restoration and failure cleanup remain to be tested. IPv6 and firewall protection remain unimplemented.
+The installed Sentry privilege and lifecycle design is documented in [SENTRY_DESIGN.md](SENTRY_DESIGN.md). Managed Sentry has passed live DHCP, IPv4 route, VPN-link DNS, and public-egress checks on the user's host and in a Linux Mint client VM. The user confirmed Radiko playback through a Japan-based VPN egress on the host. The two-VM lab also validated a controlled SoftEther client/server connection and SecureNAT traffic. Explicit disconnect and client-service Stop cleanup have been observed. Broader failure recovery and target-system validation remain; IPv6 routing and firewall protection are not implemented.
 
 ## Current baseline
 
@@ -18,6 +18,8 @@ The installed Sentry privilege and lifecycle design is documented in [SENTRY_DES
 - **Done:** report the VPN adapter's IPv4 state and current system default-route interface as read-only status when connected.
 - **Done (source, UI, and live host check):** resolve the SoftEther adapter to its Linux TAP link using Cedar's `vpn_` plus lowercased adapter-name rule, verify that exact link is up, and display DHCP/address state separately from the SoftEther session. The user's connected-host check confirmed `VPNGate` maps to `vpn_vpngate`. Managed Sentry reports IPv4 route and DNS configuration state. A user-run `resolvectl query example.com` returned results via `vpn_vpngate`. DNS leak/failure behavior and Sentry's independent query verification remain outstanding. The per-user preview does not manage routes or DNS. Linux `vpncmd NicGetSetting` is unsupported, so its Windows-only MAC output is not used.
 - **Managed Sentry live check (one host):** after a manual development install, the GUI connected to the system Sentry socket and Sentry acquired/applied `10.239.96.44/16` on `vpn_vpngate` from relay `219.100.37.104` with a 3600-second lease. The card reported the IPv6 link-local address, no IPv6 default route, and the system default route via `eno1`. After GUI disconnect, the IPv4 address was gone and the default route remained via `eno1`. Routes and DNS were not changed. The supplied terminal output does not separately confirm remote DHCPRELEASE. Timed renewal and abrupt-exit recovery remain to be validated.
+- **Two-VM lab validated (2026-12-27):** Linux Mint 22.3 client and server VMs use an isolated VirtualBox internal network. A SoftEther Server `LAB` hub with SecureNAT accepted the client account. The client completed DHCP and, during a manual lab-only test, used the assigned address, gateway, default route, and DNS to reach the gateway, `1.1.1.1`, and `https://example.com`; the address, route, and resolver state were then removed and NAT routing restored. Persistent internal addresses, the server's manually installed systemd unit, and a client SoftEther account survived VM reboot. Managed Sentry and the GUI also ran in the client VM after reboot, connected to a public VPN Gate relay, configured VPN IPv4 routes/DNS, and reported public egress. GUI **Stop** removed the adapter and Sentry-owned route state, returning route lookup to the VM NAT adapter. A separately generated connected-state nftables table was manually applied with a timed rollback, passed tunneled egress, and blocked a request bound to the underlay. On disconnect while the table was active, route and DNS cleanup occurred and public egress stayed blocked. The first snapshot still showed the tunnel IPv4 address; a later snapshot after the timer expired showed it gone, so immediate address-cleanup timing needs follow-up. This confirms only a temporary policy on this VM with no existing nftables tables and UFW inactive. Startup lockdown, firewall-manager coexistence, crash/restart behavior, IPv6 routing, broader failure injection, and packaging remain outstanding.
+- **Firewall development preflight (source/tests only):** a read-only check and VM-runnable CLI refuse known nftables tables, active or unrecognized UFW/firewalld state, existing IPv4/IPv6 iptables rules or restrictive policies, and inspection errors. The client VM passed all four empty/inactive checks. It has fake-runner coverage and is not wired into the installed Sentry or an apply path. It does not claim detection of every possible host firewall mechanism.
 - **Verified on one VPN Gate relay:** `vpn_vpngate` received a DHCP ACK for `10.211.1.152/16`, gateway `10.211.254.254`, DNS `10.211.254.254` and `8.8.8.8`, with a 3600-second lease. The diagnostic used `/bin/true`, so it observed the lease without applying address, route, or DNS configuration; other relays may differ.
 - **Done (manual address-only validation on one relay):** on relay `115.179.206.241`, DHCP ACKed `10.211.2.4/16`; the gateway replied to 3/3 pings through `vpn_vpngate`; release removed the address. The default route stayed on `eno1`, DNS was unchanged, and Linux created/removed the connected `10.211.0.0/16` adapter route with the address. AppArmor denied the dhclient hook from the checkout, so the hook remains an experiment, not the product backend.
 - **Built-in DHCP core implemented; address apply, immediate renewal, and release live-validated on two relays:** `sentry/dhcp_packet.py` encodes/decodes a bounded DHCPv4 subset; `sentry/dhcp_client.py` sends on an interface-bound `AF_PACKET` raw socket using source `0.0.0.0` and receives on a cooked packet socket. On relay `219.100.37.118`, live tests confirmed Discover/Offer, no packets on `eno1`, full ACK/Release, then applied and verified `10.240.89.118/16`, released the lease, and removed the journaled address. Immediate renewal also succeeded on that relay and on `219.100.37.104`, where `10.239.223.224/16` was applied, renewed, released, and removed. The default route and DNS were unchanged; Linux may add a connected subnet route while the address is present. The DHCP router option is parsed and validated as metadata only, with no route installation. A false overlap with the VPN adapter's own connected route was fixed by excluding only a connected route that exactly matches an address on that adapter; other routes remain checked. Fake-socket/fake-runner/fake-clock and fuzz-style checks cover protocol and lifecycle behavior. Live timed T1/T2 behavior, rebind, unclean expiry, installed-service sandbox/capability checks, and integration into installed Sentry remain outstanding.
@@ -30,11 +32,32 @@ The installed Sentry privilege and lifecycle design is documented in [SENTRY_DES
 - **Done (WP5 dashboard phase rendering):** the safety protection card renders from `ConnectionPhase`; phase changes are logged once in the terminal-style activity log, with source and state details added in Debug mode. The state machine derives connected state from the observed VPN status, uses a `ConnectionAction` enum, and rejects overlapping or phase-invalid operations. All dashboard phases have offscreen presentation coverage.
 - **Done:** VPN Gate certificate probing can read legacy relay certificates for fingerprint display; SoftEther still performs certificate verification against the approved pin during connection.
 - **Done (WP2 log rotation):** the GUI-launched Sentry monitor rotates `sentry-process.log` at 1 MiB and keeps one backup, bounding the per-user process output to about 2 MiB.
-- **Still outstanding:** route/DNS cleanup under failure injection, DNS resolution-path verification, independent Sentry egress verification, IPv6 behavior, firewall lockdown, a distributable managed-Sentry package, and kill-switch behavior. Basic route selection, VPN-link DNS configuration, and public IPv4 egress were live-checked on one manually configured host. Target-system sandbox and broader lifecycle validation remain.
-- **Done (design only):** [Sentry installed-service design](SENTRY_DESIGN.md), including the one-time installation authorization goal and the unresolved SoftEther management-password boundary. No system service has been installed by this design work.
+- **Still outstanding:** route/DNS cleanup under failure injection, independent Sentry DNS and egress verification, IPv6 behavior, firewall lockdown, a distributable managed-Sentry package, and kill-switch behavior. Basic route selection, VPN-link DNS, public IPv4 egress, and orderly cleanup have now been observed on the host and in the client VM. Target-system sandbox and broader lifecycle validation remain.
+- **Done (design):** [Sentry installed-service design](SENTRY_DESIGN.md), including the one-time installation authorization goal and the unresolved SoftEther management-password boundary. The service has manual development installs on the host and in the client VM; no distributable package exists.
 
-## Next: validate connection behavior across Linux installations
+## Next: validate lifecycle recovery and protection boundaries
 
+- **Done (verified in client VM):** a lab-only environment switch can turn
+  off Sentry-managed IPv4 routes and VPN-link DNS while retaining DHCP/address
+  ownership. Its
+  default preserves the working routed connection. With
+  `SOFTETHER_SENTRY_DISABLE_ROUTE_DNS=1`, the adapter received
+  `10.239.220.187/16`, `ip route get 1.1.1.1` used VM NAT,
+  no routes marked with protocol 200 were present, and the VPN link had no
+  resolver scope. This proves the route/DNS test switch behavior; it is not a
+  firewall test. The normal routed mode must be restored before ordinary VPN
+  use.
+- **In progress:** per-user single-instance startup now uses a local activation
+  socket so a second launch should bring the existing GUI forward. The
+  restricted development environment cannot bind the activation socket, so
+  its integration tests are skipped there. Verify launch/raise behavior in the
+  client VM before calling this complete.
+- **In progress:** a render-only connected-state nftables policy builder now
+  produces a separate default-drop Sentry table. It allows loopback, the VPN
+  interface, the selected relay, and underlay DHCP. It does not load rules,
+  permit catalog fetching, or implement boot lockdown. The first VM syntax
+  check found and drove a fix for an invalid UDP match. Re-run `nft --check`
+  on the corrected file before designing a watchdog-backed apply/rollback path.
 - Keep CSV catalog freshness distinct from endpoint reachability and successful session establishment.
 - Preserve useful Sentry and SoftEther failure details in the UI without flooding normal mode with debug output.
 - Extend parser fixtures across more SoftEther versions and VPN Gate page variants; handle absent or changed markup without silently implying that a port was found.
@@ -107,17 +130,20 @@ retained for the later release phase.
 
 ## Future exploration: SoftEther VPN Server management UI
 
-This is a separate future workstream from the Linux VPN Client GUI. First
-explore the existing SoftEther VPN Server package and its actual setup and
-routine administration workflows in a lab. Do not assume the interface or
-feature scope before observing those workflows and reviewing any existing
-server-management UI in the repository.
+This is a separate future workstream from the Linux VPN Client GUI. A two-VM
+lab is now running and has validated basic SoftEther server setup, a client
+connection, SecureNAT, and VM service persistence. The lab has not yet
+established routine administration workflows or a product UI scope. Review any
+existing server-management UI and observe normal operation before choosing
+features.
 
-The initial lab should use two Linux VMs: one running SoftEther VPN Server as
-the remote host, and one running the client GUI and SoftEther VPN Client. Put
-their test link on an isolated VirtualBox internal network and snapshot both
-machines before experiments. Later, more server VMs can help explore switching
-between hosts. This lab is for controlled testing and does not establish
+The initial lab uses two Linux Mint 22.3 VMs: one running SoftEther VPN Server
+as the remote host, and one running the client GUI, managed Sentry, and
+SoftEther VPN Client. Their test link uses an isolated VirtualBox internal
+network, with NAT adapters for updates and catalog access. Both VMs have
+persistent internal addresses, and the server unit and client account survived
+a reboot. Keep snapshots before further experiments. Later, more server VMs
+can help explore switching between hosts. This lab does not establish
 compatibility with every public server or deployment.
 
 The possible administration model is a browser-based UI bound to localhost on

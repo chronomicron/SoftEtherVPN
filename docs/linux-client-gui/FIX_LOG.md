@@ -1,5 +1,136 @@
 # Linux Client GUI Fix Log
 
+## 2026-12-27 — Add a lab switch for managed IPv4 route and DNS setup
+
+- Added `SOFTETHER_SENTRY_DISABLE_ROUTE_DNS=1` for controlled service tests.
+  It disables only managed IPv4 routes and VPN-link DNS while keeping the DHCP
+  lease and address lifecycle active. The default continues to configure
+  routes and DNS, so existing host and VM behavior is unchanged unless the
+  root-owned systemd unit is explicitly given the variable.
+- Added coverage for default behavior, accepted true values, and rejection of
+  ambiguous values. The focused system-service tests pass (11 tests plus 4
+  subtests), Ruff passes, and mypy passes for the changed service module.
+- Added a host-side helper for a read-only `SoftEtherGUI` source share to the
+  client VM. The user confirmed the mount works after adding the guest login
+  to `vboxsf`. The user then installed the updated service module and verified
+  the switch through a systemd drop-in. It is groundwork for isolated firewall
+  testing, not a firewall or lockdown implementation.
+
+## 2026-12-27 — Add a project virtual-environment launcher
+
+- Added executable `linux-client-gui/run_gui.sh` to start the GUI using the
+  project's `.venv` interpreter without activating the environment by hand.
+  It reports a clear setup message when the environment is missing and passes
+  through command-line arguments. Shell syntax and diff checks pass.
+
+## 2026-12-27 — Verify route/DNS test switch and add single-instance activation
+
+- The user confirmed the managed Sentry route/DNS disable override in the
+  client VM. VPN DHCP applied `10.239.220.187/16`, `ip route get 1.1.1.1` used
+  the VM NAT adapter, no protocol-200 routes were present, and
+  `resolvectl status vpn_vpngate` showed no active DNS scope. This is the
+  expected test mode and leaves ordinary traffic unprotected.
+- Added a per-user GUI lock and local activation socket. A second launch asks
+  the existing window to restore and come forward rather than creating another
+  tray icon. In this restricted environment, the OS denies local socket
+  binding, so the two integration tests are skipped here and still need a VM
+  launch check.
+- Full verification: 307 tests passed, 2 socket integration tests skipped,
+  plus 4 subtests. Ruff and configured mypy passed across 22 source files.
+  Shell syntax and `git diff --check` passed.
+
+## 2026-12-27 — Start connected-state nftables policy development
+
+- Added a pure policy builder and a render-only development command for a
+  connected-state VM test. The generated table has default-drop input/output
+  chains and allows loopback, the selected VPN interface, the pinned relay IP,
+  and underlay DHCP. It never runs `nft` and never changes firewall state.
+- The builder deliberately does not allow VPN Gate catalog fetching and is
+  not a boot-lockdown policy. Existing firewall-manager coexistence, table
+  ownership/application/rollback, a dead-man recovery path, egress capture,
+  and stop/crash handling remain future work before any apply path.
+- The first client-VM `nft --check` found that a bare `udp` protocol match was
+  invalid in the generated relay rule. Changed it to `meta l4proto udp` and
+  added a regression assertion. The corrected generated file passed
+  `nft --check` in the client VM.
+- Before applying the policy, the user verified there were no existing
+  nftables tables and UFW was inactive. The route/DNS-off test override was
+  removed, Sentry restarted, and a fresh VPN connection put ordinary IPv4
+  traffic and DNS back on the tunnel while the relay stayed on the underlay.
+- In the client VM only, the user armed a five-minute systemd rollback timer
+  and manually loaded the rendered table. A normal public-IP request succeeded
+  through the VPN with egress `219.100.37.240`; a request bound to underlay
+  `enp0s8` timed out, as expected. The user deleted the table and stopped the
+  timer. This validates the connected-state rules on this VM with no existing
+  nftables tables and UFW inactive. It does not test coexistence with another
+  active firewall, disconnect/crash/restart handling, boot lockdown, or the
+  direct catalog-fetch exception. The application still only renders rules.
+- A second timed test loaded the same policy while connected, then the user
+  disconnected. The default route returned to the VM NAT adapter, VPN DNS
+  cleared, and a public-IP request timed out while the table remained active.
+  The first post-disconnect snapshot still showed the tunnel IPv4 address even
+  though Sentry had reported DHCP idle. After the five-minute firewall timer
+  expired, the table was gone and a later snapshot showed no tunnel IPv4
+  address. `/var/lib/softether-sentry` was empty, confirming no DHCP, route, or
+  DNS journal remained. The exact address-cleanup timing is unresolved and
+  needs a focused follow-up; do not count this as confirmed immediate address
+  cleanup.
+- Eight focused policy/CLI tests pass. Full verification: 315 tests passed,
+  2 GUI single-instance socket tests skipped by sandbox restrictions, and 4
+  subtests; Ruff and configured mypy pass across 24 files. The host sandbox
+  denied nftables netlink access, so live rule tests remain VM-only.
+
+## 2026-12-27 — Add read-only firewall coexistence preflight
+
+- Added a development preflight that reads nftables tables, UFW status,
+  firewalld unit state, and IPv4/IPv6 iptables-save output. It refuses existing
+  tables/rules, active or unrecognized manager state, restrictive policies,
+  and command or parse failures. It never changes firewall state.
+- Added fake-runner tests for the empty baseline and each refusal case. This is
+  a conservative check of known integrations, not a proof that every host
+  firewall or packet-filtering mechanism has been detected. A read-only CLI
+  runs the preflight in the client VM. It is not wired into Sentry or any
+  apply path. In the client VM, the CLI passed with nftables empty, UFW
+  inactive, firewalld inactive, and no IPv4/IPv6 iptables rules.
+
+## 2026-12-27 — Validate the two-VM SoftEther lab and managed Sentry lifecycle
+
+- Built a controlled VirtualBox lab with Linux Mint 22.3 client and server VMs
+  on an isolated internal network, plus NAT adapters for updates and catalog
+  access. The server runs SoftEther VPN Server 4.44 build 9807 with a `LAB`
+  hub, `labuser`, and SecureNAT. The client runs SoftEther VPN Client with a
+  `lab-test` account and `lab0` adapter. These are lab-only configurations.
+- Verified client-to-server TCP/443 and ICMP reachability over the internal
+  link. The client received a SecureNAT DHCP offer/ACK for `192.168.30.10`
+  from `192.168.30.1`. With the lease address and default route applied
+  manually, the client pinged the gateway and `1.1.1.1`, resolved
+  `example.com` on `vpn_lab0`, and received HTTP/2 200 from `example.com`.
+  The test then released DHCP, removed the address and route, reverted
+  systemd-resolved link settings, and confirmed the NAT default route returned.
+  No GUI or installed Sentry network settings were used for this manual
+  SecureNAT route/DNS check.
+- Configured the client and server internal NICs persistently with
+  NetworkManager at `192.168.77.2/24` and `192.168.77.1/24`. Added a
+  VM-only systemd unit for the server. After reboot, the server unit remained
+  enabled and active, port 443 was listening, its address persisted, and the
+  LAB hub's SecureNAT session was present. After client reboot, its internal
+  address persisted and the `lab-test` SoftEther account connected again.
+- Installed the managed Sentry service manually in the client VM. Following
+  client reboot and a fresh GUI start, the `softether-sentry` group membership,
+  service, and GUI heartbeat were working. The GUI connected to VPN Gate relay
+  `219.100.37.118`, obtained `10.240.17.254/16`, and configured IPv4 routes
+  and VPN-link DNS. A catalog refresh initially timed out, then succeeded on
+  retry with 97 servers and 79 TCP-port enrichments. Follow-up route checks
+  sent public IPv4 traffic through the VPN gateway and kept the relay endpoint
+  on the NAT underlay. In a later connected session on relay `219.100.37.92`,
+  the user confirmed public egress `219.100.37.238`.
+- Clicking **Stop** in the GUI stopped the SoftEther Client and removed the
+  VPN adapter and Sentry-owned route state. Subsequent route lookups used the
+  NAT adapter. This confirms cleanup on service stop in the VM. Ordinary
+  connectivity can resume outside the VPN because firewall lockdown and a
+  kill switch are not implemented. IPv6 routing and firewall behavior were
+  not tested by this lab.
+
 ## 2026-12-25 — Restart DHCP discovery once after NAK
 
 - A live connection received a DHCP NAK after selecting an offered address.

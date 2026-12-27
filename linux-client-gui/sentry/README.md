@@ -12,16 +12,16 @@ root-owned address, route, and DNS journals.
 
 The unit template assumes package installation under `/usr/lib/softether-gui`
 and creation of the service group. A manual development install has been
-started on one host, and a live connection acquired/applied a DHCP lease to
-`vpn_vpngate`. The user also confirmed route selection through that interface,
-VPN-link DNS configuration, changed public IPv4 egress, and Radiko playback.
-The package/setup flow is not implemented. The new route-path checks were
-installed on the host and passed during a normal connection. The user's
-read-only route lookup also selected `vpn_vpngate` for an external IPv4
-destination. Missing-link DNS recovery still has fake-runner coverage only
-and has not been triggered live. Failure-injection, DNS leak/failure checks, renewal,
-crash-recovery, and target-distribution sandbox behavior still need
-validation.
+validated on the user's host and in a Linux Mint client VM. On the host, live
+checks confirmed an applied DHCP lease, route selection through `vpn_vpngate`,
+VPN-link DNS, public IPv4 egress, and Radiko playback. In the VM, the managed
+service and GUI worked after reboot, connected to a VPN Gate relay, configured
+IPv4 routes and DNS, and reported public egress. Clicking **Stop** removed the
+VPN adapter and Sentry-owned route state, after which route lookup used the VM
+NAT adapter. This is orderly cleanup, not firewall protection. The package and
+setup flow is not implemented. Missing-link DNS recovery, failure injection,
+DNS leak/failure checks, timed renewal/rebind, crash recovery, IPv6, firewall
+behavior, and target-distribution sandbox behavior still need validation.
 When no system unit is installed, the GUI uses its per-user socket and does not
 configure the adapter.
 

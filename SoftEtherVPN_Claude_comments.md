@@ -1356,3 +1356,139 @@ Run each step and write the result in FIX_LOG.
 5. Update the stale docs (issue 8).
 6. Implement the IPv6 block and decide the no-resolved behavior (issues 5 and 6).
 7. Start the lockdown ruleset module and namespace tests in parallel (the managed service exists, and the route work gives them a real tunnel to test against). That is the first piece that turns "traffic uses the tunnel" into "traffic stops when the tunnel dies".
+
+---
+
+# Review of commits `788b865` and `b298cf5` (2026-12-25/26) and a two-VM lockdown lab
+
+Method: fetched `b298cf5` (21 files, +925/-118), ran the suite myself (**304 tests pass, `ruff` clean, `mypy` clean on 21 files**), read the FIX_LOG additions, the `route_manager.py`, `dns_manager.py` and `dhcp_client.py` diffs, `install_preview.sh`, and the doc changes. I did not read the formatter/tray changes line by line, did not run the install script, and ran nothing live. Everything about live behavior below is from your FIX_LOG.
+
+## Verdict
+
+**Good progress, no blocking errors.** The two items I considered most urgent last time (route verification and the stuck DNS state) are both implemented with tests, your live results are recorded with the right caveats, and the docs now match the code. This is also the first time the real use case is confirmed end to end: IPv4 traffic routed through the tunnel, relay pinned via the physical interface, VPN-link DNS applied, clean restore on Disconnect, and Radiko playback through a Japan egress.
+
+## What changed and my assessment
+
+- **Route-path verification (done, live-checked once).** After installing the three journaled routes, Sentry asks the kernel for the relay path (must stay on the physical interface and gateway) and a public IPv4 target (must use the tunnel interface and gateway), and rolls back Sentry-owned routes on any mismatch. It picks `1.1.1.1`, falling back to `8.8.8.8` or `9.9.9.9` if the relay is that address. This is the verification step I asked for; note it checks the kernel's *route lookup*, not actual packet flow.
+- **Missing-link DNS recovery (done, fake-tested only).** `_default_interface_exists()` separates "link is gone" (clear the stale journal, because systemd-resolved dropped the per-link state with the link) from "inspection failed" (keep the journal and report uncertainty). That is the right distinction and it matches the stuck state I described. It has not been triggered live.
+- **DHCP NAK restart (done, fake-tested).** After a NAK the client now restarts one fresh DISCOVER/REQUEST with a new transaction ID; a second NAK fails closed. The refactor into `_acquire_once()` is clean and keeps DECLINE only for an unusable ACK. Your FIX_LOG correctly says the later successful connection did not prove the retry branch ran.
+- **Live checks recorded:** route selection, relay route, DNS scopes, restore after Disconnect (no `proto 200` routes, no VPN-link DNS settings, no IPv4 address on the adapter), and one IPv6 check showing only link-local addresses and no IPv6 egress **on that host**. The docs rightly say that proves nothing about dual-stack networks.
+- **Docs are consistent now.** README, ROADMAP, SENTRY_DESIGN, HANDOFF and FIX_LOG agree, and each lists what is still outstanding (failure injection, resolver path verification, independent egress verification, IPv6, firewall, package).
+- **`install_preview.sh`:** sensible and honest (asks before `sudo apt-get install python3-venv`, uses a local `.venv`, says it does not install SoftEther or Sentry or change networking). Details below.
+
+## Issues and suggestions
+
+1. **Committed binary and duplicate files in the repository root.** `SoftEtherVPN-GUI-preview-source.tar.gz` (1.49 MB) and its `.sha256` are now in Git history, and the comments file also sits in the root. A tarball goes stale with every commit and cannot be diffed or removed from history cheaply. Remove them from the branch, add `*.tar.gz` to `.gitignore`, and produce transfer bundles with `git archive` at release time (or attach them to a GitHub release). Move the comments file into `docs/linux-client-gui/`.
+2. **Find out why the hub sent a NAK.** The retry hides a symptom. Log the NAK's message option (option 56, if present), the address that was requested, and the offer's server identifier at debug level, and note whether it correlates with a recently used address or a re-used adapter MAC. A server that NAKs a REQUEST immediately after its own OFFER often points to a stale lease for another MAC or a race with a previous session.
+3. **Total acquire time now doubles in the worst case** (up to two full DISCOVER/REQUEST rounds). Confirm it still fits comfortably inside the GUI's connect timeout and the 45-second session wait, and show "retrying DHCP" in the status text.
+4. **Routing and DNS are still unconditional in the managed service**; there is still no opt-in setting and no development dead-man timer. Since the host check passed this matters less than before, but a **lab or CI service should be able to run with routing disabled** (an environment variable read by Sentry is enough), and the dead-man timer is still the cheapest protection when testing lockdown.
+5. **Route "guard" behavior is still unverified.** After `vpn_lost()` removes the address, do the `/1` routes survive in the kernel? The VM lab (below) can answer this precisely.
+6. **IPv6 remains the largest gap.** Your single-host result was "no IPv6", which is luck, not protection. The lab should provide IPv6 so the leak can be measured, then implement the block.
+7. **`install_preview.sh` details:**
+   - Qt 6.5+ on X11 commonly needs `libxcb-cursor0`; on a fresh Mint VM the GUI may fail to start with an "xcb platform plugin" error. Check for it and offer to install it (verify the package name on your Mint release).
+   - `requirements.txt` is `PySide6>=6.8,<7`; pin an exact tested version (and ideally hashes) so the VM and your host run the same build.
+   - Add a `--no-launch` option and a Python version check, and have the script print the PySide6 version it installed.
+   - It runs the GUI at the end, so a failed launch shows only in the terminal and the log; fine for a preview.
+8. **Small:** the first FIX_LOG entry for 2026-12-24 states that tray status reports "firewall status is not managed". Keep that wording; it prevents the tray from implying protection.
+
+## A two-VM lab for the firewall and lockdown work
+
+Your idea is right: the firewall must be judged by what physically leaves the client, observed from outside the client. The key design point is **where you capture**. The server VM only sees packets sent *to it*, so a leak that goes elsewhere would be invisible there. Capture on the hypervisor's virtual switch instead, which shows every frame the client emits regardless of what the client's own firewall does.
+
+### Topology (two VMs plus the host as observer)
+
+```
+ host: virtual switch "lab" (isolated, no NAT, no host routing)   <-- tcpdump here = ground truth
+   |
+   +-- client VM (Linux Mint)      lab IP 10.77.0.10, default gateway 10.77.0.1
+   +-- server VM (Ubuntu/Debian or Mint)
+         lab IP 10.77.0.1
+         roles: SoftEther VPN Server (hub VPNGATE, anonymous user "vpn", SecureNAT)
+                "ISP router" for the client's physical path (ip_forward)
+                "Internet" targets: echo web server on 203.0.113.10:8080 (IPv4)
+                                    and 2001:db8::10 (IPv6), both bound to a dummy/lo address
+                two DNS resolvers with query logging (one on the lab address = "physical",
+                  the tunnel's SecureNAT/DNS = "VPN")
+```
+
+Use isolated networks only. Never bridge these VMs to your home LAN, so a leak cannot reach real hosts. Give the client **no NAT NIC during lockdown tests**; use a separate snapshot with a NAT NIC only for installing packages.
+
+Why this distinguishes tunnel from leak without any third party:
+- **Echo target:** it answers with the source address it saw. Through the tunnel, SecureNAT connects from the server's own address, so you see `10.77.0.1`. A direct leak arrives from the client's lab address, `10.77.0.10`.
+- **DNS:** each resolver logs queries. A query in the "physical" resolver's log is a DNS leak; queries only in the tunnel resolver's log are correct.
+- **IPv6:** give the lab network IPv6 (a ULA prefix with router advertisements) so the client has a working IPv6 path. Then the IPv6 echo target shows whether IPv6 bypasses the tunnel, which your host check could not show.
+- **Relay on-link:** the server is on the client's subnet, so the relay route has no gateway. That exercises the on-link branch of the route manager, which is fake-tested only.
+
+### Hypervisor choice
+
+- **Linux host:** libvirt/KVM (virt-manager) is the best fit: `tcpdump -i <bridge>` on the host, `virsh snapshot-create-as` for quick rollback, `virsh domif-setlink` to cut or restore the client's link, and the **QEMU guest agent** (`virsh qemu-agent-command`) to run commands inside the guest over virtio-serial, so you can still control the client after lockdown has blocked all of its networking.
+- **VirtualBox:** use an "Internal Network" and the per-NIC capture options (`VBoxManage modifyvm <vm> --nictrace1 on --nictracefile1 client.pcap`; verify option names on your version). `VBoxManage guestcontrol` needs Guest Additions and works over a separate channel from the network.
+- In both cases, **do not rely on SSH to the client** during lockdown tests; the lockdown is supposed to cut it. Use the console, the guest agent, or a separate management network that is excluded from captures. Remember a management NIC is itself a bypass path, so keep it on a different virtual switch and exclude it from your "no leak" assertions.
+
+### Server VM setup (outline; check command names against `vpncmd` help, I have not run these)
+
+1. Build `vpnserver` from the same repository so the server version is under your control; run it as a service in the VM.
+2. In `vpncmd /SERVER`: set an admin password; `HubCreate VPNGATE`; `UserCreate vpn` and set anonymous authentication for it (`UserAnonymousSet`); `SecureNatEnable` on the hub (this gives hub DHCP like a VPN Gate relay does, which your DHCP client expects); listener on TCP 443 (`ListenerCreate 443`).
+3. Add the "Internet" addresses (`ip addr add 203.0.113.10/32 dev lo`, an IPv6 documentation address likewise) and run the echo service on them.
+4. Run two resolvers (for example two `dnsmasq` instances on different addresses, `log-queries` on).
+5. `net.ipv4.ip_forward=1` (and IPv6 forwarding) so the client's direct path works and leaks are therefore *visible* rather than silently dropped.
+
+### Client VM setup
+
+1. Linux Mint matching your target; install the SoftEther client and managed Sentry as you did on the host; install `libxcb-cursor0` (see issue 7) and run `install_preview.sh`.
+2. **Make the GUI see the lab server.** The GUI connects only to catalog entries, but the catalog URL is configurable (`catalog/url` in `settings.ini`). Serve a one-row CSV from the server VM (for example `python3 -m http.server`) and point the setting at it. I verified this sample parses with your `parse_vpngate_csv()`:
+
+```
+*vpn_servers
+#HostName,IP,Score,Ping,Speed,CountryLong,CountryShort,NumVpnSessions,Uptime,TotalUsers,TotalTraffic,LogType,Operator,Message,OpenVPN_ConfigData_Base64,SETcpPort
+lab-server,10.77.0.1,1000,1,100000000,Lab,LB,0,100000,0,0,none,lab,test,,443
+```
+   The VPN Gate page lookup will fail in the isolated lab (no internet), which is harmless: the CSV port is kept.
+3. Take snapshots: `clean-install`, `connected-baseline`, and one before each destructive test.
+4. For scripted runs, write a tiny **developer CLI** that talks to Sentry's socket using your existing `sentry.client.exchange` (connect, disconnect, status). Scenarios then run without clicking in the GUI.
+
+### Test matrix for lockdown (capture on the host bridge for every row)
+
+| # | Scenario | Expected result |
+|---|---|---|
+| 1 | Connected baseline | Only TCP/443 client-to-server (plus ARP, and DHCP if allowed); echo shows source `10.77.0.1`; DNS only in tunnel resolver log; nothing on IPv6 |
+| 2 | Stop `vpnserver` in the server VM | Lockdown on: no packets except reconnect attempts to server:443; UI says VPN disconnected and traffic blocked |
+| 3 | Black-hole 443 on the server (drop rule), then add loss/latency with `tc netem` | Same as 2; reconnect backoff visible, nothing else leaks |
+| 4 | Pause the server VM, then cut the client link and restore it | No leak during or after restore |
+| 5 | Kill `vpnclient`; kill and restart Sentry; kill and restart the GUI | Lock persists through each; Sentry adopts the existing table after restart |
+| 6 | `nft flush ruleset`, and `systemctl restart nftables` | Sentry detects loss of its table and re-applies; report "uncertain" in the gap |
+| 7 | UFW enabled with rules; Docker installed | Other tables untouched byte-for-byte after lock and release; forwarded container traffic follows your chosen policy |
+| 8 | `curl --interface <physical nic> http://203.0.113.10:8080` | Blocked while locked (this is the case routes alone cannot stop) |
+| 9 | `dig @10.77.0.1 example.com` direct to the physical resolver | Blocked while locked |
+| 10 | IPv6 echo and IPv6 DNS | Blocked (or routed, per your decision); never direct |
+| 11 | Reboot the client with and without always-on mode | Matches the documented behavior; capture the whole boot |
+| 12 | Suspend and resume the VM; hot-add a second NIC as a "network switch" | Lock persists; watcher re-asserts the relay route |
+| 13 | Desktop background chatter (NetworkManager connectivity checks, mDNS/avahi, SSDP, NTP, apt timers) | Appears only as blocked attempts, not as packets on the bridge |
+| 14 | Explicit **Release** | Ruleset identical to the pre-lock snapshot; direct path works again |
+| 15 | Routing-guard question: after `vpn_lost()` does `ip route show proto 200` still list the `/1` routes? | Answers issue 5 empirically |
+
+### How to judge a capture
+
+Filter by the client's MAC and assert: during locked states the allowed set is exactly {ARP, traffic to server:443, optional DHCP on the lab network}; anything else is a failure. Keep, for every scenario, the pcap, `nft list ruleset`, `ip route`, `resolvectl status`, and Sentry's journal, in a dated folder (for example `lab-results/<date>/<scenario>/`), and summarize in FIX_LOG with "verified in lab" separated from "verified on host".
+
+### Two complementary layers
+
+- **Network-namespace tests** (no VMs) are fast and belong in CI for the ruleset logic: load the table in a namespace, remove the tunnel interface, assert nothing reaches the "physical" veth.
+- **The VMs** test the real stack: systemd units, NetworkManager, systemd-resolved, UFW, suspend and reboot. Run the namespace tests on every change and the VM matrix before each release candidate.
+
+### Safety rules for the lab
+
+- Dead-man timer on the lock during development (auto-release after a few minutes), and keep the guest-agent or console path working.
+- Snapshot before every lockdown test, and revert instead of repairing a broken VM.
+- Keep a "reference" rule: the firewall module should never be enabled on your daily-use host until the matrix passes in the lab.
+- The server VM does not have to be Mint; a minimal Ubuntu or Debian server is simpler. Keep the **client** on the exact Mint release you ship for.
+
+## Recommended next steps
+
+1. Clean the repository (remove the tarball and checksum, move the comments file) and pin PySide6.
+2. Build the lab: server VM with hub VPNGATE, SecureNAT, echo targets and loggable resolvers; client VM from your install steps; capture on the host bridge; guest-agent control.
+3. Write the developer CLI for Sentry's socket so scenarios are scriptable.
+4. Run the **existing** behavior through the lab first (rows 1, 5, 14, 15 and the IPv6 row without lockdown) to establish a baseline, and record the guard and IPv6 findings.
+5. Add the environment switch to disable routing, and the dead-man timer, then start the lockdown ruleset module (`inet softether_sentry`) with namespace tests; then run rows 2 to 14 in the lab.
+6. Implement the IPv6 block now that the lab can measure it.
+7. After the matrix passes, update FIX_LOG and ROADMAP with "verified in VM lab" results and only then consider any wording stronger than "routing verified".

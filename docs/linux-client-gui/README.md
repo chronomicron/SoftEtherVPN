@@ -4,7 +4,7 @@ For what runs today, see the [prototype usage guide](../../linux-client-gui/READ
 
 ## Status
 
-This document captures the product and architecture for a Linux-first SoftEther VPN client GUI. The prototype in [`linux-client-gui/`](../../linux-client-gui/) browses VPN Gate and has Sentry controls for the client service and default anonymous VPN Gate connection. Managed Sentry source applies journaled IPv4 routes and DNS and now includes route-path verification. A manual host run confirmed route selection, VPN-link DNS, and changed public IPv4 egress. The new verification code has fake-runner tests and is not yet installed on that host. Independent DNS query-path and egress verification, IPv6 policy, and firewall lockdown remain outstanding. Decisions still open are listed at the end.
+This document captures the product and architecture for a Linux-first SoftEther VPN client GUI. The prototype in [`linux-client-gui/`](../../linux-client-gui/) browses VPN Gate and has Sentry controls for the client service and default anonymous VPN Gate connection. Managed Sentry applies journaled IPv4 routes and DNS and verifies route selection. Live host checks confirmed VPN route selection, VPN-link DNS, public IPv4 egress, and Radiko playback. A two-VM Linux Mint lab then verified a controlled SoftEther server/client connection, DHCP and traffic through SecureNAT, and the managed GUI/Sentry path after reboot. The client service Stop action removed VPN address and route state and returned traffic routing to VM NAT. Independent DNS query-path and egress verification, failure injection, IPv6 policy, and firewall lockdown remain outstanding. Decisions still open are listed at the end.
 
 ## Goal
 

@@ -232,8 +232,9 @@ client installation without inheriting an interactive shell environment.
 ## Firewall and network stages
 
 Network ownership is being added in separately journaled stages. The live
-validation gate remains closed until apply, failure, tunnel-loss, service
-restart, and explicit cleanup have been exercised in a disposable environment.
+validation gate remains closed until failure, tunnel-loss, service restart,
+and full recovery have been exercised in a disposable environment. A temporary
+connected-state apply and explicit cleanup have been checked in the client VM.
 
 1. The built-in DHCP packet codec, exchange, address journal, lease lifecycle,
    and fuzz-style decoder checks are implemented. Live probes on two relays
@@ -258,6 +259,12 @@ restart, and explicit cleanup have been exercised in a disposable environment.
    the route and DNS state and removed the adapter IPv4 address on the host.
    Failure injection and missing-link recovery still need isolated and host
    validation.
+   For controlled lab runs, the managed service accepts the root-owned unit
+   environment variable `SOFTETHER_SENTRY_DISABLE_ROUTE_DNS=1`. It disables
+   only Sentry's IPv4 route and VPN-link DNS configurator while leaving the
+   DHCP lease/address lifecycle enabled. The default is enabled, preserving
+   current behavior. This switch is a development test aid, not a protection
+   setting or user-facing preference.
 4. IPv6 remains neither routed nor blocked. The safety UI must say so. The
    current source does not verify public egress and does not provide firewall
    protection or a kill switch. Do not call a connection protected until an
@@ -273,6 +280,33 @@ restart, and explicit cleanup have been exercised in a disposable environment.
    refuse lockdown when safe coexistence is uncertain. Use a clearly named
    Sentry-owned nftables table, never flush existing rules, and test in a VM or
    network namespace.
+
+The first firewall development slice is a pure ruleset builder for a
+connected-state VM test. It renders a separately named `inet softether_sentry`
+table with default-drop input/output chains and narrow allowances for
+loopback, the active VPN interface, the selected relay endpoint, and physical
+DHCP. The builder and development command do not execute `nft` or alter
+firewall state. The user manually validated the generated syntax and tested the
+rendered policy in the client VM with an independent five-minute rollback.
+With no existing nftables tables and UFW inactive, tunneled public egress
+succeeded and an underlay-bound request was blocked. The user then deleted the
+test table and stopped the rollback timer. In a later temporary run, Sentry
+disconnect restored NAT routing and cleared VPN DNS while the table blocked
+public egress. The first snapshot still showed the VPN address, but a later
+snapshot after the rollback timer expired showed no IPv4 address. Immediate
+address-cleanup timing needs follow-up. This does not establish coexistence
+with active firewall managers or handling of crash, restart, and boot. The
+policy does not permit catalog fetching and does not cover boot-time lockdown.
+Any future apply path still needs explicit ownership, coexistence, failure, and
+recovery behavior.
+
+A separate read-only development preflight now refuses to proceed if it finds
+an nftables table, active or unrecognized UFW/firewalld state, iptables rules
+or restrictive policies, or an inspection error. Unit tests cover those
+refusals, and a development CLI can run the check in the client VM. This
+preflight passed there with nftables empty, UFW/firewalld inactive, and no
+IPv4/IPv6 iptables rules. It is not integrated with Sentry and does not prove
+compatibility with every firewall implementation or host policy.
 
 When startup lockdown is enabled, it must be loaded before network interface
 configuration. While locked, permit only essential physical-link setup, the
@@ -331,8 +365,10 @@ not remove unrelated users or files.
   an isolated environment, and retain the route/DNS guard after tunnel loss.
   Firewall privilege and rules remain later work.
 - **Firewall:** nftables is the candidate implementation backend, but only for
-  a Sentry-owned table after coexistence detection. No firewall work is part of
-  the current prototype.
+  a Sentry-owned table after coexistence detection. The current prototype only
+  renders a connected-state test table. A manual VM apply/egress/block/cleanup
+  check passed with no existing nftables tables and UFW inactive. Startup
+  lockdown and managed firewall behavior are not implemented.
 - **Credential storage:** no password-authenticated profiles in the first
   network milestone. Later use the desktop Secret Service and a protected
   Sentry handoff.
