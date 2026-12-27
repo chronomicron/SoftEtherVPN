@@ -11,6 +11,7 @@ import socket
 import stat
 import sys
 from pathlib import Path
+from collections.abc import Mapping
 
 from .dhcp_address import AddressJournal, DhcpAddressManager
 from .dns_manager import DnsJournal, SystemdResolvedManager
@@ -26,6 +27,31 @@ JOURNAL_PATH = STATE_DIRECTORY / "dhcp-address.json"
 ROUTE_JOURNAL_PATH = STATE_DIRECTORY / "ipv4-routes.json"
 DNS_JOURNAL_PATH = STATE_DIRECTORY / "dns-link.json"
 CONTROL_GROUP = "softether-sentry"
+DISABLE_ROUTE_DNS_ENV = "SOFTETHER_SENTRY_DISABLE_ROUTE_DNS"
+
+
+def _make_network_configurator(
+    environ: Mapping[str, str] | None = None,
+) -> SystemNetworkConfigurator | None:
+    """Build the route/DNS owner, with an explicit test-only disable switch.
+
+    DHCP address ownership remains active when this switch is set. The default
+    keeps existing managed-service behavior unchanged.
+    """
+    environment = os.environ if environ is None else environ
+    value = environment.get(DISABLE_ROUTE_DNS_ENV, "0").strip().lower()
+    if value in {"1", "true", "yes", "on"}:
+        print(
+            f"Managed Sentry route and DNS configuration disabled by {DISABLE_ROUTE_DNS_ENV}; "
+            "DHCP address handling remains enabled."
+        )
+        return None
+    if value not in {"", "0", "false", "no", "off"}:
+        raise ValueError(f"{DISABLE_ROUTE_DNS_ENV} must be a boolean value.")
+    return SystemNetworkConfigurator(
+        IPv4RouteManager(RouteJournal(ROUTE_JOURNAL_PATH)),
+        SystemdResolvedManager(DnsJournal(DNS_JOURNAL_PATH)),
+    )
 
 
 def user_in_control_group(peer_uid: int, group_name: str = CONTROL_GROUP) -> bool:
@@ -122,10 +148,7 @@ def main() -> int:
 
         network_session = DhcpNetworkSession(
             DhcpAddressManager(AddressJournal(JOURNAL_PATH)),
-            network_configurator=SystemNetworkConfigurator(
-                IPv4RouteManager(RouteJournal(ROUTE_JOURNAL_PATH)),
-                SystemdResolvedManager(DnsJournal(DNS_JOURNAL_PATH)),
-            ),
+            network_configurator=_make_network_configurator(),
         )
         server = SentryServer(
             SOCKET_PATH,

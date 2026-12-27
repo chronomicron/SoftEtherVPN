@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import sentry.system_service as system_service
 from sentry.system_service import _require_recovered_network_session, user_in_control_group
+from sentry.system_service import _make_network_configurator
 
 
 class SystemServiceAuthorizationTests(unittest.TestCase):
@@ -61,6 +62,28 @@ class SystemServiceAuthorizationTests(unittest.TestCase):
             patch("sentry.system_service.os.getgrouplist", return_value=[1001]),
         ):
             self.assertFalse(user_in_control_group(1001))
+
+    def test_route_and_dns_owner_is_enabled_by_default(self):
+        with patch.object(system_service, "SystemNetworkConfigurator") as configurator:
+            result = _make_network_configurator({})
+        self.assertIs(result, configurator.return_value)
+        configurator.assert_called_once()
+
+    def test_route_and_dns_can_be_disabled_for_lab_runs(self):
+        for value in ("1", "true", "yes", "on"):
+            with self.subTest(value=value):
+                with patch.object(system_service, "SystemNetworkConfigurator") as configurator:
+                    result = _make_network_configurator(
+                        {system_service.DISABLE_ROUTE_DNS_ENV: value}
+                    )
+                self.assertIsNone(result)
+                configurator.assert_not_called()
+
+    def test_route_and_dns_disable_flag_rejects_ambiguous_values(self):
+        with self.assertRaisesRegex(ValueError, "must be a boolean"):
+            _make_network_configurator(
+                {system_service.DISABLE_ROUTE_DNS_ENV: "sometimes"}
+            )
 
 
 def test_managed_service_reports_recovery_failure_and_removes_its_socket(
