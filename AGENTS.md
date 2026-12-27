@@ -19,6 +19,7 @@ The GUI is Linux-first and currently exploratory. The managed Sentry source now 
 ## GUI file map
 
 - `linux-client-gui/main.py` — PySide6 application wiring, catalog refresh, dashboard, connection flow, and activity/debug log.
+- `linux-client-gui/single_instance.py` — per-user GUI lock and local activation request used to focus the existing window when launched again.
 - `linux-client-gui/assets/softether-gui-icon.png` — generated RJ45-plug app icon used by the current window and application.
 - `linux-client-gui/catalog.py` — server model, VPN Gate CSV and webpage-port parsing, and catalog fetch helpers.
 - `linux-client-gui/catalog_view.py` — data-only server sorting and search matching rules used by the browser tree.
@@ -35,6 +36,10 @@ The GUI is Linux-first and currently exploratory. The managed Sentry source now 
 - `linux-client-gui/sentry/route_plan.py` — pure, no-side-effect IPv4 relay-pinning and split-default route planning.
 - `linux-client-gui/sentry/route_manager.py` — root-owned journaled application and exact cleanup of Sentry-marked IPv4 relay and split-default routes.
 - `linux-client-gui/sentry/dns_manager.py` — journaled per-link DNS/domain/default-route settings through systemd-resolved.
+- `linux-client-gui/sentry/firewall_policy.py` — pure nftables rule builder for the connected-state VM lockdown test. It does not execute or apply firewall rules.
+- `linux-client-gui/sentry/firewall_preflight.py` — read-only development preflight that refuses known nftables, UFW, firewalld, or iptables state and inspection failures; it does not establish compatibility with every firewall integration.
+- `linux-client-gui/sentry/manual_firewall_preflight.py` — read-only CLI for exercising the known firewall-state preflight in a development VM; it never applies rules.
+- `linux-client-gui/sentry/manual_firewall_policy.py` — development CLI that renders the policy for `nft --check`; it never applies rules.
 - `linux-client-gui/sentry/network_configurator.py` — ordered route/DNS apply and restore composition, with guard retention after failures.
 - `linux-client-gui/sentry/manual_dhcp_transport_probe.py` — opt-in development probe with offer-only, full acquire/release, one immediate renewal, and journaled address apply/release modes on one named VPN adapter; it does not change the default route or DNS.
 - `linux-client-gui/widgets/activity_log.py` — activity log panel with clear and debug signals.
@@ -68,6 +73,10 @@ The GUI is Linux-first and currently exploratory. The managed Sentry source now 
 - `linux-client-gui/tests/test_network_session.py` — DHCP session ownership, startup recovery, lease state, network configuration, guard retention, and cleanup tests.
 - `linux-client-gui/tests/test_network_state.py` — exact MAC-to-interface matching and fail-closed IPv4 snapshot parsing tests.
 - `linux-client-gui/tests/test_route_plan.py` — validates route plan inputs and shape without applying routes.
+- `linux-client-gui/tests/test_firewall_policy.py` — validates connected-lockdown policy inputs and rendered default-drop rules without applying them.
+- `linux-client-gui/tests/test_firewall_preflight.py` — tests fail-closed detection of known firewall state without changing rules.
+- `linux-client-gui/tests/test_manual_firewall_preflight.py` — checks the read-only preflight CLI's success and refusal messages.
+- `linux-client-gui/tests/test_manual_firewall_policy.py` — checks that the development CLI renders policy text to stdout without applying it.
 - `linux-client-gui/tests/test_route_manager.py` — fake-runner route journaling, pre-existing route refusal, rollback, and exact ownership checks.
 - `linux-client-gui/tests/test_dns_manager.py` — fake-resolved DNS capture, apply, verification, and restoration checks.
 - `linux-client-gui/tests/test_network_configurator.py` — route/DNS order, rollback, and missing-lease-option checks.
@@ -83,6 +92,7 @@ The GUI is Linux-first and currently exploratory. The managed Sentry source now 
 - `linux-client-gui/tests/test_safety_dashboard_widget.py` — offscreen widget test for safety cards and service action signals.
 - `linux-client-gui/tests/test_connection_prompts.py` — certificate prompt approval and validation tests.
 - `linux-client-gui/tests/test_formatters.py` — unit tests for the extracted display formatters.
+- `linux-client-gui/tests/test_single_instance.py` — tests for single-instance activation and restart behavior. Local socket tests may be skipped by restricted sandboxes.
 - `linux-client-gui/requirements.txt` — Python runtime dependencies for the preview.
 - `linux-client-gui/settings.ini.example` — documented example of supported per-user settings. Runtime settings and data are stored outside the source/install folder using Qt/XDG per-user locations.
 - `linux-client-gui/sentry/client.py` — GUI-side heartbeat/action client for the local Sentry socket.

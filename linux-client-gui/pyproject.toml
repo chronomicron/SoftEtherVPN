@@ -33,6 +33,11 @@ files = [
   "sentry/system_service.py",
   "sentry/vpncmd_parsers.py",
   "sentry/lease.py",
+  "sentry/firewall_policy.py",
+  "sentry/firewall_preflight.py",
+  "sentry/manual_firewall_preflight.py",
+  "sentry/manual_firewall_policy.py",
+  "single_instance.py",
 ]
 check_untyped_defs = true
 warn_unused_configs = true
