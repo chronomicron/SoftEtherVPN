@@ -38,6 +38,7 @@ from formatters import (
 from sentry_controller import SentryController, VpnGateActionResult, VpnGateOutcome
 from settings_store import SettingsStore
 from state import ConnectionPhase, ConnectionStateMachine
+from single_instance import SingleInstanceGuard
 from storage import CatalogStorage
 from widgets.activity_log import ActivityLogPanel
 from widgets.connection_prompts import ConnectionPrompts
@@ -1137,9 +1138,21 @@ def main() -> int:
     app.setOrganizationName(APP_ORGANIZATION)
     app.setApplicationName(APP_NAME)
     app.setWindowIcon(QIcon(str(Path(__file__).parent / "assets" / "softether-gui-icon.png")))
+    instance_guard = SingleInstanceGuard(APP_NAME)
+    try:
+        if not instance_guard.start():
+            return 0
+    except RuntimeError as error:
+        print(f"Could not focus the running SoftEther GUI: {error}", file=sys.stderr)
+        return 1
+
     window = ServerBrowser()
+    instance_guard.activate_requested.connect(window._restore_from_tray)
     window.show()
-    return app.exec()
+    try:
+        return app.exec()
+    finally:
+        instance_guard.close()
 
 
 if __name__ == "__main__":
