@@ -1,5 +1,8 @@
 # Global
 .venv/
+SoftEtherVPN-GUI-preview-source.tar.gz
+SoftEtherVPN-GUI-preview-source.tar.gz.sha256
+vm-lab/shared/
 .cproject
 .project
 .settings/
