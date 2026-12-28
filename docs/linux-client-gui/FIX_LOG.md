@@ -1,5 +1,85 @@
 # Linux Client GUI Fix Log
 
+## 2026-12-27 — Add isolated nftables lifecycle prototype
+
+- Added a source-only table manager that runs the conservative preflight,
+  checks generated rules with `nft --check`, records an `applying` journal
+  before loading, verifies a per-application unique table ownership marker,
+  and requires an explicit release call. Recovery only inspects and reconciles
+  the journal state. It never flushes rules or removes a table with a
+  different marker.
+- Added fake-runner coverage for successful application, preflight and syntax
+  refusal, apply failure cleanup, journal recovery, foreign-table refusal,
+  and explicit release. The manager is not wired into Sentry or the GUI and
+  has not been run against live nftables. No watchdog, boot-time enforcement,
+  automatic rollback, tunnel-loss handling, or firewall-manager coexistence
+  behavior is established.
+- The manager's fake-runner tests pass. Full-suite verification is recorded
+  with the following read-only-check entry.
+
+## 2026-12-27 — Combine read-only firewall preflight and syntax check
+
+- Added `sentry.manual_firewall_check` so the next client-VM check can run the
+  known firewall coexistence preflight and validate the generated connected
+  policy with `nft --check` in one command. It never loads or removes rules.
+- Fake-runner tests cover success, preflight refusal, policy validation, and
+  nft syntax failure. This is a VM-ready read-only check, not a live firewall
+  test.
+- Full verification: 340 tests pass, 2 socket integration tests are skipped
+  by sandbox restrictions, and 4 subtests pass. Ruff and configured mypy pass
+  across 28 source files. `git diff --check` passes.
+- Added an interactive shell wrapper for three progressive client-VM stages.
+  It runs the connected-state read-only check, pauses for GUI disconnect and
+  captures adapter/route/DNS/service-journal state, then asks for reconnection
+  before an explicit connected-policy test. Stage three checks a tunnel egress
+  baseline and a direct underlay-bound baseline, arms a three-minute systemd
+  rollback, applies the test table, checks both paths, and removes the table.
+  The direct baseline contacts `api.ipify.org`. `bash -n` passed before the
+  VM run; ShellCheck is not installed in this environment.
+- The user ran all three stages in the Linux Mint client VM. While connected,
+  the initial tunnel address was `10.240.203.103/16`; public routing used
+  `vpn_vpngate`, the relay used underlay `enp0s8`, and VPN-link DNS was active.
+  Both known-firewall preflight and `nft --check` passed. After GUI disconnect,
+  the tunnel IPv4 address and protocol-200 routes were absent, the public route
+  used `enp0s8`, and VPN-link DNS had no active scope. Sentry's systemd journal
+  had no entries for this run, so GUI cleanup wording was not captured there.
+  After reconnecting, tunnel egress returned `219.100.37.240`. The explicitly
+  underlay-bound baseline reached `api.ipify.org` and returned `66.220.205.5`.
+  With the temporary table loaded, tunnel egress still returned
+  `219.100.37.240` and the underlay-bound request timed out. The script then
+  confirmed the test table was absent and attempted to stop/reset the rollback
+  timer. This validates the connected-state policy on this VM's previously
+  empty nftables/UFW/firewalld/iptables baseline. It does not validate boot
+  lockdown, persistence, disconnect automation, IPv6 blocking, or coexistence
+  with another firewall. No firewall table remains active from this test.
+- The user then supplied the GUI activity log. At 22:07:42 Sentry reported
+  DHCP lease release, removal of the journaled adapter address, and restoration
+  of VPN DNS and Sentry-owned routes. This confirms the source update that
+  preserves address-cleanup detail in the disconnect status. The log also
+  shows that changing servers while a connection or route guard is active is
+  refused until the user explicitly disconnects.
+- The user then ran the updated fourth stage while the temporary firewall
+  remained loaded. GUI disconnect reported lease release, adapter-address
+  removal, and VPN DNS/route restoration. The follow-up snapshot confirmed no
+  tunnel IPv4 address, no protocol-200 routes, DNS scope `none`, and the
+  default route via `enp0s8`. A public HTTPS request failed during name
+  resolution while the table remained active. After the table was removed,
+  egress resumed through the underlay and returned `66.220.205.5`. The script
+  confirmed the test table was absent and attempted to stop/reset its rollback
+  timer. This validates disconnect cleanup and blocked fallback during one
+  temporary VM test. The direct numeric-IP case after disconnect, automatic
+  timer expiry, IPv6 behavior, service crash/reboot, and coexistence with
+  another firewall remain untested. No firewall table remains active.
+- Added `test_firewall_rollback.sh` for the next recovery check. It validates
+  connected route/interface inputs, reruns firewall preflight and nft syntax
+  checks, arms a five-minute systemd rollback, applies the temporary policy,
+  and waits up to 6.5 minutes without manually deleting the table. It reports
+  whether the table disappeared and tunnel egress recovered. The user ran it
+  in the client VM. The timer service journal recorded a successful start and
+  deactivation at five minutes, the table disappeared without manual deletion,
+  the route still used `vpn_vpngate`, and public egress remained
+  `219.100.37.240`. This verifies the temporary test rollback timer on this VM.
+
 ## 2026-12-27 — Add a lab switch for managed IPv4 route and DNS setup
 
 - Added `SOFTETHER_SENTRY_DISABLE_ROUTE_DNS=1` for controlled service tests.
@@ -92,6 +172,17 @@
   runs the preflight in the client VM. It is not wired into Sentry or any
   apply path. In the client VM, the CLI passed with nftables empty, UFW
   inactive, firewalld inactive, and no IPv4/IPv6 iptables rules.
+
+## 2026-12-27 — Preserve DHCP address cleanup detail on disconnect
+
+- The VM's disconnect log reported route/DNS restoration but omitted the
+  successful local address removal. The network-session result now preserves
+  its DHCP/address cleanup detail when it appends route and DNS restoration.
+  This makes the GUI and process log state which cleanup was reported by
+  Sentry. It does not replace the pending focused VM check of immediate address
+  removal timing.
+- The network-session, monitor-connect, and system-service tests pass (62
+  tests and 4 subtests), as do Ruff and mypy for the changed module.
 
 ## 2026-12-27 — Validate the two-VM SoftEther lab and managed Sentry lifecycle
 
@@ -852,3 +943,16 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
 - `ip -6 route get 2606:4700:4700::1111` returned `Network is unreachable`, and `curl -6 https://api64.ipify.org` failed to connect. This confirms no IPv6 egress on this host and connection at test time.
 - This result does not establish behavior on other networks or relays. IPv6 routing remains unsupported, and firewall lockdown must still account for IPv6 so another network cannot bypass the intended policy.
 - No code or live network settings were changed during this check.
+
+## 2026-12-27 — Add firewall controls to the safety card
+
+- Added `Enable` and `Release` controls to the firewall card so the intended management location is visible alongside VPN and Sentry status.
+- Both controls remain disabled. The current Sentry API does not own firewall rules, so this UI does not apply, remove, or claim protection from nftables rules. The card continues to report `Not managed` and explains why the controls are unavailable.
+- Verification: the safety-dashboard widget tests pass. No firewall or live network settings were changed.
+
+## 2026-12-27 — Report Sentry firewall-table status
+
+- Added a read-only status check that reports `active` only when the root-owned journal and live nftables ownership marker agree. Missing or mismatched state and inspection failures report `unknown`. An absent Sentry table reports `inactive` with wording that direct traffic may leave outside the VPN; the message also says other firewall rules are not assessed.
+- The managed Sentry status response now includes the check, and the safety card renders Active, Inactive, Unknown, or Not managed. When Sentry is unavailable, the card reports Unknown. Enable and Release remain disabled because mutation actions are not wired into the Sentry API.
+- Bumped the local monitor socket to v18 for the added status fields. No firewall rules were applied or removed. Fake-runner and widget tests cover the status rendering and ownership cases; the installed-service VM check is recorded below.
+- The first VM install omitted the new `firewall_policy.py` and `firewall_preflight.py` runtime dependencies, so the service exited with `ModuleNotFoundError` and the GUI could not reach its socket. Installing both dependencies fixed startup. The follow-up client-VM check passed: the managed service returned and the GUI connected to VPN Gate relay `219.100.37.118`, acquired `10.240.205.127/16`, and reported IPv4 routes and VPN-link DNS active. The firewall card reported inactive with no Sentry table active. The GUI's network summary showed the system default route on `enp0s8`, while the split-default VPN route remained active. IPv6 still used `enp0s8` and is unmanaged. This confirms read-only firewall status in the updated VM installation; it does not validate firewall application or release actions.

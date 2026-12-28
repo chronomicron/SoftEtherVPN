@@ -14,6 +14,7 @@ from pathlib import Path
 from collections.abc import Mapping
 
 from .dhcp_address import AddressJournal, DhcpAddressManager
+from .firewall_manager import FirewallJournal, FirewallTableManager
 from .dns_manager import DnsJournal, SystemdResolvedManager
 from .network_session import DhcpNetworkSession
 from .network_configurator import SystemNetworkConfigurator
@@ -26,6 +27,7 @@ STATE_DIRECTORY = Path("/var/lib/softether-sentry")
 JOURNAL_PATH = STATE_DIRECTORY / "dhcp-address.json"
 ROUTE_JOURNAL_PATH = STATE_DIRECTORY / "ipv4-routes.json"
 DNS_JOURNAL_PATH = STATE_DIRECTORY / "dns-link.json"
+FIREWALL_JOURNAL_PATH = STATE_DIRECTORY / "firewall-table.json"
 CONTROL_GROUP = "softether-sentry"
 DISABLE_ROUTE_DNS_ENV = "SOFTETHER_SENTRY_DISABLE_ROUTE_DNS"
 
@@ -153,6 +155,7 @@ def main() -> int:
         server = SentryServer(
             SOCKET_PATH,
             network_session=network_session,
+            firewall_manager=FirewallTableManager(FirewallJournal(FIREWALL_JOURNAL_PATH)),
             peer_authorizer=user_in_control_group,
         )
         socket_info = SOCKET_PATH.lstat()

@@ -29,6 +29,7 @@ def connected_lockdown_rules(
     tunnel_interface: str,
     relay_ip: str,
     relay_port: int,
+    ownership_comment: str = "SoftEther Sentry connected lockdown test",
 ) -> str:
     """Render a connected-state, default-drop test policy.
 
@@ -49,9 +50,16 @@ def connected_lockdown_rules(
         raise FirewallPolicyError("VPN relay must be usable unicast IPv4.")
     if isinstance(relay_port, bool) or not isinstance(relay_port, int) or not 1 <= relay_port <= 65535:
         raise FirewallPolicyError("VPN relay port must be an integer from 1 to 65535.")
+    if (
+        not isinstance(ownership_comment, str)
+        or not ownership_comment
+        or len(ownership_comment) > 128
+        or any(ord(character) < 32 or character == '"' for character in ownership_comment)
+    ):
+        raise FirewallPolicyError("Firewall ownership comment is invalid.")
 
     return f'''table inet {SENTRY_TABLE} {{
-    comment "SoftEther Sentry connected lockdown test"
+    comment "{ownership_comment}"
 
     chain input {{
         type filter hook input priority -10; policy drop;

@@ -340,6 +340,29 @@ def test_status_exposes_managed_dhcp_lease_separately_from_vpn_session():
     assert status["dhcp_lifetime_seconds"] == 3600
 
 
+def test_status_reports_firewall_unknown_and_possible_direct_egress_when_unmanaged():
+    state = MonitorState()
+
+    status = state.receive("get_status")
+
+    assert status["firewall_status"] == "not_managed"
+    assert "may leave outside the VPN" in status["firewall_detail"]
+    assert "not assessed" in status["firewall_detail"]
+
+
+def test_status_uses_read_only_firewall_manager_observation():
+    class FirewallStatusStub:
+        def inspect_status(self):
+            return SimpleNamespace(state="unknown", detail="ownership mismatch")
+
+    state = MonitorState(firewall_manager=FirewallStatusStub())  # type: ignore[arg-type]
+
+    status = state.receive("get_status")
+
+    assert status["firewall_status"] == "unknown"
+    assert status["firewall_detail"] == "ownership mismatch"
+
+
 def test_status_reports_connected_server_ip_for_favorite_marker():
     state = MonitorState()
     state._run_vpncmd = Mock(  # type: ignore[method-assign]

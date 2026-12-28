@@ -462,6 +462,10 @@ class ServerBrowser(QMainWindow):
                 status.get("dns_status", "not_managed"),
             )
         )
+        self.safety_dashboard.show_firewall_status(
+            str(status.get("firewall_status", "unknown")),
+            str(status.get("firewall_detail", "Firewall status is unknown.")),
+        )
         self._debug_log(
             f"Sentry heartbeat reply: gui={gui_status}, gui_instance={gui_instance_id[:8]}, "
             f"gui_pid={gui_pid}, gui_process_alive={gui_process_alive}, "
@@ -510,6 +514,10 @@ class ServerBrowser(QMainWindow):
         self.sentry_value.setText("Not responding")
         self.sentry_detail.setText(f"GUI heartbeat not detected. {reason}")
         self.sentry_dot.setStyleSheet("color: #ff7474; font-size: 13pt;")
+        self.safety_dashboard.show_firewall_status(
+            "unknown",
+            f"Firewall status is unknown because Sentry is unavailable: {reason}",
+        )
         self._update_tray_status({"vpn_connection": "unknown"})
         self._debug_log(f"Sentry heartbeat failure: {reason}")
         if self._last_sentry_state != "offline":

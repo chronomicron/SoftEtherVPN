@@ -2,9 +2,11 @@
 
 This is a Linux SoftEther VPN GUI prototype. It fetches the VPN Gate CSV catalog and displays servers in an expandable country-to-server tree. Its Sentry companion exchanges local heartbeats and accepts fixed requests to manage the SoftEther VPN Client and make a default anonymous VPN Gate connection. Managed Sentry owns journaled IPv4 routes and VPN-link DNS. Host checks confirmed route selection, DNS, public IPv4 egress, and Radiko playback. A two-VM Linux Mint lab also verified a controlled SoftEther server/client connection, SecureNAT DHCP and traffic, managed Sentry operation after reboot, public VPN routing, and cleanup when the client service is stopped. Broader failure recovery and target-system validation remain. IPv6 routing and firewall/kill-switch protection are not implemented.
 
-Firewall development currently has a render-only nftables policy builder for a
-connected-state VM test. It has not been wired into Sentry and does not change
-system firewall state.
+Firewall development includes a connected-state nftables policy prototype and
+a Sentry read-only status check. The managed service can report whether its
+journaled table is active, inactive, or unknown. The GUI's apply and release
+controls remain disabled, and no firewall rules are changed by the status
+check.
 
 Project direction and implementation tracking live in [the GUI design overview](../docs/linux-client-gui/README.md), [the roadmap](../docs/linux-client-gui/ROADMAP.md), and [the fix log](../docs/linux-client-gui/FIX_LOG.md). Repository and file guidance for contributors is in the root [AGENTS.md](../AGENTS.md).
 
@@ -71,7 +73,7 @@ For the installed product, authorization should happen during setup: the install
 
 ## Sentry development preview
 
-When the GUI starts in per-user preview mode, it connects to a per-user Unix socket and starts the Sentry monitor process if needed. Startup waits briefly for the monitor socket and reports an early process exit or socket startup failure with the process-log location. Child startup output is captured in that log, including errors before the monitor logger initializes. The SoftEther safety card keeps its detailed output in a compact, read-only area with scrollbars. The safety panel displays Sentry health and heartbeat counts. The socket and JSON protocol are described in [sentry/README.md](sentry/README.md). The managed system service reports IPv4 route and DNS state to the tray and safety panel. Firewall state remains unmanaged, and this is not a kill switch.
+When the GUI starts in per-user preview mode, it connects to a per-user Unix socket and starts the Sentry monitor process if needed. Startup waits briefly for the monitor socket and reports an early process exit or socket startup failure with the process-log location. Child startup output is captured in that log, including errors before the monitor logger initializes. The SoftEther safety card keeps its detailed output in a compact, read-only area with scrollbars. The safety panel displays Sentry health and heartbeat counts. The socket and JSON protocol are described in [sentry/README.md](sentry/README.md). The managed system service reports IPv4 route, DNS, and Sentry-owned firewall-table status to the safety panel. An inactive Sentry table is reported with a warning that direct traffic may leave outside the VPN. Other firewall rules are not assessed. Firewall apply/release controls remain disabled, and this is not a kill switch.
 
 ## Per-user settings and data
 

@@ -29,10 +29,11 @@ chronological record.
 - The lab refresh of the VPN Gate list timed out once and succeeded on retry.
   Further checks should focus on tunnel-loss, DHCP lifecycle/recovery, DNS and
   route failure handling, and firewall/IPv6 design in the disposable VM.
-- The repository is now shared read-only to `SoftEther-Lab-Client` as
+- The repository is shared read-only to `SoftEther-Lab-Client` as
   `SoftEtherGUI`, mounted at `/mnt/softether-gui`. The guest user is in `vboxsf`
   and can read the source. `vm-lab/share_project.sh` manages that host-side
-  share. No source has been copied into the VM's installed Sentry yet.
+  share. Updated firewall status modules and dependencies have been installed
+  into the VM's managed Sentry service and checked after a service restart.
 - A new `SOFTETHER_SENTRY_DISABLE_ROUTE_DNS=1` systemd environment switch is
   implemented and unit-tested. It disables only managed routes and VPN DNS,
   keeps DHCP/address handling active, and defaults to the existing routed
@@ -63,7 +64,70 @@ chronological record.
   `sudo .venv/bin/python -m sentry.manual_firewall_preflight`. It is not wired
   into Sentry and cannot claim compatibility with every firewall
   implementation. The client VM preflight passed with all four known checks
-  clear.
+  clear. A source prototype combines preflight with nft syntax validation, a
+  journal, unique ownership-marker verification, and explicit release. Only
+  its read-only status check is wired into managed Sentry and the GUI. In the
+  client VM, the active VPN connection was reported with the Sentry firewall
+  inactive and no Sentry table present. Active-table reporting is still
+  covered by fake-runner tests only. Apply/release controls remain disabled,
+  and there is no watchdog, boot ordering, automatic rollback, or tunnel-loss
+  handling.
+- A combined read-only firewall preflight and syntax checker is available in
+  source. In the client VM, use the current connected relay address:
+
+  ```bash
+  sudo .venv/bin/python -m sentry.manual_firewall_check \
+    --underlay enp0s8 --tunnel vpn_vpngate --relay <connected-relay-ip> --port 443
+  ```
+
+  It checks known firewall state and runs `nft --check`; it never applies
+  rules.
+- An interactive wrapper, `test_firewall_and_disconnect.sh`, runs the
+  connected read-only check, pauses for GUI disconnect and records cleanup
+  state, then asks for reconnection before the temporary firewall test. It
+  validates VPN egress, checks a baseline underlay-bound request, arms a
+  five-minute systemd rollback, applies the connected-state table, tests
+  tunnel egress and underlay blocking, then asks for disconnect while the
+  table remains active. It checks cleanup and continued blocking before
+  removing the table and verifying egress resumes. If the script exits
+  unexpectedly after arming rollback, the timer remains active. The underlay
+  baseline deliberately contacts `api.ipify.org` directly. Run it from the VM
+  project copy while connected:
+
+  ```bash
+  ./test_firewall_and_disconnect.sh <connected-relay-ip> [relay-tcp-port]
+  ```
+
+  It writes terminal output to `/tmp/softether-firewall-disconnect-*.log`.
+  Include the GUI's disconnect/DHCP lines when sharing the report, since those
+  are not guaranteed to appear in the system service journal. The temporary
+  policy affects the entire client VM and is not a boot-lockdown test.
+- The next standalone recovery check is `test_firewall_rollback.sh`. Copy it
+  into the VM project folder and run it while connected:
+
+  ```bash
+  ./test_firewall_rollback.sh 219.100.37.118 443
+  ```
+
+  It arms the five-minute systemd timer, applies the connected-state table,
+  waits without manually removing it, and checks tunnel egress after expiry.
+  The user ran it successfully. The timer service journal recorded successful
+  execution, the table disappeared, and VPN egress remained
+  `219.100.37.240`.
+- The user ran all four stages successfully in the client VM. With the table
+  active, VPN egress succeeded as `219.100.37.240` and an underlay-bound
+  request timed out. The user disconnected while the table remained active.
+  GUI and terminal output confirmed DHCP/address cleanup, no protocol-200
+  routes, no VPN-link DNS scope, and blocked public egress. After table
+  removal, ordinary underlay egress resumed as `66.220.205.5`. The temporary
+  table was absent afterward. This is one VM test on an initially
+  empty/inactive firewall baseline. The post-disconnect request timed out
+  during DNS resolution, so a direct numeric-IP probe after disconnect remains
+  useful. Automatic timer expiry, IPv6 behavior, boot lockdown, crash/reboot,
+  and coexistence remain untested.
+- The source now retains the DHCP/address cleanup detail in the disconnect
+  status alongside route/DNS restoration, and the user confirmed the full
+  cleanup detail in the VM GUI log.
 - The server VM's systemd unit was created manually for the lab and is not a
   product installer component. The future server-management UI remains an
   exploration track.
@@ -96,16 +160,24 @@ chronological record.
 
 ## Next work
 
-1. Use the VM lab for controlled failure tests: tunnel loss, DHCP renewal or
-   rebind failure, Sentry restart, and GUI/client crashes. Confirm the exact
-   route, DNS, address, and service recovery behavior.
-2. Evaluate IPv6 policy and firewall coexistence before implementing any
-   lockdown. Existing user firewall rules must remain untouched, and any
-   whole-computer lockdown must be explicitly opt-in and recoverable.
-3. After lifecycle and protection behavior are validated, return to the
+1. Add guarded Sentry apply/release actions for the connected-state policy.
+   Require validated connected tunnel, underlay, and relay state, preserve the
+   ownership journal, refuse unsafe preflight results, and ensure failures
+   leave an honest status. Keep the GUI controls disabled until this is
+   covered by fake-runner tests and a VM rollback/recovery test.
+2. Test active, inactive, and unknown status through the installed Sentry
+   service. The user confirmed inactive status in the VM. Active-table and
+   ownership mismatch reporting still need VM checks.
+3. Continue lifecycle tests for tunnel loss, DHCP renewal/rebind failure,
+   Sentry restart, and GUI/client crashes. Confirm exact route, DNS, address,
+   and service recovery behavior.
+4. Evaluate IPv6 policy and firewall coexistence before startup lockdown.
+   Existing user firewall rules must remain untouched, and whole-computer
+   lockdown must be explicitly opt-in and recoverable.
+5. After lifecycle and protection behavior are validated, return to the
    agreed Debian package goal. Do not treat the VM-only manual service unit as
    packaging work already completed.
-4. Observe routine SoftEther Server administration in the lab before choosing
+6. Observe routine SoftEther Server administration in the lab before choosing
    a scope for the separate future server-management UI.
 
 ## Development commands

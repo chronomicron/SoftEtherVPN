@@ -28,6 +28,19 @@ class SafetyDashboardTests(unittest.TestCase):
         self.assertEqual(panel.protection_value.text(), "Unavailable")
         self.assertEqual(panel.sentry_value.text(), "Starting…")
         self.assertEqual(panel.firewall_value.text(), "Not managed")
+        self.assertFalse(panel.enable_firewall_button.isEnabled())
+        self.assertFalse(panel.release_firewall_button.isEnabled())
+        self.assertIn("not available yet", panel.firewall_detail.text().lower())
+        self.assertIn("Sentry", panel.enable_firewall_button.toolTip())
+        panel.show_firewall_status(
+            "inactive", "No Sentry table is active. Direct traffic may leave outside the VPN."
+        )
+        self.assertEqual(panel.firewall_value.text(), "Inactive")
+        self.assertIn("may leave outside the VPN", panel.firewall_detail.text())
+        self.assertIn("#ff7474", panel.firewall_dot.styleSheet())
+        panel.show_firewall_status("unknown", "Ownership could not be verified.")
+        self.assertEqual(panel.firewall_value.text(), "Unknown")
+        self.assertIn("#ffd166", panel.firewall_dot.styleSheet())
         self.assertIsInstance(panel.vpn_detail, QPlainTextEdit)
         self.assertTrue(panel.vpn_detail.isReadOnly())
         self.assertEqual(

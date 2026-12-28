@@ -447,8 +447,12 @@ class DhcpNetworkSession:
                 route_status="guarded", dns_status="guarded",
             )
             return self._status
+        route_dns_detail = "VPN DNS and Sentry-owned routes were restored."
+        cleanup_detail = self._status.detail
+        if cleanup_detail:
+            route_dns_detail = f"{cleanup_detail} {route_dns_detail}"
         self._status = DhcpSessionStatus(
-            "idle", detail="VPN DNS and Sentry-owned routes were restored.",
+            "idle", detail=route_dns_detail,
             route_status="restored", dns_status="restored",
         )
         return self._status

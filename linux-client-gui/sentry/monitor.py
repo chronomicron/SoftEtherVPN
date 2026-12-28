@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
+    from .firewall_manager import FirewallTableManager
     from .network_session import DhcpNetworkSession, DhcpSessionStatus
 
 if __package__:
@@ -59,7 +60,11 @@ VPNGATE_PORTS = (443, 5555, 992)
 
 
 class MonitorState:
-    def __init__(self, network_session: DhcpNetworkSession | None = None) -> None:
+    def __init__(
+        self,
+        network_session: DhcpNetworkSession | None = None,
+        firewall_manager: FirewallTableManager | None = None,
+    ) -> None:
         self.started_at = time.monotonic()
         self.last_gui_heartbeat: float | None = None
         self.heartbeat_count = 0
@@ -69,6 +74,7 @@ class MonitorState:
         self.gui_process_start_ticks: int | None = None
         self.instance_id = uuid.uuid4().hex
         self.network_session = network_session
+        self.firewall_manager = firewall_manager
         self._last_network_status: DhcpSessionStatus | None = None
         self._event_number = 0
         self._events: deque[dict[str, object]] = deque(maxlen=100)
@@ -185,13 +191,32 @@ class MonitorState:
             "action_in_progress": self._action_lock.locked(),
             **softether_status,
             **self._network_status_fields(),
-            "firewall": "not_managed",
+            **self._firewall_status_fields(),
             "protection": "not_implemented",
             "uptime_seconds": int(now - self.started_at),
             "heartbeat_count": self.heartbeat_count,
             "updated_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "sentry_events": events,
         }
+
+    def _firewall_status_fields(self) -> dict[str, str]:
+        manager = self.firewall_manager
+        if manager is None:
+            return {
+                "firewall_status": "not_managed",
+                "firewall_detail": (
+                    "Sentry firewall is not managed. Direct traffic may leave outside the VPN; "
+                    "existing system firewall rules are not assessed."
+                ),
+            }
+        try:
+            status = manager.inspect_status()
+        except Exception as exc:
+            return {
+                "firewall_status": "unknown",
+                "firewall_detail": f"Firewall status is unknown because Sentry could not verify it: {exc}",
+            }
+        return {"firewall_status": status.state, "firewall_detail": status.detail}
 
     def _network_status_fields(self) -> dict[str, object]:
         session = self.network_session
@@ -1202,8 +1227,9 @@ class SentryServer(socketserver.ThreadingUnixStreamServer):
         path: Path,
         network_session: DhcpNetworkSession | None = None,
         peer_authorizer: Callable[[int], bool] | None = None,
+        firewall_manager: FirewallTableManager | None = None,
     ) -> None:
-        self.state = MonitorState(network_session)
+        self.state = MonitorState(network_session, firewall_manager)
         self.peer_authorizer = peer_authorizer or (lambda peer_uid: peer_uid == os.getuid())
         self._network_poll_stop = threading.Event()
         self._network_poll_thread: threading.Thread | None = None

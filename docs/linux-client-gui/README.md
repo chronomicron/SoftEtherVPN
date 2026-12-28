@@ -120,7 +120,8 @@ If tunnel setup or verification fails, the whole computer remains blocked
 until the user reconnects or explicitly releases lockdown. The option is off
 by default. Its UI and setup must clearly disclose its system-wide impact and
 provide a documented administrator recovery path. This is a future feature;
-the current prototype has no firewall or route enforcement.
+the current prototype has no firewall enforcement, while managed Sentry does
+own IPv4 routes and VPN-link DNS.
 
 The system firewall may already be managed by UFW, firewalld, or another tool. Sentry must detect known managers, explain what it found, and integrate without replacing their policies. If it cannot safely coexist, it must report that lockdown is unavailable rather than claim protection. It must modify only clearly identified Sentry-owned rules. Linux's nftables is the preferred low-level rules engine; systemd supervises Sentry, and Polkit is a candidate for desktop authorization.
 

@@ -1,0 +1,281 @@
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+
+import pytest
+
+from sentry.firewall_manager import (
+    FirewallJournal,
+    FirewallManagerError,
+    FirewallRecord,
+    FirewallTableManager,
+    OWNERSHIP_PREFIX,
+)
+from sentry.firewall_policy import SENTRY_TABLE
+from sentry.firewall_preflight import FirewallPreflightError
+
+
+class FakeNftRunner:
+    def __init__(self):
+        self.table_comment: str | None = None
+        self.fail_check = False
+        self.fail_apply = False
+        self.commands: list[tuple[tuple[str, ...], str | None]] = []
+
+    def __call__(self, argv, input_text=None):
+        command = tuple(argv)
+        self.commands.append((command, input_text))
+        if command == ("/usr/sbin/nft", "--check", "--file", "-"):
+            return subprocess.CompletedProcess(
+                argv, 1 if self.fail_check else 0, "", "synthetic syntax error" if self.fail_check else ""
+            )
+        if command == ("/usr/sbin/nft", "--file", "-"):
+            if self.fail_apply:
+                return subprocess.CompletedProcess(argv, 1, "", "synthetic apply error")
+            assert input_text is not None
+            match = re.search(r'comment "([^"]+)"', input_text)
+            assert match is not None
+            self.table_comment = match.group(1)
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        if command == ("/usr/sbin/nft", "--json", "list", "tables"):
+            entries = []
+            if self.table_comment is not None:
+                entries.append({"table": {"family": "inet", "name": SENTRY_TABLE}})
+            return subprocess.CompletedProcess(argv, 0, json.dumps({"nftables": entries}), "")
+        if command == ("/usr/sbin/nft", "--json", "list", "table", "inet", SENTRY_TABLE):
+            if self.table_comment is None:
+                return subprocess.CompletedProcess(argv, 1, "", "No such file or directory")
+            data = {"nftables": [{"table": {
+                "family": "inet", "name": SENTRY_TABLE, "comment": self.table_comment,
+            }}]}
+            return subprocess.CompletedProcess(argv, 0, json.dumps(data), "")
+        if command == ("/usr/sbin/nft", "delete", "table", "inet", SENTRY_TABLE):
+            self.table_comment = None
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        raise AssertionError(f"Unexpected nft command: {command}")
+
+
+def make_manager(tmp_path, runner=None, preflight=None):
+    journal = FirewallJournal(tmp_path / "firewall.json")
+    return (
+        FirewallTableManager(
+            journal,
+            runner=runner or FakeNftRunner(),
+            preflight=preflight or (lambda: None),
+        ),
+        journal,
+    )
+
+
+def apply_args():
+    return {
+        "underlay_interface": "enp0s8",
+        "tunnel_interface": "vpn_vpngate",
+        "relay_ip": "219.100.37.118",
+        "relay_port": 443,
+    }
+
+
+def journal_record(state="active", digest="a" * 64):
+    return FirewallRecord(state, digest, f"{OWNERSHIP_PREFIX} {'b' * 32}")
+
+
+def test_apply_checks_and_loads_fixed_policy_then_records_owner(tmp_path):
+    runner = FakeNftRunner()
+    preflights = []
+    manager, journal = make_manager(tmp_path, runner, lambda: preflights.append("checked"))
+
+    record = manager.apply_connected_policy(**apply_args())
+
+    assert record.state == "active"
+    assert len(record.rules_sha256) == 64
+    assert preflights == ["checked"]
+    assert runner.table_comment == record.ownership_comment
+    assert [command for command, _input in runner.commands[:2]] == [
+        ("/usr/sbin/nft", "--check", "--file", "-"),
+        ("/usr/sbin/nft", "--file", "-"),
+    ]
+    assert journal.load() == record
+
+
+def test_inspect_status_reports_inactive_and_possible_direct_egress_without_writes(tmp_path):
+    runner = FakeNftRunner()
+    manager, journal = make_manager(tmp_path, runner)
+
+    status = manager.inspect_status()
+
+    assert status.state == "inactive"
+    assert "may leave outside the VPN" in status.detail
+    assert "not assessed" in status.detail
+    assert journal.load() is None
+    assert all(command[0][1:3] == ("--json", "list") for command in runner.commands)
+
+
+def test_inspect_status_reports_active_only_for_matching_journal_and_table(tmp_path):
+    runner = FakeNftRunner()
+    manager, journal = make_manager(tmp_path, runner)
+    manager.apply_connected_policy(**apply_args())
+    journal_before = journal.load()
+
+    status = manager.inspect_status()
+
+    assert status.state == "active"
+    assert "boot lockdown" in status.detail
+    assert journal.load() == journal_before
+
+
+def test_inspect_status_reports_unknown_for_missing_or_foreign_table(tmp_path):
+    runner = FakeNftRunner()
+    manager, journal = make_manager(tmp_path, runner)
+    journal.save(journal_record())
+
+    assert manager.inspect_status().state == "unknown"
+    assert "table is missing" in manager.inspect_status().detail
+
+    runner.table_comment = "Administrator-owned table"
+    assert manager.inspect_status().state == "unknown"
+    assert "ownership marker" in manager.inspect_status().detail
+
+
+def test_inspect_status_reports_unknown_if_table_inspection_fails(tmp_path):
+    class FailedNftRunner:
+        def __call__(self, argv, input_text=None):
+            return subprocess.CompletedProcess(argv, 1, "", "permission denied")
+
+    manager, _journal = make_manager(tmp_path, FailedNftRunner())
+    status = manager.inspect_status()
+
+    assert status.state == "unknown"
+    assert "permission denied" in status.detail
+
+
+def test_preflight_refusal_does_not_create_journal_or_run_nft(tmp_path):
+    runner = FakeNftRunner()
+
+    def refuse():
+        raise FirewallPreflightError("active UFW")
+
+    manager, journal = make_manager(tmp_path, runner, refuse)
+
+    with pytest.raises(FirewallManagerError, match="active UFW") as error:
+        manager.apply_connected_policy(**apply_args())
+
+    assert error.value.code == "preflight_refused"
+    assert runner.commands == []
+    assert journal.load() is None
+
+
+def test_invalid_policy_does_not_run_preflight_or_nft(tmp_path):
+    runner = FakeNftRunner()
+    manager, journal = make_manager(tmp_path, runner)
+
+    with pytest.raises(FirewallManagerError) as error:
+        manager.apply_connected_policy(**{**apply_args(), "tunnel_interface": "bad name"})
+
+    assert error.value.code == "invalid_policy"
+    assert runner.commands == []
+    assert journal.load() is None
+
+
+def test_syntax_failure_does_not_create_journal_or_apply(tmp_path):
+    runner = FakeNftRunner()
+    runner.fail_check = True
+    manager, journal = make_manager(tmp_path, runner)
+
+    with pytest.raises(FirewallManagerError, match="synthetic syntax error"):
+        manager.apply_connected_policy(**apply_args())
+
+    assert [command for command, _input in runner.commands] == [
+        ("/usr/sbin/nft", "--check", "--file", "-")
+    ]
+    assert journal.load() is None
+
+
+def test_failed_apply_with_no_table_clears_prepared_journal(tmp_path):
+    runner = FakeNftRunner()
+    runner.fail_apply = True
+    manager, journal = make_manager(tmp_path, runner)
+
+    with pytest.raises(FirewallManagerError, match="synthetic apply error"):
+        manager.apply_connected_policy(**apply_args())
+
+    assert journal.load() is None
+
+
+def test_recover_verifies_owned_table_and_promotes_applying_record(tmp_path):
+    runner = FakeNftRunner()
+    runner.table_comment = journal_record("applying").ownership_comment
+    manager, journal = make_manager(tmp_path, runner)
+    journal.save(journal_record("applying"))
+
+    recovered = manager.recover()
+
+    assert recovered == journal_record()
+    assert journal.load() == recovered
+
+
+def test_recover_refuses_missing_or_unowned_table_without_clearing_journal(tmp_path):
+    runner = FakeNftRunner()
+    manager, journal = make_manager(tmp_path, runner)
+    record = journal_record(digest="b" * 64)
+    journal.save(record)
+
+    with pytest.raises(FirewallManagerError) as error:
+        manager.recover()
+
+    assert error.value.code == "table_missing"
+    assert journal.load() == record
+
+    runner.table_comment = f"{OWNERSHIP_PREFIX} {'c' * 32}"
+    with pytest.raises(FirewallManagerError) as error:
+        manager.recover()
+    assert error.value.code == "ownership_mismatch"
+    assert journal.load() == record
+
+
+def test_release_removes_only_the_table_with_sentry_marker(tmp_path):
+    runner = FakeNftRunner()
+    manager, journal = make_manager(tmp_path, runner)
+    manager.apply_connected_policy(**apply_args())
+
+    assert manager.release() is True
+    assert runner.table_comment is None
+    assert journal.load() is None
+
+
+def test_release_refuses_a_table_with_another_ownership_marker(tmp_path):
+    runner = FakeNftRunner()
+    runner.table_comment = "Administrator-owned table"
+    manager, journal = make_manager(tmp_path, runner)
+    record = journal_record(digest="c" * 64)
+    journal.save(record)
+
+    with pytest.raises(FirewallManagerError) as error:
+        manager.release()
+
+    assert error.value.code == "ownership_mismatch"
+    assert runner.table_comment == "Administrator-owned table"
+    assert journal.load() == record
+
+
+def test_explicit_release_clears_journal_if_its_table_is_already_absent(tmp_path):
+    manager, journal = make_manager(tmp_path)
+    journal.save(journal_record(digest="d" * 64))
+
+    assert manager.release() is False
+    assert journal.load() is None
+
+
+def test_corrupt_journal_blocks_apply_and_release(tmp_path):
+    manager, journal = make_manager(tmp_path)
+    journal.path.write_text('{"version":1,"state":"active"}', encoding="utf-8")
+
+    with pytest.raises(FirewallManagerError) as error:
+        manager.apply_connected_policy(**apply_args())
+    assert error.value.code == "journal_invalid"
+
+    with pytest.raises(FirewallManagerError) as error:
+        manager.release()
+    assert error.value.code == "journal_invalid"

@@ -152,6 +152,8 @@ def test_explicit_stop_restores_network_settings_after_lease_release():
     assert configurator.releases == 1
     assert status.phase == "idle"
     assert status.route_status == status.dns_status == "restored"
+    assert "journaled adapter address was removed" in status.detail
+    assert "VPN DNS and Sentry-owned routes were restored" in status.detail
 
 
 def test_startup_retains_a_durable_route_dns_guard_until_explicit_stop():

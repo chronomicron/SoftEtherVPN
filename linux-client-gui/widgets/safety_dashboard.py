@@ -119,13 +119,30 @@ class SafetyDashboard(QFrame):
         service_actions.addWidget(self.stop_service_button)
         vpn_layout.addLayout(service_actions)
 
-        self.firewall_value, self.firewall_detail, self.firewall_dot, _ = self._add_card(
+        self.firewall_value, self.firewall_detail, self.firewall_dot, firewall_layout = self._add_card(
             cards,
             "FIREWALL",
             "Not managed",
-            "No firewall rules are changed.",
+            "No firewall rules are changed. Sentry firewall controls are not available yet.",
             "#b2c2d1",
         )
+        firewall_actions = QHBoxLayout()
+        firewall_actions.setSpacing(6)
+        self.enable_firewall_button = QPushButton("Enable")
+        self.enable_firewall_button.setObjectName("firewallControlButton")
+        self.enable_firewall_button.setToolTip(
+            "Unavailable until Sentry can safely install and own firewall rules."
+        )
+        self.enable_firewall_button.setEnabled(False)
+        self.release_firewall_button = QPushButton("Release")
+        self.release_firewall_button.setObjectName("firewallControlButton")
+        self.release_firewall_button.setToolTip(
+            "Unavailable because Sentry does not currently manage firewall rules."
+        )
+        self.release_firewall_button.setEnabled(False)
+        firewall_actions.addWidget(self.enable_firewall_button)
+        firewall_actions.addWidget(self.release_firewall_button)
+        firewall_layout.addLayout(firewall_actions)
         layout.addLayout(cards)
 
     def show_phase(
@@ -143,6 +160,19 @@ class SafetyDashboard(QFrame):
         self.protection_value.setText(value)
         self.protection_detail.setText(phase_detail)
         self.protection_dot.setStyleSheet(f"color: {color}; font-size: 13pt;")
+
+    def show_firewall_status(self, status: str, detail: str) -> None:
+        """Show Sentry's observed table state without inferring packet visibility."""
+        presentations = {
+            "active": ("Active", "#62d98c"),
+            "inactive": ("Inactive", "#ff7474"),
+            "unknown": ("Unknown", "#ffd166"),
+            "not_managed": ("Not managed", "#b2c2d1"),
+        }
+        value, color = presentations.get(status, presentations["unknown"])
+        self.firewall_value.setText(value)
+        self.firewall_detail.setText(detail)
+        self.firewall_dot.setStyleSheet(f"color: {color}; font-size: 13pt;")
 
     @staticmethod
     def _add_card(

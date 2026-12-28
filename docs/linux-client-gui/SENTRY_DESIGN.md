@@ -293,12 +293,21 @@ succeeded and an underlay-bound request was blocked. The user then deleted the
 test table and stopped the rollback timer. In a later temporary run, Sentry
 disconnect restored NAT routing and cleared VPN DNS while the table blocked
 public egress. The first snapshot still showed the VPN address, but a later
-snapshot after the rollback timer expired showed no IPv4 address. Immediate
-address-cleanup timing needs follow-up. This does not establish coexistence
-with active firewall managers or handling of crash, restart, and boot. The
-policy does not permit catalog fetching and does not cover boot-time lockdown.
-Any future apply path still needs explicit ownership, coexistence, failure, and
-recovery behavior.
+snapshot after the rollback timer expired showed no IPv4 address. In a later
+four-stage test, the user disconnected while the temporary table was active.
+The GUI reported lease release/address removal and route/DNS restoration, and
+the post-disconnect snapshot confirmed no VPN IPv4 address, no Sentry-owned
+routes, and no VPN-link DNS scope. Public egress remained blocked until the
+table was removed, then resumed through the underlay. The post-disconnect
+public request timed out during DNS resolution, so direct numeric-IP blocking
+in that state has not been independently checked. This does not establish
+coexistence with active firewall managers or handling of crash, restart, and
+boot. A separate client-VM test left the policy table in place for five
+minutes; the systemd rollback service ran successfully, deleted the table, and
+VPN egress continued afterward. This validates that temporary test timer on
+that VM. The policy does not permit catalog fetching and does not cover
+boot-time lockdown. Any future apply path still needs explicit ownership,
+coexistence, failure, and recovery behavior.
 
 A separate read-only development preflight now refuses to proceed if it finds
 an nftables table, active or unrecognized UFW/firewalld state, iptables rules
@@ -307,6 +316,22 @@ refusals, and a development CLI can run the check in the client VM. This
 preflight passed there with nftables empty, UFW/firewalld inactive, and no
 IPv4/IPv6 iptables rules. It is not integrated with Sentry and does not prove
 compatibility with every firewall implementation or host policy.
+
+An isolated `FirewallTableManager` prototype now composes that preflight with
+syntax checking, a root-side write-ahead journal, post-apply verification of a
+per-application unique table marker, read-only recovery inspection, and
+explicit deletion of only the named Sentry table. Its read-only status method
+reports active only when the root-owned journal and live table marker agree.
+Missing, foreign, malformed, or uninspectable state is reported as unknown.
+The managed Sentry service sends that status to the GUI, which shows inactive
+with a direct-egress warning and keeps apply/release controls disabled. Preview
+mode reports that firewall status is not managed and that other firewall rules
+are not assessed. The updated installed service reported an inactive Sentry
+table in the client VM while a VPN connection was active. Active-table and
+ownership-mismatch states still have fake-command tests only. The manager does
+not provide startup ordering, rollback timers, crash recovery, tunnel-loss
+handling, or coexistence with an existing firewall. It must not be treated as
+an available protection feature.
 
 When startup lockdown is enabled, it must be loaded before network interface
 configuration. While locked, permit only essential physical-link setup, the

@@ -4,7 +4,7 @@
 
 This checkout is the upstream SoftEtherVPN repository with a Linux GUI prototype developed locally in `linux-client-gui/`. Treat the prototype as a companion application that uses the existing SoftEther VPN Client service; do not rewrite the VPN engine as part of GUI work.
 
-The GUI is Linux-first and currently exploratory. The managed Sentry source now has an IPv4 route and DNS configuration stage, but this stage has only fake-runner testing and has not been installed/live-validated. Keep UI states honest: a SoftEther session or an applied route is not proof of public egress through the tunnel. IPv6 handling, firewall integration, and kill-switch behavior are not implemented.
+The GUI is Linux-first and currently exploratory. Managed Sentry owns IPv4 route and DNS setup and reports read-only status for its own nftables table. Firewall rule application/release, IPv6 policy, and kill-switch behavior are not implemented. Keep UI states honest: a SoftEther session or an applied route is not proof of public egress through the tunnel, and an inactive Sentry table does not establish that all other firewall rules are absent.
 
 ## Start here
 
@@ -38,7 +38,11 @@ The GUI is Linux-first and currently exploratory. The managed Sentry source now 
 - `linux-client-gui/sentry/dns_manager.py` — journaled per-link DNS/domain/default-route settings through systemd-resolved.
 - `linux-client-gui/sentry/firewall_policy.py` — pure nftables rule builder for the connected-state VM lockdown test. It does not execute or apply firewall rules.
 - `linux-client-gui/sentry/firewall_preflight.py` — read-only development preflight that refuses known nftables, UFW, firewalld, or iptables state and inspection failures; it does not establish compatibility with every firewall integration.
+- `linux-client-gui/sentry/firewall_manager.py` — nftables table/journal lifecycle prototype with preflight, syntax validation, ownership checks, release, and read-only active/inactive/unknown status; only status is wired into managed Sentry and the safety card. Rule mutation is not exposed to the GUI and this is not boot lockdown.
 - `linux-client-gui/sentry/manual_firewall_preflight.py` — read-only CLI for exercising the known firewall-state preflight in a development VM; it never applies rules.
+- `linux-client-gui/sentry/manual_firewall_check.py` — read-only CLI that combines the known-firewall preflight with `nft --check` for a generated connected-state policy; it never applies rules.
+- `linux-client-gui/test_firewall_and_disconnect.sh` — interactive client-VM diagnostic that checks connected state, captures disconnect cleanup, reconnects, applies the connected-state test table under a five-minute rollback, tests egress, then disconnects while the table remains active. It is not a boot-lockdown test.
+- `linux-client-gui/test_firewall_rollback.sh` — interactive client-VM test that arms a five-minute systemd rollback before applying the connected-state table, waits without manual deletion, and verifies VPN egress afterward.
 - `linux-client-gui/sentry/manual_firewall_policy.py` — development CLI that renders the policy for `nft --check`; it never applies rules.
 - `linux-client-gui/sentry/network_configurator.py` — ordered route/DNS apply and restore composition, with guard retention after failures.
 - `linux-client-gui/sentry/manual_dhcp_transport_probe.py` — opt-in development probe with offer-only, full acquire/release, one immediate renewal, and journaled address apply/release modes on one named VPN adapter; it does not change the default route or DNS.
@@ -75,7 +79,9 @@ The GUI is Linux-first and currently exploratory. The managed Sentry source now 
 - `linux-client-gui/tests/test_route_plan.py` — validates route plan inputs and shape without applying routes.
 - `linux-client-gui/tests/test_firewall_policy.py` — validates connected-lockdown policy inputs and rendered default-drop rules without applying them.
 - `linux-client-gui/tests/test_firewall_preflight.py` — tests fail-closed detection of known firewall state without changing rules.
+- `linux-client-gui/tests/test_firewall_manager.py` — fake-runner tests for nftables apply preparation, journal recovery, active/inactive/unknown read-only status, ownership verification, and explicit release; no live firewall changes.
 - `linux-client-gui/tests/test_manual_firewall_preflight.py` — checks the read-only preflight CLI's success and refusal messages.
+- `linux-client-gui/tests/test_manual_firewall_check.py` — checks combined firewall preflight and nft syntax validation without applying rules.
 - `linux-client-gui/tests/test_manual_firewall_policy.py` — checks that the development CLI renders policy text to stdout without applying it.
 - `linux-client-gui/tests/test_route_manager.py` — fake-runner route journaling, pre-existing route refusal, rollback, and exact ownership checks.
 - `linux-client-gui/tests/test_dns_manager.py` — fake-resolved DNS capture, apply, verification, and restoration checks.
