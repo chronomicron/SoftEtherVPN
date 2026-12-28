@@ -473,6 +473,17 @@ class ServerBrowser(QMainWindow):
         return panel
 
     def _on_sentry_status(self, status: dict[str, object]) -> None:
+        previous_firewall_status = self._last_sentry_status.get("firewall_status")
+        current_firewall_status = status.get("firewall_status", "unknown")
+        if previous_firewall_status == "active" and current_firewall_status != "active":
+            level = "ERROR" if current_firewall_status == "inactive" else "WARN"
+            detail = str(status.get("firewall_detail", "Firewall status changed."))
+            self._append_log(
+                f"Sentry firewall status changed from Active to {str(current_firewall_status).title()}. {detail}",
+                level,
+            )
+        elif previous_firewall_status == "unknown" and current_firewall_status == "active":
+            self._append_log("Sentry firewall status is Active again after recovery.")
         self._last_sentry_status = dict(status)
         self._update_lab_debug_status(
             str(status.get("lab_vpn_connection", "unknown")),
