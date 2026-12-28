@@ -284,12 +284,16 @@ class FirewallTableManager:
             owned = self._table_is_owned(ownership_comment)
             if not owned:
                 raise FirewallManagerError(
-                    "ownership_verify_failed", "The Sentry firewall table was not found after apply."
+                    "ownership_verify_failed",
+                    "The Sentry firewall table could not be confirmed after apply. "
+                    "The applying journal was retained. Inspect firewall status before taking action.",
                 )
             if self._effective_rules_digest() != effective_digest:
                 raise FirewallManagerError(
                     "rules_verify_failed",
-                    "The live firewall rules do not match the policy Sentry applied.",
+                    "The live firewall rules do not match the policy Sentry applied. "
+                    "The owned table and applying journal were retained for fail-closed recovery. "
+                    "Firewall status is unknown and Release remains available if ownership matches.",
                 )
             record = FirewallRecord("active", digest, ownership_comment, effective_digest)
             self.journal.save(record)

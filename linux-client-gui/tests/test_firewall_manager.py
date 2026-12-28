@@ -267,6 +267,33 @@ def test_failed_apply_with_no_table_clears_prepared_journal(tmp_path):
     assert journal.load() is None
 
 
+def test_post_apply_rule_verification_failure_keeps_owned_table_releasable(tmp_path):
+    class ChangedAfterApplyRunner(FakeNftRunner):
+        def __call__(self, argv, input_text=None):
+            result = super().__call__(argv, input_text)
+            if tuple(argv) == ("/usr/sbin/nft", "--file", "-"):
+                assert self.table_rules is not None
+                self.table_rules += "\\n    # simulated nft rendering difference\\n"
+            return result
+
+    runner = ChangedAfterApplyRunner()
+    manager, journal = make_manager(tmp_path, runner)
+
+    with pytest.raises(FirewallManagerError) as error:
+        manager.apply_connected_policy(**apply_args())
+
+    pending = journal.load()
+    assert error.value.code == "rules_verify_failed"
+    assert "fail-closed recovery" in str(error.value)
+    assert pending is not None and pending.state == "applying"
+    assert runner.table_comment == pending.ownership_comment
+    status = manager.inspect_status()
+    assert status.state == "unknown"
+    assert status.release_available is True
+    assert manager.release() is True
+    assert journal.load() is None
+
+
 def test_recover_verifies_owned_table_and_promotes_applying_record(tmp_path):
     runner = FakeNftRunner()
     manager, journal = make_manager(tmp_path, runner)
