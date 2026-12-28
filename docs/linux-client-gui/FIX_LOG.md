@@ -1049,3 +1049,24 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
   `nft --check` before apply. This test covers connected traffic and DHCP
   reacquisition, not DHCP renewal while locked, unsolicited inbound traffic,
   relay UDP narrowing, forwarded traffic, or boot lockdown.
+
+## 2026-12-28 — Inspect active connected-firewall rules and UDP acceleration
+
+- With the client VM VPN and firewall active, `nft -a list ruleset` showed
+  only the `inet softether_sentry` table. Its default-drop input/output chains
+  and allow rules matched the current generated policy. This verifies the
+  effective nftables rules in this snapshot, not coexistence with another
+  host firewall.
+- A relay-filtered capture showed bidirectional UDP acceleration traffic
+  between local port `39055` and relay port `40003`. These are observed
+  values for this session. `ss -uapn` associated the local UDP socket with
+  `vpnclient`, but did not show a peer because the socket is unconnected.
+- `AccountDetailSet SoftEtherGUI /DISABLEUDP:yes` was rejected. The installed
+  CLI help confirms that option is unavailable. `AccountStatusGet` still
+  reported UDP acceleration active, and the subsequent capture continued to
+  show port `40003`. This did not validate a TCP-only connection. Keep the
+  relay-IP-scoped UDP rule until a supported way to constrain the negotiated
+  endpoint or disable acceleration is found.
+- Firewall status currently validates the Sentry journal and ownership
+  marker, not the live chain/rule contents. Altered-rule detection and safe
+  unfinished-operation recovery remain the next implementation target.

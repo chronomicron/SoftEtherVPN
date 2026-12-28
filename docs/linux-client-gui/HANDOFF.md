@@ -196,20 +196,29 @@ chronological record.
   restored routes and DNS. Release removed the table. DHCP renewal while the
   firewall is active and inbound/forwarded traffic behavior remain to be
   tested. The broad relay UDP acceleration allowance is unchanged.
+- On 2026-12-28, the user captured the full live nftables ruleset while the
+  VPN and Sentry firewall were active. It contained only the owned Sentry
+  table, with the expected drop-by-default chains and current rules. The
+  installed `vpncmd` help does not include `DISABLEUDP` for
+  `AccountDetailSet`; that attempted change was rejected and the session
+  stayed UDP-accelerated. Capture showed traffic on negotiated relay port
+  `40003`, so do not hardcode that observed port. Current policy still allows
+  UDP to any port on the selected relay.
 - VPN Gate relays are untrusted and may observe traffic not protected
   end-to-end. Certificate pinning is trust-on-first-use.
 
 ## Next work
 
-1. Observe the actual SoftEther UDP acceleration packets in the lab and
-   narrow the relay UDP firewall exception only after identifying needed
-   peers/ports, or disable acceleration for the managed profile.
-2. Make firewall status verify the effective chains and rules, not only the
+1. Make firewall status verify the effective chains and rules, not only the
    Sentry ownership marker. Test altered rules and unfinished-operation
-   recovery.
-3. Define forwarding and Disconnect/Stop behavior while the firewall is
+   recovery. Preserve safe release/recovery behavior for an already-active
+   table when installing an updated Sentry.
+2. Define forwarding and Disconnect/Stop behavior while the firewall is
    active. Then test service failure, Sentry restart, tunnel loss, and DHCP
    renewal/rebind behavior.
+3. Revisit UDP narrowing after identifying a supported way to constrain the
+   negotiated acceleration endpoint or disable acceleration. Until then,
+   document that any UDP port to the selected relay is allowed.
 4. Test underlay changes and capture packets outside the client VM, including
    IPv6 with a working lab route. Keep this separate from production IPv6
    address/route management.
