@@ -20,6 +20,7 @@ from sentry.firewall_preflight import FirewallPreflightError
 class FakeNftRunner:
     def __init__(self):
         self.table_comment: str | None = None
+        self.table_rules: str | None = None
         self.fail_check = False
         self.fail_apply = False
         self.commands: list[tuple[tuple[str, ...], str | None]] = []
@@ -38,6 +39,7 @@ class FakeNftRunner:
             match = re.search(r'comment "([^"]+)"', input_text)
             assert match is not None
             self.table_comment = match.group(1)
+            self.table_rules = input_text
             return subprocess.CompletedProcess(argv, 0, "", "")
         if command == ("/usr/sbin/nft", "--json", "list", "tables"):
             entries = []
@@ -51,8 +53,13 @@ class FakeNftRunner:
                 "family": "inet", "name": SENTRY_TABLE, "comment": self.table_comment,
             }}]}
             return subprocess.CompletedProcess(argv, 0, json.dumps(data), "")
+        if command == ("/usr/sbin/nft", "list", "table", "inet", SENTRY_TABLE):
+            if self.table_rules is None:
+                return subprocess.CompletedProcess(argv, 1, "", "No such file or directory")
+            return subprocess.CompletedProcess(argv, 0, self.table_rules, "")
         if command == ("/usr/sbin/nft", "delete", "table", "inet", SENTRY_TABLE):
             self.table_comment = None
+            self.table_rules = None
             return subprocess.CompletedProcess(argv, 0, "", "")
         raise AssertionError(f"Unexpected nft command: {command}")
 
@@ -79,7 +86,7 @@ def apply_args():
 
 
 def journal_record(state="active", digest="a" * 64):
-    return FirewallRecord(state, digest, f"{OWNERSHIP_PREFIX} {'b' * 32}")
+    return FirewallRecord(state, digest, f"{OWNERSHIP_PREFIX} {'b' * 32}", "c" * 64)
 
 
 def test_apply_checks_and_loads_fixed_policy_then_records_owner(tmp_path):
@@ -123,7 +130,26 @@ def test_inspect_status_reports_active_only_for_matching_journal_and_table(tmp_p
 
     assert status.state == "active"
     assert "boot lockdown" in status.detail
+    assert status.release_available is True
     assert journal.load() == journal_before
+
+
+def test_inspect_status_accepts_nft_display_handles_and_named_filter_priority(tmp_path):
+    runner = FakeNftRunner()
+    manager, _journal = make_manager(tmp_path, runner)
+    manager.apply_connected_policy(**apply_args())
+    assert runner.table_rules is not None
+    runner.table_rules = runner.table_rules.replace(
+        "priority -10", "priority filter - 10"
+    )
+    runner.table_rules = runner.table_rules.replace(
+        "meta l4proto ipv6-icmp icmpv6 type", "icmpv6 type"
+    )
+    runner.table_rules = runner.table_rules.replace("\n    chain input {", "\n    chain input { # handle 12")
+
+    status = manager.inspect_status()
+
+    assert status.state == "active"
 
 
 def test_inspect_status_reports_unknown_for_missing_or_foreign_table(tmp_path):
@@ -139,6 +165,21 @@ def test_inspect_status_reports_unknown_for_missing_or_foreign_table(tmp_path):
     assert "ownership marker" in manager.inspect_status().detail
 
 
+def test_inspect_status_reports_unknown_when_live_rules_change_and_keeps_release_available(tmp_path):
+    runner = FakeNftRunner()
+    manager, _journal = make_manager(tmp_path, runner)
+    manager.apply_connected_policy(**apply_args())
+    assert runner.table_rules is not None
+    runner.table_rules = runner.table_rules.replace("policy drop", "policy accept", 1)
+
+    status = manager.inspect_status()
+
+    assert status.state == "unknown"
+    assert "Live rules differ" in status.detail
+    assert status.release_available is True
+    assert manager.release() is True
+
+
 def test_inspect_status_reports_unknown_if_table_inspection_fails(tmp_path):
     class FailedNftRunner:
         def __call__(self, argv, input_text=None):
@@ -149,6 +190,28 @@ def test_inspect_status_reports_unknown_if_table_inspection_fails(tmp_path):
 
     assert status.state == "unknown"
     assert "permission denied" in status.detail
+
+
+def test_legacy_journal_is_unknown_but_owned_table_can_still_be_released(tmp_path):
+    runner = FakeNftRunner()
+    manager, journal = make_manager(tmp_path, runner)
+    record = manager.apply_connected_policy(**apply_args())
+    journal.path.write_text(
+        json.dumps({
+            "version": 1,
+            "state": "active",
+            "rules_sha256": record.rules_sha256,
+            "ownership_comment": record.ownership_comment,
+        }),
+        encoding="utf-8",
+    )
+
+    status = manager.inspect_status()
+
+    assert status.state == "unknown"
+    assert "predates live-rule verification" in status.detail
+    assert status.release_available is True
+    assert manager.release() is True
 
 
 def test_preflight_refusal_does_not_create_journal_or_run_nft(tmp_path):
@@ -206,13 +269,20 @@ def test_failed_apply_with_no_table_clears_prepared_journal(tmp_path):
 
 def test_recover_verifies_owned_table_and_promotes_applying_record(tmp_path):
     runner = FakeNftRunner()
-    runner.table_comment = journal_record("applying").ownership_comment
     manager, journal = make_manager(tmp_path, runner)
-    journal.save(journal_record("applying"))
+    active = manager.apply_connected_policy(**apply_args())
+    journal.save(
+        FirewallRecord(
+            "applying", active.rules_sha256,
+            active.ownership_comment, active.effective_rules_sha256,
+        )
+    )
 
     recovered = manager.recover()
 
-    assert recovered == journal_record()
+    assert recovered == FirewallRecord(
+        "active", active.rules_sha256, active.ownership_comment, active.effective_rules_sha256
+    )
     assert journal.load() == recovered
 
 
@@ -233,6 +303,24 @@ def test_recover_refuses_missing_or_unowned_table_without_clearing_journal(tmp_p
         manager.recover()
     assert error.value.code == "ownership_mismatch"
     assert journal.load() == record
+
+
+def test_recover_refuses_changed_rules_without_removing_table(tmp_path):
+    runner = FakeNftRunner()
+    manager, journal = make_manager(tmp_path, runner)
+    manager.apply_connected_policy(**apply_args())
+    record = journal.load()
+    assert record is not None
+    journal.save(FirewallRecord("applying", record.rules_sha256, record.ownership_comment, record.effective_rules_sha256))
+    assert runner.table_rules is not None
+    runner.table_rules = runner.table_rules.replace("policy drop", "policy accept", 1)
+
+    with pytest.raises(FirewallManagerError) as error:
+        manager.recover()
+
+    assert error.value.code == "rules_mismatch"
+    assert runner.table_comment == record.ownership_comment
+    assert journal.load().state == "applying"  # type: ignore[union-attr]
 
 
 def test_release_removes_only_the_table_with_sentry_marker(tmp_path):

@@ -353,7 +353,9 @@ def test_status_reports_firewall_unknown_and_possible_direct_egress_when_unmanag
 def test_status_uses_read_only_firewall_manager_observation():
     class FirewallStatusStub:
         def inspect_status(self):
-            return SimpleNamespace(state="unknown", detail="ownership mismatch")
+            return SimpleNamespace(
+                state="unknown", detail="ownership mismatch", release_available=True
+            )
 
     state = MonitorState(firewall_manager=FirewallStatusStub())  # type: ignore[arg-type]
 
@@ -361,6 +363,7 @@ def test_status_uses_read_only_firewall_manager_observation():
 
     assert status["firewall_status"] == "unknown"
     assert status["firewall_detail"] == "ownership mismatch"
+    assert status["firewall_release_available"] is True
 
 
 def test_status_reports_connected_server_ip_for_favorite_marker():

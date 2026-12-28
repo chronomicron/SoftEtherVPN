@@ -23,7 +23,8 @@ from .firewall_policy import FirewallPolicyError, SENTRY_TABLE, connected_lockdo
 from .firewall_preflight import FirewallPreflightError, inspect_firewall_state
 
 NFT_COMMAND = "/usr/sbin/nft"
-JOURNAL_VERSION = 1
+JOURNAL_VERSION = 2
+LEGACY_JOURNAL_VERSION = 1
 OWNERSHIP_PREFIX = "SoftEther Sentry connected lockdown"
 _DIGEST_RE = re.compile(r"^[a-f0-9]{64}$")
 _OWNER_RE = re.compile(r"^SoftEther Sentry connected lockdown [a-f0-9]{32}$")
@@ -42,6 +43,7 @@ class FirewallRecord:
     state: str
     rules_sha256: str
     ownership_comment: str
+    effective_rules_sha256: str | None = None
 
 
 @dataclass(frozen=True)
@@ -50,6 +52,7 @@ class FirewallStatus:
 
     state: str
     detail: str
+    release_available: bool = False
 
 
 class FirewallJournal:
@@ -69,11 +72,19 @@ class FirewallJournal:
             ) from exc
         try:
             value = json.loads(raw)
-            if not isinstance(value, dict) or value.get("version") != JOURNAL_VERSION:
+            if not isinstance(value, dict):
+                raise ValueError("unsupported journal format")
+            version = value.get("version")
+            if (
+                not isinstance(version, int)
+                or isinstance(version, bool)
+                or version not in {LEGACY_JOURNAL_VERSION, JOURNAL_VERSION}
+            ):
                 raise ValueError("unsupported journal format")
             state = value.get("state")
             digest = value.get("rules_sha256")
             ownership_comment = value.get("ownership_comment")
+            effective_digest = value.get("effective_rules_sha256")
             if state not in {"applying", "active"}:
                 raise ValueError("journal state is unsupported")
             if not isinstance(digest, str) or _DIGEST_RE.fullmatch(digest) is None:
@@ -83,7 +94,14 @@ class FirewallJournal:
                 or _OWNER_RE.fullmatch(ownership_comment) is None
             ):
                 raise ValueError("journal ownership marker is invalid")
-            return FirewallRecord(state, digest, ownership_comment)
+            if version == JOURNAL_VERSION and (
+                not isinstance(effective_digest, str)
+                or _DIGEST_RE.fullmatch(effective_digest) is None
+            ):
+                raise ValueError("journal effective-rules digest is invalid")
+            if version == LEGACY_JOURNAL_VERSION:
+                effective_digest = None
+            return FirewallRecord(state, digest, ownership_comment, effective_digest)
         except (TypeError, ValueError, json.JSONDecodeError) as exc:
             raise FirewallManagerError(
                 "journal_invalid", f"Firewall journal is invalid: {exc}"
@@ -94,6 +112,8 @@ class FirewallJournal:
             record.state not in {"applying", "active"}
             or _DIGEST_RE.fullmatch(record.rules_sha256) is None
             or _OWNER_RE.fullmatch(record.ownership_comment) is None
+            or not isinstance(record.effective_rules_sha256, str)
+            or _DIGEST_RE.fullmatch(record.effective_rules_sha256) is None
         ):
             raise FirewallManagerError("journal_invalid", "Firewall journal record is invalid.")
         temporary: Path | None = None
@@ -111,6 +131,7 @@ class FirewallJournal:
                         "state": record.state,
                         "rules_sha256": record.rules_sha256,
                         "ownership_comment": record.ownership_comment,
+                        "effective_rules_sha256": record.effective_rules_sha256,
                     },
                     output,
                     sort_keys=True,
@@ -185,6 +206,23 @@ def _table_info(raw: str) -> tuple[bool, str | None]:
     return False, None
 
 
+def _canonical_rules_text(raw: str) -> str:
+    """Normalize harmless formatting changes in `nft list table` output."""
+    lines: list[str] = []
+    for line in raw.splitlines():
+        line = re.sub(r"\s+# handle \d+\s*$", "", line)
+        line = re.sub(r"\bpriority filter - (\d+)\b", r"priority -\1", line)
+        line = re.sub(r"\bmeta l4proto ipv6-icmp (?=icmpv6 type)", "", line)
+        normalized = " ".join(line.split())
+        if normalized:
+            lines.append(normalized)
+    return "\n".join(lines)
+
+
+def _rules_digest(raw: str) -> str:
+    return hashlib.sha256(_canonical_rules_text(raw).encode("utf-8")).hexdigest()
+
+
 class FirewallTableManager:
     """Apply and explicitly release the fixed connected-state test policy."""
 
@@ -230,7 +268,8 @@ class FirewallTableManager:
             )
 
         digest = hashlib.sha256(rules.encode("utf-8")).hexdigest()
-        applying = FirewallRecord("applying", digest, ownership_comment)
+        effective_digest = _rules_digest(rules)
+        applying = FirewallRecord("applying", digest, ownership_comment, effective_digest)
         try:
             self._run_nft(("--check", "--file", "-"), rules, "syntax_check_failed")
             self.journal.save(applying)
@@ -248,7 +287,12 @@ class FirewallTableManager:
                 raise FirewallManagerError(
                     "ownership_verify_failed", "The Sentry firewall table was not found after apply."
                 )
-            record = FirewallRecord("active", digest, ownership_comment)
+            if self._effective_rules_digest() != effective_digest:
+                raise FirewallManagerError(
+                    "rules_verify_failed",
+                    "The live firewall rules do not match the policy Sentry applied.",
+                )
+            record = FirewallRecord("active", digest, ownership_comment, effective_digest)
             self.journal.save(record)
             return record
         except FirewallManagerError:
@@ -268,8 +312,19 @@ class FirewallTableManager:
             raise FirewallManagerError(
                 "ownership_mismatch", "The firewall table ownership marker does not match Sentry."
             )
+        if record.effective_rules_sha256 is None:
+            raise FirewallManagerError(
+                "rules_fingerprint_missing",
+                "The firewall journal predates live-rule verification. Release the owned table before recovery.",
+            )
+        if self._effective_rules_digest() != record.effective_rules_sha256:
+            raise FirewallManagerError(
+                "rules_mismatch",
+                "The live firewall rules differ from Sentry's journaled policy.",
+            )
         active = FirewallRecord(
-            "active", record.rules_sha256, record.ownership_comment
+            "active", record.rules_sha256, record.ownership_comment,
+            record.effective_rules_sha256,
         )
         if record.state != "active":
             self.journal.save(active)
@@ -318,7 +373,8 @@ class FirewallTableManager:
         if not present:
             return FirewallStatus(
                 "unknown",
-                "Firewall status is unknown. The Sentry journal exists, but its firewall table is missing.",
+                "Firewall status is unknown. The Sentry journal exists, but its firewall table is missing. Release is available to clear the stale journal.",
+                True,
             )
         if comment != record.ownership_comment:
             return FirewallStatus(
@@ -329,15 +385,48 @@ class FirewallTableManager:
             return FirewallStatus(
                 "unknown",
                 "Firewall status is unknown. Sentry found an unfinished firewall operation that needs recovery.",
+                True,
+            )
+        if record.effective_rules_sha256 is None:
+            return FirewallStatus(
+                "unknown",
+                "Firewall status is unknown. This journal predates live-rule verification. Release remains available for the matching Sentry-owned table.",
+                True,
+            )
+        try:
+            effective_digest = self._effective_rules_digest()
+        except FirewallManagerError as exc:
+            return FirewallStatus(
+                "unknown",
+                f"Firewall status is unknown because Sentry could not verify the live rules: {exc}",
+                True,
+            )
+        if effective_digest != record.effective_rules_sha256:
+            return FirewallStatus(
+                "unknown",
+                "Firewall status is unknown. Live rules differ from Sentry's journaled policy. Release remains available for the matching Sentry-owned table.",
+                True,
             )
         return FirewallStatus(
             "active",
             "Sentry's connected-state firewall table is active. It blocks direct local IPv6 egress but does not route IPv6 through the VPN or provide boot lockdown.",
+            True,
         )
 
     def _table_is_owned(self, ownership_comment: str) -> bool:
         present, comment = self._table()
         return present and comment == ownership_comment
+
+    def _effective_rules_digest(self) -> str:
+        result = self._run_readonly(
+            (NFT_COMMAND, "list", "table", "inet", SENTRY_TABLE)
+        )
+        if result.returncode != 0:
+            detail = result.stderr.strip()
+            raise FirewallManagerError(
+                "rules_inspect_failed", detail or "Could not inspect live Sentry firewall rules."
+            )
+        return _rules_digest(result.stdout)
 
     def _table(self) -> tuple[bool, str | None]:
         result = self._run_readonly((NFT_COMMAND, "--json", "list", "tables"))

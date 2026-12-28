@@ -1070,3 +1070,27 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
 - Firewall status currently validates the Sentry journal and ownership
   marker, not the live chain/rule contents. Altered-rule detection and safe
   unfinished-operation recovery remain the next implementation target.
+
+## 2026-12-28 — Verify the effective connected-firewall rules
+
+- Firewall journals now include a canonical fingerprint of the live table
+  rules observed after apply. Status reports Active only when that fingerprint,
+  the journal, and the table ownership marker agree. nft's harmless handle
+  annotations and named `filter - 10` priority rendering are normalized.
+- Modified rules, unreadable rule listings, and legacy journals without a
+  fingerprint report Unknown. Release remains available only when the
+  journaled ownership marker matches the live table. Recovery refuses to
+  promote a changed or legacy-unfingerprinted table to Active.
+- Added fake-runner coverage for matching nft rendering, altered rules,
+  legacy journals, release after alteration, and recovery refusal. Local
+  verification: 368 tests pass, 2 are skipped, and 4 subtests pass. Ruff and
+  configured mypy pass.
+- The first client-VM enable attempt correctly refused to report Active but
+  exposed a canonicalization gap: nft removes the redundant
+  `meta l4proto ipv6-icmp` before rendering an `icmpv6 type` rule. The
+  normalizer now accounts for that rendering, with a regression test. The
+  updated client VM then reported Active for a matching table. A harmless
+  loopback accept rule changed status to Unknown while keeping Release
+  available. Release removed the table, `nft list tables` was empty, and the
+  five-minute rollback timer was stopped. This validates apply, live-rule
+  mismatch detection, and explicit cleanup in this VM.

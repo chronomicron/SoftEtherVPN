@@ -55,6 +55,10 @@ class SafetyDashboardTests(unittest.TestCase):
         panel.show_firewall_status("unknown", "Ownership could not be verified.")
         self.assertFalse(panel.enable_firewall_button.isEnabled())
         self.assertFalse(panel.release_firewall_button.isEnabled())
+        panel.show_firewall_status(
+            "unknown", "Live rules differ from policy.", release_available=True
+        )
+        self.assertTrue(panel.release_firewall_button.isEnabled())
         self.assertEqual(panel.firewall_value.text(), "Unknown")
         self.assertIn("#ffd166", panel.firewall_dot.styleSheet())
         self.assertIsInstance(panel.vpn_detail, QPlainTextEdit)

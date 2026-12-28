@@ -325,10 +325,15 @@ compatibility with every firewall implementation or host policy.
 
 An isolated `FirewallTableManager` prototype now composes that preflight with
 syntax checking, a root-side write-ahead journal, post-apply verification of a
-per-application unique table marker, read-only recovery inspection, and
-explicit deletion of only the named Sentry table. Its read-only status method
-reports active only when the root-owned journal and live table marker agree.
-Missing, foreign, malformed, or uninspectable state is reported as unknown.
+per-application unique table marker and a canonical fingerprint of the
+effective live rules, read-only recovery inspection, and explicit deletion of
+only the named Sentry table. Its read-only status method reports active only
+when the root-owned journal, live table marker, and live rule fingerprint
+agree. Missing, foreign, modified, malformed, legacy-unfingerprinted, or
+uninspectable state is reported as unknown. Release remains available when
+the journal and ownership marker match, so an altered owned table can still
+be explicitly removed. The legacy journal format is not promoted to active
+without a live-rule fingerprint.
 The managed Sentry service reports the table status and exposes fixed
 apply/release actions to the GUI. Preview mode reports that firewall status is
 not managed, and inactive status does not assess other firewall rules. The

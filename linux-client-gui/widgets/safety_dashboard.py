@@ -184,16 +184,16 @@ class SafetyDashboard(QFrame):
         self.enable_firewall_button.setEnabled(enable_available and not pending)
         self.release_firewall_button.setEnabled(release_available and not pending)
         self.enable_firewall_button.setText("Enabling…" if pending and status != "active" else "Enable")
-        self.release_firewall_button.setText("Releasing…" if pending and status == "active" else "Release")
+        self.release_firewall_button.setText("Releasing…" if pending and release_available else "Release")
         self.enable_firewall_button.setToolTip(
             "Enable only after Sentry verifies the live VPN path."
             if enable_available
             else "Enable is unavailable until Sentry verifies a connected VPN, active routes, DNS, and DHCP lease."
         )
         self.release_firewall_button.setToolTip(
-            "Remove only the Sentry-owned firewall table."
+            "Remove a table with the matching Sentry ownership marker, or clear its stale journal if the table is already absent."
             if release_available
-            else "Release is available only when Sentry verifies its own firewall table is active."
+            else "Release is available only when Sentry verifies a matching owned firewall table."
         )
 
     @staticmethod

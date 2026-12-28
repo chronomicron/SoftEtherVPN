@@ -209,20 +209,16 @@ chronological record.
 
 ## Next work
 
-1. Make firewall status verify the effective chains and rules, not only the
-   Sentry ownership marker. Test altered rules and unfinished-operation
-   recovery. Preserve safe release/recovery behavior for an already-active
-   table when installing an updated Sentry.
-2. Define forwarding and Disconnect/Stop behavior while the firewall is
+1. Define forwarding and Disconnect/Stop behavior while the firewall is
    active. Then test service failure, Sentry restart, tunnel loss, and DHCP
    renewal/rebind behavior.
-3. Revisit UDP narrowing after identifying a supported way to constrain the
+2. Revisit UDP narrowing after identifying a supported way to constrain the
    negotiated acceleration endpoint or disable acceleration. Until then,
    document that any UDP port to the selected relay is allowed.
-4. Test underlay changes and capture packets outside the client VM, including
+3. Test underlay changes and capture packets outside the client VM, including
    IPv6 with a working lab route. Keep this separate from production IPv6
    address/route management.
-5. Exclude VM Lab Debug and route/DNS test switches from packaged builds,
+4. Exclude VM Lab Debug and route/DNS test switches from packaged builds,
    review firewall preflight portability, and stabilize any reproducibly flaky
    asynchronous tests. Return to the GUI layout visual check when convenient.
 6. Package only after the firewall and route/DNS lifecycle behavior has a

@@ -253,7 +253,7 @@ class MonitorState:
             "firewall_status": status.state,
             "firewall_detail": detail,
             "firewall_enable_available": can_enable,
-            "firewall_release_available": status.state == "active",
+            "firewall_release_available": status.release_available,
         }
 
     def control_firewall(self, action: str) -> dict[str, object]:

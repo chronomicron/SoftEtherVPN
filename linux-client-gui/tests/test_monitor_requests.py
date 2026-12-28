@@ -272,7 +272,8 @@ class TestSentryRequest:
     def test_active_firewall_status_says_when_vpn_is_not_active(self):
         manager = Mock()
         manager.inspect_status.return_value = SimpleNamespace(
-            state="active", detail="The Sentry connected-state table is active."
+            state="active", detail="The Sentry connected-state table is active.",
+            release_available=True,
         )
         state = MonitorState(firewall_manager=manager)
 
