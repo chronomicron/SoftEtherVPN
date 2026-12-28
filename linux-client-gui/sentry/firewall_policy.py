@@ -34,10 +34,13 @@ def connected_lockdown_rules(
     """Render a connected-state, default-drop test policy.
 
     The policy allows loopback, traffic routed through the active VPN adapter,
-    the pinned IPv4 relay endpoint, and underlay DHCP. Forwarded traffic is
-    dropped. It does not allow the VPN Gate catalog fetch and is not intended
-    for startup lockdown. The caller must supply a currently connected relay
-    and the exact interfaces.
+    the pinned IPv4 relay endpoint, and DHCP on the selected underlay.
+    Forwarded traffic is dropped. Relay traffic is matched by the selected
+    IPv4 address and port rather than one physical interface, so an already
+    configured alternate underlay can carry the relay flow. Sentry's route
+    journal and DHCP exceptions remain tied to the selected underlay, so this
+    does not implement full interface migration. It does not allow the VPN
+    Gate catalog fetch and is not intended for startup lockdown.
     """
     underlay = _validate_interface(underlay_interface, "Underlay interface")
     tunnel = _validate_interface(tunnel_interface, "VPN interface")
@@ -68,7 +71,7 @@ def connected_lockdown_rules(
         iifname "lo" accept comment "loopback"
         iifname "{tunnel}" ct state established,related accept comment "VPN connection replies"
         iifname "{tunnel}" meta l4proto ipv6-icmp icmpv6 type {{ nd-neighbor-solicit, nd-neighbor-advert }} accept comment "VPN IPv6 neighbor discovery"
-        iifname "{underlay}" ip saddr {relay} ct state established,related accept comment "VPN relay replies"
+        ip saddr {relay} ct state established,related accept comment "VPN relay replies"
         iifname "{underlay}" udp sport 67 udp dport 68 accept comment "underlay DHCP replies"
     }}
 
@@ -77,8 +80,8 @@ def connected_lockdown_rules(
         ct state invalid drop comment "drop invalid packets"
         oifname "lo" accept comment "loopback"
         oifname "{tunnel}" accept comment "VPN interface"
-        oifname "{underlay}" ip daddr {relay} tcp dport {relay_port} accept comment "VPN relay TCP"
-        oifname "{underlay}" ip daddr {relay} meta l4proto udp accept comment "VPN relay UDP acceleration"
+        ip daddr {relay} tcp dport {relay_port} accept comment "VPN relay TCP"
+        ip daddr {relay} meta l4proto udp accept comment "VPN relay UDP acceleration"
         oifname "{underlay}" udp sport 68 udp dport 67 accept comment "underlay DHCP requests"
     }}
 
