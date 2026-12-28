@@ -213,8 +213,15 @@ chronological record.
    Disconnect with the table active also kept direct traffic blocked until
    Release. `test_firewall_stop.sh` also passed. After GUI Stop, the table
    stayed active and direct numeric-IP egress remained blocked. Release removed
-   the table and direct egress resumed. Next test crash/recovery, tunnel loss,
-   and DHCP renewal/rebind behavior.
+   the table and direct egress resumed. Source tests simulate crashes before
+   and after nft apply. The VM Sentry crash/restart test passed after
+   installing updated `dhcp_address.py`, `network_session.py`, `monitor.py`,
+   and `system_service.py`. The table survived the crash and underlay egress
+   stayed blocked. The SoftEther Client service was stopped after restart, so
+   the user used Stop instead of the unavailable Disconnect action. Sentry
+   restored route/DNS state, and Release restored direct egress. The test
+   script now allows that Stop path. Next test tunnel loss and DHCP
+   renewal/rebind behavior.
 2. Revisit UDP narrowing after identifying a supported way to constrain the
    negotiated acceleration endpoint or disable acceleration. Until then,
    document that any UDP port to the selected relay is allowed.

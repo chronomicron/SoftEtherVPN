@@ -286,6 +286,52 @@ def test_recover_verifies_owned_table_and_promotes_applying_record(tmp_path):
     assert journal.load() == recovered
 
 
+def test_crash_before_nft_apply_leaves_releasable_stale_journal(tmp_path):
+    class CrashBeforeApplyRunner(FakeNftRunner):
+        def __call__(self, argv, input_text=None):
+            if tuple(argv) == ("/usr/sbin/nft", "--file", "-"):
+                raise SystemExit("simulated process crash after journal write")
+            return super().__call__(argv, input_text)
+
+    runner = CrashBeforeApplyRunner()
+    manager, journal = make_manager(tmp_path, runner)
+
+    with pytest.raises(SystemExit, match="simulated process crash"):
+        manager.apply_connected_policy(**apply_args())
+
+    pending = journal.load()
+    assert pending is not None and pending.state == "applying"
+    assert runner.table_comment is None
+    with pytest.raises(FirewallManagerError) as error:
+        manager.recover()
+    assert error.value.code == "table_missing"
+    assert manager.inspect_status().state == "unknown"
+    assert manager.release() is False
+    assert journal.load() is None
+
+
+def test_crash_after_nft_apply_is_promoted_by_recovery(tmp_path):
+    class CrashAfterApplyRunner(FakeNftRunner):
+        def __call__(self, argv, input_text=None):
+            result = super().__call__(argv, input_text)
+            if tuple(argv) == ("/usr/sbin/nft", "--file", "-"):
+                raise SystemExit("simulated process crash after nft apply")
+            return result
+
+    runner = CrashAfterApplyRunner()
+    manager, journal = make_manager(tmp_path, runner)
+
+    with pytest.raises(SystemExit, match="simulated process crash"):
+        manager.apply_connected_policy(**apply_args())
+
+    pending = journal.load()
+    assert pending is not None and pending.state == "applying"
+    assert runner.table_comment == pending.ownership_comment
+    recovered = manager.recover()
+    assert recovered.state == "active"
+    assert journal.load() == recovered
+
+
 def test_recover_refuses_missing_or_unowned_table_without_clearing_journal(tmp_path):
     runner = FakeNftRunner()
     manager, journal = make_manager(tmp_path, runner)

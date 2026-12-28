@@ -1122,3 +1122,35 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
   roadmap, and handoff notes to describe the forwarding behavior and its
   potential impact. Local verification passes with 370 tests, 2 skips, and
   4 subtests, plus Ruff and configured mypy.
+
+## 2026-12-28 — Add firewall crash recovery
+
+- Managed Sentry now inspects a journaled firewall table during service
+  startup. An exact matching Sentry-owned table is verified, and an interrupted
+  `applying` journal is promoted to `active`. Missing, changed, malformed, or
+  unowned state is left untouched and reported for explicit recovery.
+- Added simulated process-crash tests before and after nft apply. A crash
+  before apply leaves a stale journal that Release can clear without touching
+  any table. A crash after apply is promoted only after the live marker and
+  full rule fingerprint match.
+- Added `test_firewall_restart.sh` for a client-VM SIGKILL/restart check with a
+  five-minute rollback. The VM crash/restart run is pending.
+
+## 2026-12-28 — Recover DHCP journal after adapter disappearance
+
+- The first firewall Sentry-restart test exposed a startup loop. After a
+  `vpnclient` crash removed `vpn_vpngate`, address recovery treated the
+  expected `ip` missing-device response as a fatal failure, preventing the
+  managed Sentry socket from coming back.
+- DHCP address recovery now clears its exact journaled address when `ip`
+  confirms that the recorded adapter no longer exists. Other address
+  inspection failures remain errors.
+- Added a regression test for an active DHCP journal with a missing SoftEther
+  adapter. The client-VM restart test must be rerun with the updated
+  `dhcp_address.py` and `system_service.py`.
+- A later cleanup action restored the retained route and DNS state, confirmed
+  by `1.1.1.1` selecting the underlay and the normal NetworkManager DNS
+  returning. SoftEther reported error 37 because the VPN account was already
+  disconnected. That condition is now treated as an idempotent successful
+  disconnect when Sentry cleanup also succeeds. Cleanup status no longer
+  carries the stale restart-guard warning after restoration.

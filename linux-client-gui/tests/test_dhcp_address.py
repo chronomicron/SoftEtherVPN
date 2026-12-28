@@ -30,11 +30,14 @@ class FakeIpRunner:
         self.calls = []
         self.journal = journal
         self.fail_apply = False
+        self.missing_device = False
         self.states_seen = []
 
     def __call__(self, argv):
         self.calls.append(list(argv))
         if "address" in argv and "show" in argv:
+            if self.missing_device:
+                return Result(1, stderr=f'Device "{INTERFACE}" does not exist.')
             entries = [
                 {"family": "inet", "local": str(address.ip), "prefixlen": address.network.prefixlen}
                 for address in sorted(self.addresses, key=str)
@@ -109,6 +112,20 @@ def test_recovery_undoes_interrupted_apply_record(tmp_path):
     assert manager.recover() is True
     assert runner.addresses == set()
     assert journal.load() is None
+
+
+def test_recovery_clears_journal_when_softether_adapter_is_gone(tmp_path):
+    journal = AddressJournal(tmp_path / "dhcp.json")
+    runner = FakeIpRunner(journal)
+    journal.save(
+        AddressRecord("active", INTERFACE, ADDRESS, SERVER, 3600)
+    )
+    runner.missing_device = True
+    manager = DhcpAddressManager(journal, runner=runner)
+
+    assert manager.recover() is True
+    assert journal.load() is None
+    assert all("del" not in call for call in runner.calls)
 
 
 def test_failed_apply_keeps_write_ahead_record_for_recovery(tmp_path):

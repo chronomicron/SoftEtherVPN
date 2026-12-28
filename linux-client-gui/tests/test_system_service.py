@@ -1,18 +1,58 @@
 from __future__ import annotations
 
 import grp
+import io
 import pwd
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import sentry.system_service as system_service
-from sentry.system_service import _require_recovered_network_session, user_in_control_group
+from sentry.firewall_manager import FirewallManagerError
+from sentry.system_service import (
+    _recover_firewall_table,
+    _require_recovered_network_session,
+    user_in_control_group,
+)
 from sentry.system_service import _make_network_configurator
 
 
 class SystemServiceAuthorizationTests(unittest.TestCase):
+    def test_firewall_startup_recovery_checks_existing_journal(self):
+        record = SimpleNamespace(state="applying")
+        manager = SimpleNamespace(
+            journal=SimpleNamespace(load=Mock(return_value=record)),
+            recover=Mock(return_value=SimpleNamespace(state="active")),
+        )
+
+        _recover_firewall_table(manager)
+
+        manager.recover.assert_called_once_with()
+
+    def test_firewall_startup_recovery_does_not_touch_absent_journal(self):
+        manager = SimpleNamespace(
+            journal=SimpleNamespace(load=Mock(return_value=None)),
+            recover=Mock(),
+        )
+
+        _recover_firewall_table(manager)
+
+        manager.recover.assert_not_called()
+
+    def test_firewall_startup_recovery_leaves_unverified_state_for_release(self):
+        manager = SimpleNamespace(
+            journal=SimpleNamespace(load=Mock(return_value=SimpleNamespace(state="applying"))),
+            recover=Mock(side_effect=FirewallManagerError("rules_mismatch", "changed rules")),
+        )
+
+        stderr = io.StringIO()
+        with patch("sentry.system_service.sys.stderr", stderr):
+            _recover_firewall_table(manager)
+
+        manager.recover.assert_called_once_with()
+        self.assertIn("Firewall startup recovery needs attention: changed rules", stderr.getvalue())
+
     def test_managed_service_requires_successful_address_recovery(self):
         server = SimpleNamespace(
             state=SimpleNamespace(
@@ -107,6 +147,7 @@ def test_managed_service_reports_recovery_failure_and_removes_its_socket(
     monkeypatch.setattr(system_service.os, "chown", lambda *_args: None)
     monkeypatch.setattr(system_service, "_prepare_runtime", lambda: 2401)
     monkeypatch.setattr(system_service, "SOCKET_PATH", socket_path)
+    monkeypatch.setattr(system_service, "FIREWALL_JOURNAL_PATH", tmp_path / "firewall.json")
     monkeypatch.setattr(system_service, "SentryServer", RecoveryFailedServer)
 
     assert system_service.main() == 1
@@ -143,6 +184,7 @@ def test_managed_service_cleans_up_owned_dhcp_state_on_orderly_shutdown(
     monkeypatch.setattr(system_service.os, "chown", lambda *_args: None)
     monkeypatch.setattr(system_service, "_prepare_runtime", lambda: 2401)
     monkeypatch.setattr(system_service, "SOCKET_PATH", socket_path)
+    monkeypatch.setattr(system_service, "FIREWALL_JOURNAL_PATH", tmp_path / "firewall.json")
     monkeypatch.setattr(system_service, "SentryServer", StoppingServer)
 
     assert system_service.main() == 0
@@ -177,6 +219,7 @@ def test_managed_service_logs_dhcp_cleanup_failure_without_leaving_socket(
     monkeypatch.setattr(system_service.os, "chown", lambda *_args: None)
     monkeypatch.setattr(system_service, "_prepare_runtime", lambda: 2401)
     monkeypatch.setattr(system_service, "SOCKET_PATH", socket_path)
+    monkeypatch.setattr(system_service, "FIREWALL_JOURNAL_PATH", tmp_path / "firewall.json")
     monkeypatch.setattr(system_service, "SentryServer", StoppingServer)
 
     assert system_service.main() == 0

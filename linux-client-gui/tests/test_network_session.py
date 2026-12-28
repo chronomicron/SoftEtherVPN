@@ -176,6 +176,8 @@ def test_startup_retains_a_durable_route_dns_guard_until_explicit_stop():
     assert startup.phase == "guarded"
     assert connect.phase == "guarded"
     assert release.phase == "idle"
+    assert release.route_status == release.dns_status == "restored"
+    assert "Previous VPN route or DNS settings remain installed" not in release.detail
     assert configurator.releases == 1
 
 

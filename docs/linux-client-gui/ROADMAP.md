@@ -77,8 +77,18 @@ next. Do not test the experimental firewall on the daily-use host.
    forwarding passed before Enable, was blocked while active, and passed again
    after Release. Disconnect and Stop with an active table retained the block
    until Release. The VM Stop test also confirmed direct numeric-IP egress
-   resumes after Release. Next test a crash between journal creation and
-   apply, then Sentry restart/recovery.
+   resumes after Release. Source recovery tests now simulate crashes before
+   and after nft apply. Sentry startup verifies an existing journal, promotes
+   only an exact matching owned table, and leaves missing or changed state for
+   explicit recovery. The client-VM Sentry crash/restart test passed. The
+   table survived the process kill and systemd restart, and underlay egress
+   remained blocked. After restart the SoftEther Client service was already
+   stopped, so GUI Disconnect was unavailable. Stop triggered route/DNS
+   cleanup, and Release restored direct egress. The test script now allows
+   that Stop path. Source recovery treats the exact `ip`-reported missing
+   adapter as already free of the journaled address. A post-fix cleanup
+   restored the underlay route and normal DNS. SoftEther error 37 for an
+   already-disconnected account is an idempotent success.
 5. **Test underlay changes and packet visibility.** Verify behavior when the
    host switches physical interfaces. The current rules bind to the interface
    selected at apply time and should fail closed if it disappears. Use

@@ -463,6 +463,24 @@ def test_disconnect_reports_vpncmd_failure():
     assert result["details"] == "SoftEther management error."
 
 
+def test_disconnect_is_successful_when_profile_is_already_disconnected():
+    state = MonitorState()
+    state._run_vpncmd = Mock(  # type: ignore[method-assign]
+        return_value={
+            "ok": False,
+            "message": (
+                "Error occurred. (Error code: 37)\n"
+                "The specified VPN Connection Setting is not connected."
+            ),
+        }
+    )
+
+    result = state.disconnect_vpngate()
+
+    assert result["ok"] is True
+    assert result["message"] == "VPN Gate account was already disconnected."
+
+
 def test_lab_debug_connect_uses_only_the_preconfigured_fixed_account():
     state = MonitorState()
     network = FakeNetworkSession()

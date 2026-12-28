@@ -307,9 +307,17 @@ routes, and no VPN-link DNS scope. Public egress remained blocked until the
 table was removed, then resumed through the underlay. The post-disconnect
 public request timed out during DNS resolution, so direct numeric-IP blocking
 in that state has not been independently checked. This does not establish
-coexistence with active firewall managers or handling of crash, restart, and
-boot. A separate client-VM test left the policy table in place for five
-minutes; the systemd rollback service ran successfully, deleted the table, and
+coexistence with active firewall managers or boot. Source tests now simulate
+Sentry interruption before and after nft apply. On service startup, Sentry
+inspects the root-owned firewall journal and promotes an interrupted apply
+only when the live table marker and complete rule fingerprint match. A
+client-VM SIGKILL/restart check passed: the table survived the Sentry process
+kill and systemd restart, with direct underlay traffic still blocked. After
+restart the SoftEther Client service was already stopped, so the user used
+Stop instead of GUI Disconnect. Route/DNS state was restored, then Release
+removed the table and direct egress resumed. A separate client-VM test
+left the policy table in place for five minutes; the systemd rollback service
+ran successfully, deleted the table, and
 VPN egress continued afterward. This validates that temporary test timer on
 that VM. The policy does not permit catalog fetching and does not cover
 boot-time lockdown. Any future apply path still needs explicit ownership,
@@ -414,9 +422,13 @@ not remove unrelated users or files.
   The policy now drops forwarded traffic. This can interrupt network sharing,
   containers, and routed virtual machines. The client VM's isolated namespace
   test confirmed forwarding works before Enable, is blocked while active, and
-  works again after Release. Service-failure recovery still needs testing. This
-  does not install rules at boot or provide a catalog bootstrap path. Existing
-  firewall-manager coexistence beyond the known preflight remains unverified.
+  works again after Release. Source recovery tests cover interruption before
+  and after nft apply. Startup verifies the journal and promotes only an exact
+  matching owned table. The client-VM Sentry SIGKILL/restart test passed, with
+  Stop used after restart because Disconnect was unavailable while the
+  SoftEther Client was stopped. This does not install rules at boot or provide a catalog bootstrap
+  path. Existing firewall-manager coexistence beyond the known preflight
+  remains unverified.
 - **Credential storage:** no password-authenticated profiles in the first
   network milestone. Later use the desktop Secret Service and a protected
   Sentry handoff.

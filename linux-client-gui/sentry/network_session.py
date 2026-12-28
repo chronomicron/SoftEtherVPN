@@ -294,6 +294,9 @@ class DhcpNetworkSession:
                         self._status.dns_status,
                     )
                     return self._status
+                self._status = DhcpSessionStatus(
+                    "idle", detail="No active DHCP lease was present."
+                )
                 return self._release_network_configuration()
             try:
                 stopped = lifecycle.stop()

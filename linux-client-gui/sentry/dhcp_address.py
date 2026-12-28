@@ -259,6 +259,12 @@ class DhcpAddressManager:
             "address_inspect_failed",
         )
         if result.returncode != 0:
+            missing_device = f'Device "{record.interface}" does not exist.'
+            if result.stderr.strip() == missing_device:
+                # The SoftEther adapter can disappear when vpnclient is stopped
+                # or crashes. In that case Linux can no longer hold the
+                # journaled address, so recovery may safely clear this record.
+                return False
             raise AddressManagerError(
                 "address_inspect_failed", result.stderr.strip() or "Could not inspect VPN adapter address."
             )

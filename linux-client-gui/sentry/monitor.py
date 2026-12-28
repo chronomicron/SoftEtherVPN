@@ -1448,12 +1448,24 @@ class MonitorState:
     def disconnect_vpngate(self) -> dict[str, object]:
         network_status = self.stop_network_session()
         result = self._run_vpncmd(["AccountDisconnect", VPNGATE_PROFILE], privileged=False)
-        if result["ok"]:
-            self.log("Disconnected the GUI-managed VPN Gate account.")
+        detail = str(result.get("message", ""))
+        already_disconnected = (
+            "error code: 37" in detail.casefold()
+            and "not connected" in detail.casefold()
+        )
+        if result["ok"] or already_disconnected:
+            if already_disconnected:
+                self.log("The GUI-managed VPN Gate account was already disconnected.")
+            else:
+                self.log("Disconnected the GUI-managed VPN Gate account.")
             response: dict[str, object] = {
                 "ok": True,
                 "action": "disconnect_vpngate",
-                "message": "VPN Gate account disconnected.",
+                "message": (
+                    "VPN Gate account was already disconnected."
+                    if already_disconnected
+                    else "VPN Gate account disconnected."
+                ),
             }
             if network_status is not None:
                 response["dhcp_status"] = network_status.phase
@@ -1468,7 +1480,6 @@ class MonitorState:
                     response["code"] = "network_cleanup_pending"
                     response["ok"] = False
             return response
-        detail = str(result.get("message", ""))
         self.log(f"Could not disconnect the GUI-managed VPN Gate account: {detail}", "ERROR")
         return {
             "ok": False,

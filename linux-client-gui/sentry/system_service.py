@@ -14,7 +14,7 @@ from pathlib import Path
 from collections.abc import Mapping
 
 from .dhcp_address import AddressJournal, DhcpAddressManager
-from .firewall_manager import FirewallJournal, FirewallTableManager
+from .firewall_manager import FirewallJournal, FirewallManagerError, FirewallTableManager
 from .dns_manager import DnsJournal, SystemdResolvedManager
 from .network_session import DhcpNetworkSession
 from .network_configurator import SystemNetworkConfigurator
@@ -117,6 +117,24 @@ def _require_recovered_network_session(server: SentryServer) -> None:
         raise RuntimeError(f"DHCP startup recovery did not complete: {detail}")
 
 
+def _recover_firewall_table(firewall_manager: FirewallTableManager) -> None:
+    """Verify and promote an interrupted owned firewall apply on service start.
+
+    Recovery never loads or removes firewall rules. A matching Sentry-owned
+    table may promote an ``applying`` journal to ``active``. Missing or changed
+    state is left intact for status reporting and explicit Release.
+    """
+    try:
+        record = firewall_manager.journal.load()
+        if record is None:
+            return
+        firewall_manager.recover()
+    except FirewallManagerError as exc:
+        print(f"Firewall startup recovery needs attention: {exc}", file=sys.stderr)
+        return
+    print("Verified the journaled Sentry firewall table during startup.", file=sys.stderr)
+
+
 def _stop_owned_network_session(server: SentryServer) -> None:
     """Release this service's DHCP lease and exact journaled address."""
     network_session = server.state.network_session
@@ -152,10 +170,12 @@ def main() -> int:
             DhcpAddressManager(AddressJournal(JOURNAL_PATH)),
             network_configurator=_make_network_configurator(),
         )
+        firewall_manager = FirewallTableManager(FirewallJournal(FIREWALL_JOURNAL_PATH))
+        _recover_firewall_table(firewall_manager)
         server = SentryServer(
             SOCKET_PATH,
             network_session=network_session,
-            firewall_manager=FirewallTableManager(FirewallJournal(FIREWALL_JOURNAL_PATH)),
+            firewall_manager=firewall_manager,
             peer_authorizer=user_in_control_group,
         )
         socket_info = SOCKET_PATH.lstat()
