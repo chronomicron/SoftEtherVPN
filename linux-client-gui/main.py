@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QMainWindow,
     QMessageBox,
+    QScrollArea,
     QSplitter,
     QSystemTrayIcon,
     QTreeWidget,
@@ -148,6 +149,7 @@ class ServerBrowser(QMainWindow):
         self.sentry_controller.unavailable.connect(self._on_sentry_unavailable)
         self.sentry_controller.service_action_result.connect(self._on_service_action_result)
         self.sentry_controller.vpngate_action_result.connect(self._on_vpngate_action_result)
+        self.sentry_controller.lab_action_result.connect(self._on_lab_action_result)
         self.sentry_controller.firewall_action_result.connect(self._on_firewall_action_result)
         self.sentry_controller.action_failed.connect(self._on_sentry_action_failed)
         self.sentry_controller.lifecycle_event.connect(self._on_sentry_lifecycle_event)
@@ -157,6 +159,7 @@ class ServerBrowser(QMainWindow):
         self._last_logged_phase: ConnectionPhase | None = None
         self._last_sentry_status: dict[str, object] = {}
         self._firewall_action_pending = False
+        self._lab_action_pending = False
 
         self._load_cache()
         self._build_ui()
@@ -268,7 +271,7 @@ class ServerBrowser(QMainWindow):
         self.settings_store.set_value("view/selected_tab", self.tabs.currentIndex())
         self.settings_store.set_value("view/selected_server", selected_key or "")
         self.settings_store.set_value("layout/content_splitter_sizes", self.content_splitter.sizes())
-        self.settings_store.set_value("layout/workspace_splitter_sizes", self.workspace_splitter.sizes())
+        self.settings_store.set_value("layout/workspace_splitter_sizes_v2", self.workspace_splitter.sizes())
         self.settings_store.set_value("window/geometry", self.saveGeometry())
         self.settings_store.sync()
 
@@ -296,10 +299,14 @@ class ServerBrowser(QMainWindow):
         layout.addWidget(self._build_safety_panel())
 
         self.content_splitter = QSplitter(Qt.Orientation.Horizontal)
-
-        self.content_splitter.addWidget(self._build_server_browser_panel())
-
-        self.content_splitter.addWidget(self._build_details_panel())
+        self.content_splitter.setHandleWidth(8)
+        self.content_splitter.setChildrenCollapsible(False)
+        self.content_splitter.addWidget(
+            self._make_scroll_area(self._build_server_browser_panel(), "serverBrowserScroll")
+        )
+        self.content_splitter.addWidget(
+            self._make_scroll_area(self._build_details_panel(), "serverDetailsScroll")
+        )
         self.content_splitter.setStretchFactor(0, 3)
         self.content_splitter.setStretchFactor(1, 2)
         self.content_splitter.setSizes(
@@ -308,17 +315,23 @@ class ServerBrowser(QMainWindow):
         self.content_splitter.splitterMoved.connect(self._schedule_ui_save)
 
         self.workspace_splitter = QSplitter(Qt.Orientation.Vertical)
+        self.workspace_splitter.setObjectName("workspaceSplitter")
+        self.workspace_splitter.setHandleWidth(9)
+        self.workspace_splitter.setChildrenCollapsible(False)
         self.workspace_splitter.addWidget(self.content_splitter)
         self.workspace_splitter.addWidget(self._build_activity_log_panel())
-        self.workspace_splitter.setStretchFactor(0, 4)
-        self.workspace_splitter.setStretchFactor(1, 1)
+        self.content_splitter.setMinimumHeight(120)
+        self.activity_log_panel.setMinimumHeight(120)
+        self.workspace_splitter.setStretchFactor(0, 3)
+        self.workspace_splitter.setStretchFactor(1, 2)
         self.workspace_splitter.setSizes(
-            self._splitter_sizes("layout/workspace_splitter_sizes", [500, 180])
+            self._splitter_sizes("layout/workspace_splitter_sizes_v2", [360, 260])
         )
         self.workspace_splitter.splitterMoved.connect(self._schedule_ui_save)
         layout.addWidget(self.workspace_splitter, 1)
 
         self.setCentralWidget(root)
+        self._build_lab_debug_menu()
         self._append_log("Ready. VPN Gate Connect uses anonymous authentication. The managed Sentry service offers an opt-in connected-state firewall; boot-time lockdown is not implemented.")
         self.setStyleSheet(
             "QFrame#previewSafety { background-color: #172638; border: 1px solid #40556d; border-radius: 10px; }"
@@ -343,8 +356,44 @@ class ServerBrowser(QMainWindow):
             "QPushButton#connectButton { background-color: #246a9b; color: white; font-weight: bold; }"
             "QPushButton#connectButton:disabled { background-color: #8b98a6; color: #f5f7fa; }"
             "QLabel#catalogStatus { color: palette(text); }"
-            "QTreeWidget { selection-background-color: #cfe4ff; }"
+            "QSplitter::handle:vertical { background-color: #50657a; height: 9px; }"
+            "QSplitter::handle:horizontal { background-color: #50657a; width: 8px; }"
+            "QScrollArea#serverBrowserScroll, QScrollArea#serverDetailsScroll { border: none; background: transparent; }"
         )
+
+    def _build_lab_debug_menu(self) -> None:
+        menu = self.menuBar().addMenu("VM Lab Debug")
+        self.lab_debug_status_action = QAction("VM lab profile: checking…", menu)
+        self.lab_debug_status_action.setEnabled(False)
+        menu.addAction(self.lab_debug_status_action)
+        menu.addSeparator()
+        self.lab_connect_action = QAction("Connect to lab server", menu)
+        self.lab_connect_action.setToolTip(
+            "Development-only connection to the isolated VM lab using the existing lab-ipv6 account. Sentry will not change routes or DNS."
+        )
+        self.lab_connect_action.triggered.connect(
+            lambda: self._request_lab_debug_action("connect_lab")
+        )
+        menu.addAction(self.lab_connect_action)
+        self.lab_disconnect_action = QAction("Disconnect from lab server", menu)
+        self.lab_disconnect_action.setToolTip(
+            "Disconnect only the pre-created lab-ipv6 profile. Manually added routes are not removed."
+        )
+        self.lab_disconnect_action.setEnabled(False)
+        self.lab_disconnect_action.triggered.connect(
+            lambda: self._request_lab_debug_action("disconnect_lab")
+        )
+        menu.addAction(self.lab_disconnect_action)
+
+    def _make_scroll_area(self, widget: QWidget, object_name: str) -> QScrollArea:
+        area = QScrollArea(self)
+        area.setObjectName(object_name)
+        area.setWidgetResizable(True)
+        area.setFrameShape(QFrame.Shape.NoFrame)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        area.setWidget(widget)
+        return area
 
     def _build_server_browser_panel(self) -> QWidget:
         try:
@@ -354,6 +403,12 @@ class ServerBrowser(QMainWindow):
         panel = ServerBrowserPanel(
             search_text=str(self.settings_store.value("view/search_filter", "")),
             sort_order=str(self._setting("view/sort_order", "speed")),
+            sort_descending=bool(
+                self._setting(
+                    "view/sort_descending",
+                    str(self._setting("view/sort_order", "speed")) in {"speed", "score"},
+                )
+            ),
             selected_tab=selected_tab,
             parent=self,
         )
@@ -366,6 +421,7 @@ class ServerBrowser(QMainWindow):
         self.refresh_button = panel.refresh_button
         self.search_box = panel.search_box
         self.sort_combo = panel.sort_combo
+        self.sort_direction_button = panel.sort_direction_button
         self.catalog_status = panel.catalog_status
         self.tabs = panel.tabs
         self.country_tree = panel.country_tree
@@ -417,6 +473,10 @@ class ServerBrowser(QMainWindow):
 
     def _on_sentry_status(self, status: dict[str, object]) -> None:
         self._last_sentry_status = dict(status)
+        self._update_lab_debug_status(
+            str(status.get("lab_vpn_connection", "unknown")),
+            str(status.get("lab_vpn_detail", "VM lab profile status is unknown.")),
+        )
         gui_status = status.get("gui", "unknown")
         gui_instance_id = str(status.get("gui_instance_id", "unknown"))
         gui_pid = status.get("gui_pid", "unknown")
@@ -530,6 +590,7 @@ class ServerBrowser(QMainWindow):
             pending=self._firewall_action_pending,
         )
         self._update_tray_status({"vpn_connection": "unknown"})
+        self._update_lab_debug_status("unknown", f"Sentry is unavailable: {reason}")
         self._debug_log(f"Sentry heartbeat failure: {reason}")
         if self._last_sentry_state != "offline":
             self._append_log(f"Sentry monitor unavailable: {reason}", "WARN")
@@ -537,6 +598,59 @@ class ServerBrowser(QMainWindow):
 
     def _on_sentry_lifecycle_event(self, level: str, message: str) -> None:
         self._append_log(f"Sentry startup cleanup: {message}", level)
+
+    def _update_lab_debug_status(self, state: str, detail: str) -> None:
+        if not hasattr(self, "lab_debug_status_action"):
+            return
+        label = {
+            "connected": "connected",
+            "connecting": "connecting",
+            "disconnected": "disconnected",
+            "not_configured": "not configured",
+            "unavailable": "unavailable",
+            "unknown": "unknown",
+        }.get(state, "unknown")
+        self.lab_debug_status_action.setText(f"VM lab profile: {label}")
+        self.lab_debug_status_action.setToolTip(detail)
+        busy = self._lab_action_pending or self.sentry_controller.busy
+        self.lab_connect_action.setEnabled(state == "disconnected" and not busy)
+        self.lab_disconnect_action.setEnabled(state in {"connected", "connecting"} and not busy)
+
+    def _request_lab_debug_action(self, action: str) -> None:
+        if self.sentry_controller.busy:
+            return
+        self._lab_action_pending = True
+        self.lab_connect_action.setEnabled(False)
+        self.lab_disconnect_action.setEnabled(False)
+        self.lab_debug_status_action.setText(
+            "VM lab profile: connecting…"
+            if action == "connect_lab"
+            else "VM lab profile: disconnecting…"
+        )
+        self._append_log(
+            "Requesting Sentry to connect to the fixed VM lab profile. Routes and DNS will be left unchanged."
+            if action == "connect_lab"
+            else "Requesting Sentry to disconnect the fixed VM lab profile. Manually added routes will be left unchanged."
+        )
+        if not self.sentry_controller.request(action, timeout_seconds=40.0):
+            self._lab_action_pending = False
+            self._update_lab_debug_status(
+                str(self._last_sentry_status.get("lab_vpn_connection", "unknown")),
+                str(self._last_sentry_status.get("lab_vpn_detail", "VM lab profile status is unknown.")),
+            )
+
+    def _on_lab_action_result(self, result: dict[str, object]) -> None:
+        self._lab_action_pending = False
+        message = str(result.get("message", "No details returned."))
+        if result.get("ok") is True:
+            self._append_log(message)
+        else:
+            details = str(result.get("details", "")).strip()
+            self._append_log(message + (f" {details}" if details else ""), "ERROR")
+        self._update_lab_debug_status(
+            str(self._last_sentry_status.get("lab_vpn_connection", "unknown")),
+            str(self._last_sentry_status.get("lab_vpn_detail", "VM lab profile status is unknown.")),
+        )
 
     def _sync_connection_phase(
         self,
@@ -965,9 +1079,13 @@ class ServerBrowser(QMainWindow):
         if thread is not None:
             thread.deleteLater()
 
-    def _on_sort_changed(self, *_args: object) -> None:
-        self._debug_log(f"GUI changed server sort order to {self.sort_combo.currentData()}.")
+    def _on_sort_changed(self, _index: int, descending: bool) -> None:
+        self._debug_log(
+            f"GUI changed server sort order to {self.sort_combo.currentData()} "
+            f"({'descending' if descending else 'ascending'})."
+        )
         self.settings_store.set_value("view/sort_order", self.sort_combo.currentData())
+        self.settings_store.set_value("view/sort_descending", descending)
         self.settings_store.sync()
         self._populate_trees()
 

@@ -54,6 +54,7 @@ class SentryController(QObject):
     unavailable = Signal(str)
     service_action_result = Signal(object)
     vpngate_action_result = Signal(object)
+    lab_action_result = Signal(object)
     firewall_action_result = Signal(object)
     queued_connect_ready = Signal(object)
     action_failed = Signal(str)
@@ -228,6 +229,8 @@ class SentryController(QObject):
         self._release_action()
         if action in {"connect_vpngate", "disconnect_vpngate"}:
             self.vpngate_action_result.emit(self._process_vpngate_result(result, action))
+        elif action in {"connect_lab", "disconnect_lab"}:
+            self.lab_action_result.emit(result)
         elif action in {"enable_firewall", "release_firewall"}:
             self.firewall_action_result.emit(response)
         else:
@@ -298,6 +301,15 @@ class SentryController(QObject):
                     "firewall_detail": "Firewall status is unknown because Sentry did not return an action result.",
                     "firewall_enable_available": False,
                     "firewall_release_available": False,
+                }
+            )
+        elif action in {"connect_lab", "disconnect_lab"}:
+            self.lab_action_result.emit(
+                {
+                    "ok": False,
+                    "action": action,
+                    "code": "transport_error",
+                    "message": f"Could not complete the VM lab connection request: {message}",
                 }
             )
         else:

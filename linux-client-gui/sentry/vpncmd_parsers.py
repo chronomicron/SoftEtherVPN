@@ -70,6 +70,24 @@ def vpncmd_table_value(output: str, field_name: str) -> str | None:
     return values[0] if len(values) == 1 and values[0] else None
 
 
+def vpncmd_active_account_names(output: str) -> tuple[str, ...]:
+    """Return SoftEther connection profiles whose AccountList state is active."""
+    active_states = {"connected", "connecting", "retrying", "connection to vpn server started"}
+    active: list[str] = []
+    current_name: str | None = None
+    for line in output.splitlines():
+        left, separator, right = line.partition("|")
+        if not separator:
+            continue
+        field = left.strip().casefold()
+        value = right.strip()
+        if field == "vpn connection setting name":
+            current_name = value
+        elif field == "status" and current_name and value.casefold() in active_states:
+            active.append(current_name)
+    return tuple(active)
+
+
 def vpncmd_server_ipv4(output: str) -> str | None:
     """Return the connected VPN server's IPv4 address from AccountStatusGet."""
     value = vpncmd_table_value(output, "Server Name")

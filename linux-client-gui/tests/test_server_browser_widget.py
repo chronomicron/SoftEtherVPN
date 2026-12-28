@@ -19,7 +19,7 @@ class ServerBrowserPanelTests(unittest.TestCase):
         events = []
         panel.refresh_requested.connect(lambda: events.append("refresh"))
         panel.search_changed.connect(lambda value: events.append(("search", value)))
-        panel.sort_changed.connect(lambda index: events.append(("sort", index)))
+        panel.sort_changed.connect(lambda index, descending: events.append(("sort", index, descending)))
         panel.tab_changed.connect(lambda index: events.append(("tab", index)))
 
         panel.refresh_button.click()
@@ -36,6 +36,26 @@ class ServerBrowserPanelTests(unittest.TestCase):
         self.assertIn(("tab", 0), events)
         self.assertEqual(panel.country_tree.columnCount(), 7)
         self.assertEqual(panel.favorite_tree.columnCount(), 7)
+        self.assertIn("background-color: #172638", panel.favorite_tree.styleSheet())
+        self.assertIn("color: #e2eaf3", panel.favorite_tree.styleSheet())
+        panel.close()
+
+    def test_sort_direction_toggle_and_reselecting_active_sort_reverse_order(self):
+        panel = ServerBrowserPanel(sort_order="ping")
+        changes = []
+        panel.sort_changed.connect(lambda index, descending: changes.append((index, descending)))
+
+        self.assertFalse(panel.sort_descending)
+        self.assertEqual(panel.sort_direction_button.text(), "Ascending ↑")
+        panel.sort_direction_button.click()
+        self.assertTrue(panel.sort_descending)
+        self.assertEqual(panel.sort_direction_button.text(), "Descending ↓")
+
+        index = panel.sort_combo.currentIndex()
+        panel.sort_combo.choice_at_popup_open = panel.sort_combo.currentData()
+        panel.sort_combo.activated.emit(index)
+        self.assertFalse(panel.sort_descending)
+        self.assertEqual(changes[-1], (index, False))
         panel.close()
 
     def test_populates_country_tree_and_shows_empty_filter_state(self):

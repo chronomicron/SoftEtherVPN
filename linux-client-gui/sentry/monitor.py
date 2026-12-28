@@ -57,10 +57,16 @@ MAX_MESSAGE_BYTES = 4096
 MAX_RESPONSE_BYTES = 32768
 ALLOWED_MESSAGES = {"hello", "heartbeat", "get_status", "start_client", "stop_client"}
 CONNECTION_MESSAGES = {"connect_vpngate", "disconnect_vpngate"}
+LAB_MESSAGES = {"connect_lab", "disconnect_lab"}
 FIREWALL_MESSAGES = {"enable_firewall", "release_firewall"}
 VPNGATE_PROFILE = "SoftEtherGUI"
 VPNGATE_NIC = "VPNGate"
 VPNGATE_PORTS = (443, 5555, 992)
+LAB_PROFILE = "lab-ipv6"
+LAB_SERVER = "192.168.77.1"
+LAB_PORT = 443
+LAB_HUB = "IPV6LAB"
+LAB_NIC = "lab6"
 
 
 class MonitorState:
@@ -90,6 +96,8 @@ class MonitorState:
             "softether_client": "unknown",
             "vpn_connection": "unknown",
             "vpn_detail": "Checking SoftEther status…",
+            "lab_vpn_connection": "unknown",
+            "lab_vpn_detail": "Checking the optional VM lab profile…",
         }
         if self.network_session is not None:
             recovered = self.network_session.recover()
@@ -497,6 +505,7 @@ class MonitorState:
                 return dict(self._softether_status_cache)
 
             nic_list = self._run_vpncmd(["NicList"], privileged=False, timeout=3.0)
+            lab_account_text: str | None = None
             if not nic_list["ok"]:
                 detail = str(nic_list.get("message", ""))
                 if "connection to the server failed" in detail.casefold():
@@ -515,6 +524,8 @@ class MonitorState:
                 account_list = self._run_vpncmd(
                     ["AccountList"], privileged=False, timeout=3.0
                 )
+                if account_list.get("ok") is True:
+                    lab_account_text = str(account_list.get("message", ""))
                 if not account_list["ok"]:
                     status = {
                         "softether_client": "running",
@@ -553,9 +564,197 @@ class MonitorState:
                         if server_ip is not None:
                             status["vpn_server_ip"] = server_ip
 
+            status.update(
+                self._lab_profile_status(
+                    status.get("softether_client", "unknown"), lab_account_text
+                )
+            )
             self._softether_status_cache = status
             self._softether_status_checked_at = time.monotonic()
             return dict(status)
+
+    def _lab_profile_status(
+        self, client_state: str, account_text: str | None
+    ) -> dict[str, str]:
+        """Report the fixed optional VM lab profile without changing its network state."""
+        if client_state != "running":
+            return {
+                "lab_vpn_connection": "unavailable",
+                "lab_vpn_detail": "The SoftEther Client service is not running.",
+            }
+        if account_text is None:
+            return {
+                "lab_vpn_connection": "unknown",
+                "lab_vpn_detail": "Could not inspect the VM lab profile.",
+            }
+        if not vpncmd_has_table_value(
+            account_text, "VPN Connection Setting Name", LAB_PROFILE
+        ):
+            return {
+                "lab_vpn_connection": "not_configured",
+                "lab_vpn_detail": f"The fixed {LAB_PROFILE} profile is not configured.",
+            }
+        result = self._run_vpncmd(
+            ["AccountStatusGet", LAB_PROFILE], privileged=False, timeout=3.0
+        )
+        detail = str(result.get("message", ""))
+        state = connection_text_state(detail)
+        if state == "unknown" and result.get("ok") is not True:
+            state = "unknown"
+        if state not in {"connected", "connecting", "disconnected"}:
+            state = "unknown"
+        descriptions = {
+            "connected": "The VM lab profile is connected. Routes and DNS are unchanged by Sentry.",
+            "connecting": "The VM lab profile is connecting. Routes and DNS are unchanged by Sentry.",
+            "disconnected": "The VM lab profile is disconnected. Routes and DNS are unchanged by Sentry.",
+            "unknown": "The VM lab profile status could not be determined.",
+        }
+        return {"lab_vpn_connection": state, "lab_vpn_detail": descriptions[state]}
+
+    def connect_lab(self) -> dict[str, object]:
+        """Connect only the pre-created, fixed VM lab account without network setup."""
+        if self.network_session is not None and self.network_session.status.phase not in {
+            "idle", "failed"
+        }:
+            return {
+                "ok": False,
+                "action": "connect_lab",
+                "code": "managed_vpn_active",
+                "message": "Disconnect the app-managed VPN Gate session before connecting the VM lab profile.",
+            }
+
+        client = self._run_vpncmd(["NicList"], privileged=False, timeout=3.0)
+        if client.get("ok") is not True:
+            return {
+                "ok": False,
+                "action": "connect_lab",
+                "code": "service_not_running",
+                "message": "Start the SoftEther VPN Client service before connecting the VM lab profile.",
+                "details": str(client.get("message", "")),
+            }
+
+        account = self._run_vpncmd(["AccountGet", LAB_PROFILE], privileged=False, timeout=3.0)
+        account_text = str(account.get("message", ""))
+        if account.get("ok") is not True:
+            return {
+                "ok": False,
+                "action": "connect_lab",
+                "code": "lab_profile_missing",
+                "message": f"The pre-created {LAB_PROFILE} account is unavailable. Create it with vpncmd first.",
+                "details": account_text,
+            }
+        host = vpncmd_table_value(account_text, "Destination VPN Server Host Name")
+        port_text = vpncmd_table_value(account_text, "Destination VPN Server Port Number")
+        hub = vpncmd_table_value(account_text, "Destination VPN Server Virtual Hub Name")
+        nic = vpncmd_table_value(account_text, "Device Name Used for Connection")
+        try:
+            valid_port = int(port_text or "") == LAB_PORT
+        except ValueError:
+            valid_port = False
+        if (
+            host != LAB_SERVER
+            or not valid_port
+            or (hub or "").casefold() != LAB_HUB.casefold()
+            or (nic or "").casefold() != LAB_NIC.casefold()
+        ):
+            return {
+                "ok": False,
+                "action": "connect_lab",
+                "code": "lab_profile_mismatch",
+                "message": "The lab profile settings do not match the fixed VM test endpoint and adapter.",
+                "details": f"Expected {LAB_SERVER}:{LAB_PORT}, hub {LAB_HUB}, adapter {LAB_NIC}.",
+            }
+
+        account_list = self._run_vpncmd(["AccountList"], privileged=False, timeout=3.0)
+        if account_list.get("ok") is not True:
+            return {
+                "ok": False,
+                "action": "connect_lab",
+                "code": "profile_status_unknown",
+                "message": "Sentry could not verify that other SoftEther profiles are disconnected.",
+                "details": str(account_list.get("message", "")),
+            }
+        active_profiles = _vpncmd_parsers.vpncmd_active_account_names(
+            str(account_list.get("message", ""))
+        )
+        conflicting_profiles = [
+            profile
+            for profile in active_profiles
+            if profile.casefold() != LAB_PROFILE.casefold()
+        ]
+        if conflicting_profiles:
+            return {
+                "ok": False,
+                "action": "connect_lab",
+                "code": "connection_conflict",
+                "message": "Disconnect other SoftEther profiles before connecting the VM lab profile.",
+                "details": "Active profiles: " + ", ".join(conflicting_profiles),
+            }
+
+        current = self._run_vpncmd(
+            ["AccountStatusGet", LAB_PROFILE], privileged=False, timeout=3.0
+        )
+        if current.get("ok") is True and connection_text_state(str(current.get("message", ""))) == "connected":
+            return {
+                "ok": True,
+                "action": "connect_lab",
+                "message": "The VM lab profile is already connected.",
+            }
+        command = self._run_vpncmd(["AccountConnect", LAB_PROFILE], privileged=False, timeout=10.0)
+        if command.get("ok") is not True:
+            return {
+                "ok": False,
+                "action": "connect_lab",
+                "code": "connect_failed",
+                "message": "SoftEther could not start the VM lab connection.",
+                "details": str(command.get("message", "")),
+            }
+
+        deadline = time.monotonic() + 30.0
+        last_detail = str(command.get("message", ""))
+        while time.monotonic() < deadline:
+            status = self._run_vpncmd(
+                ["AccountStatusGet", LAB_PROFILE], privileged=False, timeout=3.0
+            )
+            last_detail = str(status.get("message", ""))
+            state = connection_text_state(last_detail) if status.get("ok") is True else "unknown"
+            if state == "connected":
+                self.log(f"Connected the fixed VM lab profile to {LAB_SERVER}:{LAB_PORT}.")
+                return {
+                    "ok": True,
+                    "action": "connect_lab",
+                    "message": f"Connected to the VM lab server at {LAB_SERVER}:{LAB_PORT}. Routes and DNS were left unchanged.",
+                    "server_ip": LAB_SERVER,
+                    "port": LAB_PORT,
+                }
+            if state == "disconnected":
+                break
+            time.sleep(0.5)
+        return {
+            "ok": False,
+            "action": "connect_lab",
+            "code": "server_unreachable",
+            "message": "The VM lab profile did not establish a session.",
+            "details": last_detail,
+        }
+
+    def disconnect_lab(self) -> dict[str, object]:
+        """Disconnect only the fixed VM lab account, leaving manual test routes alone."""
+        result = self._run_vpncmd(["AccountDisconnect", LAB_PROFILE], privileged=False, timeout=10.0)
+        if result.get("ok") is True:
+            self.log("Disconnected the fixed VM lab profile. Sentry did not change routes or DNS.")
+            return {
+                "ok": True,
+                "action": "disconnect_lab",
+                "message": "VM lab profile disconnected. Routes and DNS were left unchanged.",
+            }
+        return {
+            "ok": False,
+            "action": "disconnect_lab",
+            "code": "disconnect_failed",
+            "message": "Could not disconnect the VM lab profile.",
+            "details": str(result.get("message", "")),
+        }
 
     def _vpn_network_summary(self) -> str:
         """Report adapter address and IPv4/IPv6 default routes without changing networking."""
@@ -1306,6 +1505,7 @@ class SentryRequestHandler(socketserver.StreamRequestHandler):
         allowed = (
             message_type in ALLOWED_MESSAGES
             or message_type in CONNECTION_MESSAGES
+            or message_type in LAB_MESSAGES
             or message_type in FIREWALL_MESSAGES
         )
         if message_type == "connect_vpngate":
@@ -1337,7 +1537,7 @@ class SentryRequestHandler(socketserver.StreamRequestHandler):
             self._send_error("invalid_request", "Unsupported message or unexpected fields.")
             return
 
-        if message_type in {"start_client", "stop_client", *CONNECTION_MESSAGES, *FIREWALL_MESSAGES}:
+        if message_type in {"start_client", "stop_client", *CONNECTION_MESSAGES, *LAB_MESSAGES, *FIREWALL_MESSAGES}:
             status = state.receive("get_status")
             if not state._action_lock.acquire(blocking=False):
                 status["action_result"] = {
@@ -1358,6 +1558,10 @@ class SentryRequestHandler(socketserver.StreamRequestHandler):
                         )
                     elif message_type in CONNECTION_MESSAGES:
                         action_result = state.disconnect_vpngate()
+                    elif message_type == "connect_lab":
+                        action_result = state.connect_lab()
+                    elif message_type == "disconnect_lab":
+                        action_result = state.disconnect_lab()
                     else:
                         action_result = state.control_firewall(message_type)
                     status["action_result"] = action_result
@@ -1374,12 +1578,68 @@ class SentryRequestHandler(socketserver.StreamRequestHandler):
                 )
             else:
                 status = state.receive(message_type)
-        if message_type in {"start_client", "stop_client", *CONNECTION_MESSAGES, *FIREWALL_MESSAGES}:
+        if message_type in {
+            "start_client", "stop_client", *CONNECTION_MESSAGES, *LAB_MESSAGES, *FIREWALL_MESSAGES
+        }:
             with state._events_lock:
                 status["sentry_events"] = list(state._events)[-24:]
             with state._softether_status_lock:
                 state._softether_status_checked_at = 0.0
-        self.wfile.write(json.dumps(status, separators=(",", ":")).encode("utf-8") + b"\n")
+        self._send_status(status)
+
+    def _send_status(self, status: dict[str, object]) -> None:
+        """Keep one JSON-line status response within the client protocol bound."""
+
+        def encode() -> bytes:
+            return json.dumps(status, separators=(",", ":")).encode("utf-8") + b"\n"
+
+        encoded = encode()
+        if len(encoded) > MAX_RESPONSE_BYTES:
+            events = status.get("sentry_events", [])
+            event_list = events if isinstance(events, list) else []
+            for limit in (12, 6, 0):
+                status["sentry_events"] = event_list[-limit:] if limit else []
+                encoded = encode()
+                if len(encoded) <= MAX_RESPONSE_BYTES:
+                    break
+
+        if len(encoded) > MAX_RESPONSE_BYTES:
+            for field in (
+                "vpn_detail",
+                "lab_vpn_detail",
+                "dhcp_detail",
+                "firewall_detail",
+            ):
+                value = status.get(field)
+                if isinstance(value, str) and len(value) > 2000:
+                    status[field] = value[:2000] + "…"
+            action_result = status.get("action_result")
+            if isinstance(action_result, dict):
+                for field, limit in (("message", 1000), ("details", 3000)):
+                    value = action_result.get(field)
+                    if isinstance(value, str) and len(value) > limit:
+                        action_result[field] = value[:limit] + "…"
+            encoded = encode()
+
+        if len(encoded) > MAX_RESPONSE_BYTES:
+            action_result = status.get("action_result")
+            fallback: dict[str, object] = {
+                "version": PROTOCOL_VERSION,
+                "type": "status",
+                "sentry": "online",
+                "gui": status.get("gui", "unknown"),
+                "action_in_progress": status.get("action_in_progress", False),
+                "sentry_events": [],
+            }
+            if isinstance(action_result, dict):
+                fallback["action_result"] = {
+                    "ok": action_result.get("ok") is True,
+                    "action": str(action_result.get("action", "unknown")),
+                    "code": str(action_result.get("code", "response_trimmed")),
+                    "message": str(action_result.get("message", "Sentry action completed."))[:600],
+                }
+            encoded = json.dumps(fallback, separators=(",", ":")).encode("utf-8") + b"\n"
+        self.wfile.write(encoded)
 
     def _peer_credentials(self) -> tuple[int, int, int] | None:
         if not hasattr(socket, "SO_PEERCRED"):

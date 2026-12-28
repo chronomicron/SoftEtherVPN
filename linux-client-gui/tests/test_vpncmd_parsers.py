@@ -4,6 +4,7 @@ import unittest
 from sentry.vpncmd_parsers import (
     certificate_was_rejected,
     connection_text_state,
+    vpncmd_active_account_names,
     vpncmd_has_table_value,
     vpncmd_nic_mac,
     vpncmd_server_ipv4,
@@ -31,6 +32,15 @@ class VpncmdParserTests(unittest.TestCase):
         self.assertTrue(vpncmd_has_table_value(nic_list, "Virtual Network Adapter Name", "jp_adapter"))
         self.assertTrue(vpncmd_has_table_value(account_list, "VPN Connection Setting Name", "jp_laund"))
         self.assertFalse(vpncmd_has_table_value(account_list, "VPN Connection Setting Name", "laund"))
+
+    def test_lists_all_active_profiles_from_account_list(self):
+        output = (
+            "VPN Connection Setting Name |lab-test\nStatus |Connected\n"
+            "VPN Connection Setting Name |lab-ipv6\nStatus |Offline\n"
+            "VPN Connection Setting Name |other\nStatus |Retrying\n"
+        )
+
+        self.assertEqual(vpncmd_active_account_names(output), ("lab-test", "other"))
 
     def test_reports_connecting_and_unknown_status(self):
         self.assertEqual(connection_text_state("Session Status | Trying to Connect"), "connecting")

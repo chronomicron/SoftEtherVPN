@@ -386,6 +386,33 @@ def test_status_reports_connected_server_ip_for_favorite_marker():
     assert status["vpn_server_ip"] == "219.100.37.104"
 
 
+def test_status_reports_fixed_vm_lab_profile_separately_from_vpngate():
+    state = MonitorState()
+    state._run_vpncmd = Mock(  # type: ignore[method-assign]
+        side_effect=[
+            {"ok": True, "message": "Virtual Network Adapter Name | lab6\n"},
+            {
+                "ok": True,
+                "message": (
+                    "VPN Connection Setting Name | SoftEtherGUI\n"
+                    "VPN Connection Setting Name | lab-ipv6\n"
+                ),
+            },
+            {"ok": False, "message": "The specified account is not connected."},
+            {
+                "ok": True,
+                "message": "Session Status | Connection Completed (Session Established)\n",
+            },
+        ]
+    )
+
+    status = state._get_softether_status()
+
+    assert status["vpn_connection"] == "disconnected"
+    assert status["lab_vpn_connection"] == "connected"
+    assert "Routes and DNS are unchanged" in status["lab_vpn_detail"]
+
+
 @pytest.mark.parametrize(
     "softether_status",
     [
@@ -431,6 +458,129 @@ def test_disconnect_reports_vpncmd_failure():
 
     assert result["code"] == "disconnect_failed"
     assert result["details"] == "SoftEther management error."
+
+
+def test_lab_debug_connect_uses_only_the_preconfigured_fixed_account():
+    state = MonitorState()
+    network = FakeNetworkSession()
+    state.network_session = network
+    account_get = (
+        "Destination VPN Server Host Name |192.168.77.1\n"
+        "Destination VPN Server Port Number |443\n"
+        "Destination VPN Server Virtual Hub Name |IPV6LAB\n"
+        "Device Name Used for Connection |lab6\n"
+    )
+    disconnected = {
+        "ok": False,
+        "message": "The specified VPN Connection Setting is not connected.",
+    }
+    connected = {
+        "ok": True,
+        "message": "Session Status | Connection Completed (Session Established)\n",
+    }
+    calls = []
+
+    def run_vpncmd(arguments, **_kwargs):
+        calls.append(arguments)
+        if arguments[0] == "NicList":
+            return {"ok": True, "message": "Virtual Network Adapter Name | lab6\n"}
+        if arguments[0] == "AccountGet":
+            return {"ok": True, "message": account_get}
+        if arguments == ["AccountList"]:
+            return {
+                "ok": True,
+                "message": (
+                    "VPN Connection Setting Name |SoftEtherGUI\nStatus |Offline\n"
+                    "VPN Connection Setting Name |lab-ipv6\nStatus |Offline\n"
+                ),
+            }
+        if arguments == ["AccountStatusGet", "lab-ipv6"]:
+            return disconnected if calls.count(arguments) == 1 else connected
+        if arguments == ["AccountConnect", "lab-ipv6"]:
+            return {"ok": True, "message": "The command completed successfully."}
+        raise AssertionError(f"Unexpected vpncmd arguments: {arguments}")
+
+    state._run_vpncmd = Mock(side_effect=run_vpncmd)  # type: ignore[method-assign]
+
+    result = state.connect_lab()
+
+    assert result["ok"] is True
+    assert result["action"] == "connect_lab"
+    assert "Routes and DNS were left unchanged" in str(result["message"])
+    assert network.calls == []
+    assert ["AccountConnect", "lab-ipv6"] in calls
+
+
+def test_lab_debug_connect_rejects_a_profile_with_an_unexpected_endpoint():
+    state = MonitorState()
+    state._run_vpncmd = Mock(  # type: ignore[method-assign]
+        return_value={
+            "ok": True,
+            "message": (
+                "Destination VPN Server Host Name |192.168.1.50\n"
+                "Destination VPN Server Port Number |443\n"
+                "Destination VPN Server Virtual Hub Name |IPV6LAB\n"
+                "Device Name Used for Connection |lab6\n"
+            ),
+        }
+    )
+
+    result = state.connect_lab()
+
+    assert result["ok"] is False
+    assert result["code"] == "lab_profile_mismatch"
+    assert state._run_vpncmd.call_args_list == [  # type: ignore[attr-defined]
+        ((["NicList"],), {"privileged": False, "timeout": 3.0}),
+        ((["AccountGet", "lab-ipv6"],), {"privileged": False, "timeout": 3.0}),
+    ]
+
+
+def test_lab_debug_connect_refuses_any_other_active_profile():
+    state = MonitorState()
+    state._run_vpncmd = Mock(  # type: ignore[method-assign]
+        side_effect=[
+            {"ok": True, "message": "Virtual Network Adapter Name | lab6\n"},
+            {
+                "ok": True,
+                "message": (
+                    "Destination VPN Server Host Name |192.168.77.1\n"
+                    "Destination VPN Server Port Number |443\n"
+                    "Destination VPN Server Virtual Hub Name |IPV6LAB\n"
+                    "Device Name Used for Connection |lab6\n"
+                ),
+            },
+            {
+                "ok": True,
+                "message": (
+                    "VPN Connection Setting Name |lab-test\nStatus |Connected\n"
+                    "VPN Connection Setting Name |lab-ipv6\nStatus |Offline\n"
+                ),
+            },
+        ]
+    )
+
+    result = state.connect_lab()
+
+    assert result["ok"] is False
+    assert result["code"] == "connection_conflict"
+    assert "lab-test" in str(result["details"])
+    assert state._run_vpncmd.call_count == 3  # type: ignore[attr-defined]
+
+
+def test_lab_debug_disconnect_targets_only_the_fixed_lab_profile():
+    state = MonitorState()
+    state._run_vpncmd = Mock(  # type: ignore[method-assign]
+        return_value={"ok": True, "message": "Disconnected."}
+    )
+
+    result = state.disconnect_lab()
+
+    assert result["ok"] is True
+    assert result["action"] == "disconnect_lab"
+    assert "Routes and DNS were left unchanged" in str(result["message"])
+    state._run_vpncmd.assert_called_once_with(  # type: ignore[attr-defined]
+        ["AccountDisconnect", "lab-ipv6"], privileged=False, timeout=10.0
+    )
 
 
 def test_batch_counts_success_markers_before_truncating_long_output(tmp_path):

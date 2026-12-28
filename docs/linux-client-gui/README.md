@@ -4,7 +4,7 @@ For what runs today, see the [prototype usage guide](../../linux-client-gui/READ
 
 ## Status
 
-This document captures the product and architecture for a Linux-first SoftEther VPN client GUI. The prototype in [`linux-client-gui/`](../../linux-client-gui/) browses VPN Gate and has Sentry controls for the client service and default anonymous VPN Gate connection. Managed Sentry applies journaled IPv4 routes and DNS and verifies route selection. Live host checks confirmed VPN route selection, VPN-link DNS, public IPv4 egress, and Radiko playback. A two-VM Linux Mint lab then verified a controlled SoftEther server/client connection, DHCP and traffic through SecureNAT, and the managed GUI/Sentry path after reboot. The client service Stop action removed VPN address and route state and returned traffic routing to VM NAT. Independent DNS query-path and egress verification, failure injection, IPv6 policy, and firewall lockdown remain outstanding. Decisions still open are listed at the end.
+This document captures the product and architecture for a Linux-first SoftEther VPN client GUI. The prototype in [`linux-client-gui/`](../../linux-client-gui/) browses VPN Gate and has Sentry controls for the client service and default anonymous VPN Gate connection. Managed Sentry applies journaled IPv4 routes and DNS and verifies route selection. Live host checks confirmed VPN route selection, VPN-link DNS, public IPv4 egress, and Radiko playback. A two-VM Linux Mint lab verified a controlled SoftEther server/client connection, DHCP and traffic through SecureNAT, the managed GUI/Sentry path after reboot, and a separate GUI-connected IPv6 lab route between isolated namespaces. The client service Stop action removed VPN address and route state and returned traffic routing to VM NAT. Independent DNS query-path and egress verification, failure injection, production IPv6 routing, and boot-time firewall lockdown remain outstanding. The connected-state firewall has passed an initial client-VM test. Decisions still open are listed at the end.
 
 ## Goal
 
@@ -45,7 +45,7 @@ SoftEther VPN Client service (vpnclient)
 
 The privileged companion is named **SoftEther VPN Sentry**. On Linux, its planned executable and systemd unit names are `softether-sentry` and `softether-sentry.service`. It is a companion to the existing SoftEther VPN Client, not a new VPN engine. The GUI and Sentry remain sibling components in this repository and local branch.
 
-Sentry should be developed in stages. The local prototype verifies GUI heartbeats, controls the SoftEther client service, and makes an initial VPN Gate anonymous connection using fixed validated parameters. Managed Sentry source now includes an IPv4 route and DNS stage, which still needs isolated and live validation. Add firewall lockdown only after connection status, network routing, DNS, IPv6 policy, and service lifecycle are verified.
+Sentry should be developed in stages. The local prototype verifies GUI heartbeats, controls the SoftEther client service, and makes an initial VPN Gate anonymous connection using fixed validated parameters. Managed Sentry includes an IPv4 route and DNS stage. Route selection, VPN-link DNS, and public IPv4 egress have been observed on the host and in the client VM. The disposable VM lab has also demonstrated static IPv6 forwarding, with address and route configuration done manually outside Sentry. Continue failure and lifecycle validation before production packaging. Add boot-time firewall lockdown only after connection status, network routing, DNS, IPv6 policy, and service lifecycle are verified.
 
 ### SoftEther integration
 
@@ -199,7 +199,7 @@ workflows in the two-VM lab described in the [roadmap](ROADMAP.md).
 - Which install-time flow reliably grants the selected desktop user access to the Sentry control group?
 - Should protection re-arm after a reboot, or only survive GUI closure/crash during the current boot?
 - How should Sentry coexist with UFW and firewalld, and which existing-firewall configurations are supported initially?
-- The DHCP backend is selected: a built-in client in managed Sentry owns address acquisition and lease lifecycle. Its transport/capabilities have live DHCP validation on two relays; the route/DNS source stage now has fake-runner coverage but still needs isolated and live validation.
+- The DHCP backend is selected: a built-in client in managed Sentry owns address acquisition and lease lifecycle. Its transport/capabilities have live DHCP validation on two relays. Route selection and VPN-link DNS have been observed on the host and client VM, while failure injection and broader lifecycle validation remain.
 - How should Sentry verify egress through the tunnel without permitting a direct-network leak?
 - Does the first version use `vpncmd` for prototyping, then move to the C client-management API, or link the API from the start?
 - How should server health be tested when the CSV omits the VPN service port/protocol details?

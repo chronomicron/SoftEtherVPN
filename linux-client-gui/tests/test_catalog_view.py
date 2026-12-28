@@ -47,6 +47,20 @@ class CatalogViewTests(unittest.TestCase):
             ["fast", "slow", "unknown"],
         )
 
+    def test_sort_direction_reverses_speed_sessions_and_ping(self):
+        self.assertEqual(
+            [item.hostname for item in sort_servers(self.servers, "speed", descending=False)],
+            ["slow", "unknown", "fast"],
+        )
+        self.assertEqual(
+            [item.hostname for item in sort_servers(self.servers, "sessions", descending=True)],
+            ["slow", "unknown", "fast"],
+        )
+        self.assertEqual(
+            [item.hostname for item in sort_servers(self.servers, "ping", descending=True)],
+            ["slow", "fast", "unknown"],
+        )
+
     def test_sorts_score_descending_and_sessions_ascending(self):
         self.assertEqual(
             [item.hostname for item in sort_servers(self.servers, "score")],

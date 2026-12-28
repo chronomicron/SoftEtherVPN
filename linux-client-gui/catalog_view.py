@@ -2,20 +2,27 @@
 
 from __future__ import annotations
 
+from operator import attrgetter
+
 from catalog import Server
 
 
-def sort_servers(servers: list[Server], choice: str) -> list[Server]:
+def sort_servers(
+    servers: list[Server], choice: str, descending: bool | None = None
+) -> list[Server]:
+    if descending is None:
+        descending = choice in {"speed", "score"}
     if choice == "ping":
         return sorted(
             servers,
-            key=lambda server: (server.ping_ms <= 0, server.ping_ms, -server.speed_bps),
+            key=lambda server: (
+                server.ping_ms <= 0,
+                -server.ping_ms if descending else server.ping_ms,
+                -server.speed_bps,
+            ),
         )
-    if choice == "score":
-        return sorted(servers, key=lambda server: server.score, reverse=True)
-    if choice == "sessions":
-        return sorted(servers, key=lambda server: server.sessions)
-    return sorted(servers, key=lambda server: server.speed_bps, reverse=True)
+    attribute = {"score": "score", "sessions": "sessions"}.get(choice, "speed_bps")
+    return sorted(servers, key=attrgetter(attribute), reverse=descending)
 
 
 def matches_filter(server: Server, query: str) -> bool:

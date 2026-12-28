@@ -1,6 +1,6 @@
 # Linux GUI development handoff
 
-Updated: 2026-12-27
+Updated: 2026-12-28
 
 This is a short current-status handoff. The root [Agent Guide](../../AGENTS.md)
 remains the standing rules and file map; the [fix log](FIX_LOG.md) is the
@@ -29,6 +29,19 @@ chronological record.
 - The lab refresh of the VPN Gate list timed out once and succeeded on retry.
   Further checks should focus on tunnel-loss, DHCP lifecycle/recovery, DNS and
   route failure handling, and firewall/IPv6 design in the disposable VM.
+- The **VM Lab Debug** menu was installed and tested through the client VM.
+  Sentry connected the pre-created `lab-ipv6` profile at `192.168.77.1:443`
+  on hub `IPV6LAB` and adapter `lab6`. The first update omitted the paired
+  `vpncmd_parsers.py` helper and caused an incomplete request. Installing the
+  parser and monitor modules together fixed it. With the GUI lab connection
+  active, a manual client address `fd77:77::2/64` and route for
+  `fd88:88::/64` via `fd77:77::1` produced 3/3 successful pings to a second
+  isolated namespace at `fd88:88::2` with TTL 63. The temporary route and
+  address were removed after testing. This validates static IPv6 transport
+  through one lab router, not Sentry-managed IPv6 or public IPv6 egress. The
+  server VM's `curl -6` test failed. The fixed lab actions still do not change
+  routes, DNS, or firewall state and refuse to connect while another SoftEther
+  profile is active.
 - The repository is shared read-only to `SoftEther-Lab-Client` as
   `SoftEtherGUI`, mounted at `/mnt/softether-gui`. The guest user is in `vboxsf`
   and can read the source. `vm-lab/share_project.sh` manages that host-side
@@ -45,6 +58,12 @@ chronological record.
   user verified in the client VM that a second launch focuses the existing
   window instead of creating another instance. The repo includes
   `linux-client-gui/run_gui.sh` for starting with `.venv`.
+- The workspace now gives the activity log a larger default share and a
+  thicker draggable divider. Both browser and server-details columns use
+  scroll areas. The server sort selector supports ascending/descending order
+  through a direction button or by selecting the active option again. Sort
+  direction and splitter sizes are per-user settings. This layout change
+  passed local tests but has not yet been visually checked in the client VM.
 - Firewall work includes an opt-in connected-state nftables policy wired to
   managed Sentry and the safety-card Enable/Release buttons.
   The client VM validated the generated syntax, then applied it with a
@@ -174,20 +193,28 @@ chronological record.
 
 ## Next work
 
-1. Test active-table and ownership-mismatch status through the installed
+1. Copy updated `main.py`, `catalog_view.py`, and
+   `widgets/server_browser.py` into the client VM. Check that the activity log
+   divider resizes the log and that the left/right panels scroll independently
+   at reduced height. Verify sort-direction toggling in the selector and via
+   the direction button.
+2. Test active-table and ownership-mismatch status through the installed
    service, then cover service failure and recovery. Keep the current
    connected-state policy described as a manual whole-computer temporary
    firewall, not boot-time lockdown.
-2. Continue lifecycle tests for tunnel loss, DHCP renewal/rebind failure,
+3. Continue lifecycle tests for tunnel loss, DHCP renewal/rebind failure,
    Sentry restart, and GUI/client crashes. Confirm exact route, DNS, address,
    and service recovery behavior.
-3. Evaluate IPv6 policy and firewall coexistence before startup lockdown.
-   Existing user firewall rules must remain untouched, and whole-computer
-   lockdown must be explicitly opt-in and recoverable.
-4. After lifecycle and protection behavior are validated, return to the
+4. Design and test an IPv6 policy separately from the fixed VM Lab Debug
+   connection. The current lab proves static routed IPv6 transport only.
+   Production route/address management, public IPv6 egress, and firewall
+   behavior remain unimplemented or unverified. Existing user firewall rules
+   must remain untouched, and whole-computer lockdown must be explicitly
+   opt-in and recoverable.
+5. After lifecycle and protection behavior are validated, return to the
    agreed Debian package goal. Do not treat the VM-only manual service unit as
    packaging work already completed.
-5. Observe routine SoftEther Server administration in the lab before choosing
+6. Observe routine SoftEther Server administration in the lab before choosing
    a scope for the separate future server-management UI.
 
 ## Development commands

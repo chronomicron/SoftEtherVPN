@@ -977,3 +977,56 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
 - The user reported `QThread: Destroyed while thread '' is still running` after firewall release. Sentry had completed the release: a follow-up status response said inactive and `nft list tables` was empty.
 - The GUI controller now retains an action worker until Qt emits `finished`, while allowing a new serialized action as soon as the previous response arrives. Window close waits briefly for action workers and stays open if one has not stopped.
 - Verification: 353 tests pass, 2 are skipped, 4 subtests pass; Ruff and configured mypy pass; `git diff --check` passes. On the client VM, the user then reconnected, enabled the firewall, released it, and saw the GUI remain responsive with no repeated QThread abort. The activity log reported successful release, and `sudo nft list tables` returned no tables. This confirms the GUI action-thread fix and clean table removal on this VM. No host firewall rules were changed.
+
+## 2026-12-27 — Make the browser workspace resizable and sortable both ways
+
+- Increased the initial activity-log share of the workspace and made the splitter handle thicker and visible. The user can drag the horizontal divider to enlarge or shrink the log; the new splitter-size setting is saved separately so an older small-log preference does not override the updated default.
+- Wrapped the VPN Gate browser and server details panels in independent scroll areas. The server sort selector now has a direction button, and selecting the active sort again toggles ascending/descending. Sort field and direction persist per user. Unknown ping values remain last in either direction.
+- Verification: 355 tests pass, 2 are skipped, 4 subtests pass; Ruff, configured mypy, and `git diff --check` pass. The updated layout has not yet been visually checked in the client VM.
+
+## 2026-12-27 — Improve VPN Gate table contrast
+
+- The user reported that favorite entries appeared light green on white and were difficult to read. Both server trees now use an explicit dark slate background, high-contrast light text, and a matching header palette. Existing green listed and blue connected markers remain distinct on the dark rows.
+- Verification: 355 tests pass, 2 are skipped, 4 subtests pass; Ruff and configured mypy pass. The palette has not yet been visually checked in the client VM.
+
+## 2026-12-28 — Add fixed VM lab connection debug mode
+
+- Added a **VM Lab Debug** menu with live profile status and explicit connect and
+  disconnect actions. Sentry accepts only fixed actions for the existing
+  `lab-ipv6` profile. Before connecting, it verifies the account endpoint is
+  `192.168.77.1:443`, hub `IPV6LAB`, adapter `lab6`, confirms the SoftEther
+  Client is running, and refuses to connect while any other SoftEther profile
+  is active.
+- The feature does not create or modify the profile, handle/store passwords,
+  configure DHCP, or change routes, DNS, or firewall state. Disconnect leaves
+  manually added test routes alone. Bumped the per-user monitor protocol/socket
+  to v20 so an older preview monitor cannot handle the new actions.
+- Added tests for fixed account targeting, endpoint mismatch, active-profile
+  conflict, disconnect scope, status reporting, and rejection of GUI-supplied
+  endpoint fields. Sentry also bounds oversized diagnostic responses while
+  preserving the action result and newline framing, with a unit test.
+- The first client-VM lab action returned an incomplete response. The service
+  journal identified the actual cause as `monitor.py` calling
+  `vpncmd_active_account_names` when the installed `vpncmd_parsers.py` was
+  missing that new helper. The monitor request handler raised `AttributeError`
+  and closed the request. The initial VM update copied only `monitor.py`,
+  omitting its paired parser module. Install both files together before
+  retesting. Verification: 364 tests pass, 2 are skipped, and 4 subtests pass.
+  Ruff and configured mypy pass. The paired VM update remains to be tested.
+
+## 2026-12-28 — Validate GUI lab connection and routed IPv6 path
+
+- The client VM installed the updated `monitor.py` and `vpncmd_parsers.py`
+  together. The GUI then connected to the fixed `lab-ipv6` account and
+  `vpncmd AccountStatusGet` reported an established session to
+  `192.168.77.1:443` on the expected adapter `vpn_lab6`.
+- With the GUI lab connection active, the user manually assigned
+  `fd77:77::2/64` to `vpn_lab6` and routed `fd88:88::/64` via `fd77:77::1`.
+  The client reached `fd88:88::2` in a second isolated server-side namespace
+  with 3/3 successful IPv6 pings and TTL 63. This confirms static IPv6 tunnel
+  transport through one lab router. Sentry did not configure the address or
+  route. The user removed both temporary client settings after the test.
+- Public IPv6 egress remains unverified because the server VM's `curl -6`
+  request failed. Automatic address configuration and production Sentry IPv6
+  route management are not implemented. The lab actions remain isolated and
+  do not alter routes, DNS, or firewall state.

@@ -10,8 +10,9 @@ install confirmed route selection, VPN-link DNS configuration, changed public
 IPv4 egress, and Radiko playback. The latest route-path verification was
 installed and passed during a normal connection. Missing-link DNS recovery has
 fake-runner tests but has not been triggered live. Failure injection, resolver
-DNS leak/failure verification, target-system behavior, firewall rules, and
-IPv6 routing/blocking remain unverified or unimplemented. A user-run
+DNS leak/failure verification and target-system behavior remain unverified.
+The opt-in connected-state firewall passed an initial client-VM test, while
+boot lockdown and IPv6 routing/blocking remain unimplemented or unverified. A user-run
 `resolvectl query example.com` returned via `vpn_vpngate`. When no system unit is installed, the GUI uses a
 per-user process and private Unix socket. Current behavior is recorded in the
 [Sentry README](../../linux-client-gui/sentry/README.md).
@@ -20,8 +21,8 @@ per-user process and private Unix socket. Current behavior is recorded in the
 
 Sentry is the small, privileged Linux companion for the GUI. It supervises and
 controls the existing SoftEther VPN Client (`vpnclient`) and owns the DHCP
-adapter address plus IPv4 route and DNS operations. Firewall operations remain
-future work. It does not
+adapter address plus IPv4 route and DNS operations. The source also contains
+an opt-in connected-state firewall. It does not
 implement the VPN protocol or replace SoftEther.
 
 The GUI remains an unprivileged user application. It can request fixed actions
@@ -149,6 +150,7 @@ Initial fixed methods:
 | `StartClient` / `StopClient` | Start or stop only the existing SoftEther VPN Client service. Report an already-running/stopped result as success; do not kill unrelated SoftEther services. |
 | `ConnectVpnGate` | Accept a validated IPv4 endpoint, port, approved fingerprint, and fixed VPN Gate defaults. Never accept a command, executable, profile path, or arbitrary SoftEther command. |
 | `DisconnectVpnGate` | Disconnect only the app-managed profile and clean only state owned by this app. |
+| Development-only VM lab debug actions | The current prototype can connect/disconnect only the pre-created `lab-ipv6` account after checking its fixed `192.168.77.1:443`, `IPV6LAB`, and `lab6` settings. These actions do not configure network state and are not a production management API. |
 | `TrustVpnGateCertificate` | Record an explicit user's first-use approval for the exact endpoint and fingerprint after validation. |
 | `EnableConnectedFirewall` / `ReleaseConnectedFirewall` | Enable only after Sentry verifies the live VPN path. Release must be explicit and remove only Sentry-owned rules. |
 
@@ -269,8 +271,9 @@ connected-state apply and explicit cleanup have been checked in the client VM.
    input/output firewall. It verifies the active lease, account, relay,
    route/DNS journals, and route lookups before applying a root-owned nftables
    table. The existing preflight refuses known conflicting firewall state.
-   The GUI can request Enable or Release, but the new action path still needs
-   VM validation. IPv6 is not tunnel-routed, although direct local egress is
+   The GUI can request Enable or Release, and the initial action path passed a
+   client-VM test. Broader failure and coexistence behavior remains to be
+   validated. IPv6 is not tunnel-routed, although direct local egress is
    dropped while this policy is active. Egress is not independently verified
    by Sentry, forwarded traffic is not filtered, and no boot-time policy is
    installed. Do not describe this increment as boot lockdown.
@@ -330,8 +333,9 @@ The managed Sentry service reports the table status and exposes fixed
 apply/release actions to the GUI. Preview mode reports that firewall status is
 not managed, and inactive status does not assess other firewall rules. The
 updated installed service reported an inactive Sentry table in the client VM
-while a VPN connection was active. The new GUI action path still needs live VM
-testing. The manager does not provide startup ordering or a catalog bootstrap
+while a VPN connection was active. The GUI Enable and Release action path then
+passed an initial client-VM test. Broader failure and coexistence behavior
+remains to be validated. The manager does not provide startup ordering or a catalog bootstrap
 exception, and it does not filter forwarded traffic. It must not be treated as
 boot-time protection.
 

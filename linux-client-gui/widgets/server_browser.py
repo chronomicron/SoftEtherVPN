@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QTabWidget,
+    QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -26,10 +27,22 @@ ROLE_SERVER_KEY = int(Qt.ItemDataRole.UserRole) + 1
 ROLE_COUNTRY = int(Qt.ItemDataRole.UserRole) + 2
 
 
+class SortOrderComboBox(QComboBox):
+    """Remember the active sort when the user opens the options menu."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.choice_at_popup_open: object = None
+
+    def showPopup(self) -> None:
+        self.choice_at_popup_open = self.currentData()
+        super().showPopup()
+
+
 class ServerBrowserPanel(QWidget):
     refresh_requested = Signal()
     search_changed = Signal(str)
-    sort_changed = Signal(int)
+    sort_changed = Signal(int, bool)
     tab_changed = Signal(int)
     selection_changed = Signal()
 
@@ -39,6 +52,7 @@ class ServerBrowserPanel(QWidget):
         self,
         search_text: str = "",
         sort_order: str = "speed",
+        sort_descending: bool | None = None,
         selected_tab: int = 0,
         parent=None,
     ) -> None:
@@ -62,7 +76,7 @@ class ServerBrowserPanel(QWidget):
         self.search_box.setText(search_text)
         self.search_box.textChanged.connect(self.search_changed)
         controls.addWidget(self.search_box, 1)
-        self.sort_combo = QComboBox()
+        self.sort_combo = SortOrderComboBox()
         self.sort_combo.addItem("Fastest reported speed", "speed")
         self.sort_combo.addItem("Lowest reported ping", "ping")
         self.sort_combo.addItem("Highest reported score", "score")
@@ -70,8 +84,19 @@ class ServerBrowserPanel(QWidget):
         sort_index = self.sort_combo.findData(sort_order)
         if sort_index >= 0:
             self.sort_combo.setCurrentIndex(sort_index)
-        self.sort_combo.currentIndexChanged.connect(self.sort_changed)
+        self._sort_descending = (
+            sort_order in {"speed", "score"}
+            if sort_descending is None
+            else sort_descending
+        )
+        self.sort_combo.currentIndexChanged.connect(self._on_sort_index_changed)
+        self.sort_combo.activated.connect(self._on_sort_activated)
         controls.addWidget(self.sort_combo)
+        self.sort_direction_button = QToolButton()
+        self.sort_direction_button.setObjectName("sortDirectionButton")
+        self.sort_direction_button.clicked.connect(self._toggle_sort_direction)
+        controls.addWidget(self.sort_direction_button)
+        self._update_sort_direction_button()
         layout.addLayout(controls)
 
         self.catalog_status = QLabel("Loading saved catalog…")
@@ -90,6 +115,35 @@ class ServerBrowserPanel(QWidget):
         self.tabs.currentChanged.connect(self.tab_changed)
         layout.addWidget(self.tabs, 1)
 
+    @property
+    def sort_descending(self) -> bool:
+        return self._sort_descending
+
+    def _on_sort_index_changed(self, index: int) -> None:
+        choice = str(self.sort_combo.itemData(index))
+        self._sort_descending = choice in {"speed", "score"}
+        self._update_sort_direction_button()
+        self.sort_changed.emit(index, self._sort_descending)
+
+    def _on_sort_activated(self, index: int) -> None:
+        if (
+            self.sort_combo.itemData(index) == self.sort_combo.choice_at_popup_open
+            and self.sort_combo.currentIndex() == index
+        ):
+            self._toggle_sort_direction()
+
+    def _toggle_sort_direction(self) -> None:
+        self._sort_descending = not self._sort_descending
+        self._update_sort_direction_button()
+        self.sort_changed.emit(self.sort_combo.currentIndex(), self._sort_descending)
+
+    def _update_sort_direction_button(self) -> None:
+        label = "Descending ↓" if self._sort_descending else "Ascending ↑"
+        self.sort_direction_button.setText(label)
+        self.sort_direction_button.setToolTip(
+            "Reverse the current server order. Selecting the active sort option again also reverses it."
+        )
+
     @classmethod
     def _new_tree(cls) -> QTreeWidget:
         tree = QTreeWidget()
@@ -100,6 +154,23 @@ class ServerBrowserPanel(QWidget):
         tree.setUniformRowHeights(True)
         tree.setSelectionBehavior(QTreeWidget.SelectionBehavior.SelectRows)
         tree.setSortingEnabled(False)
+        tree.setStyleSheet(
+            "QTreeWidget {"
+            " background-color: #172638;"
+            " alternate-background-color: #213247;"
+            " color: #e2eaf3;"
+            " border: 1px solid #40556d;"
+            " selection-background-color: #34536b;"
+            " selection-color: #ffffff;"
+            "}"
+            "QTreeWidget::item { padding: 1px 2px; }"
+            "QHeaderView::section {"
+            " background-color: #263a50;"
+            " color: #e2eaf3;"
+            " border: 1px solid #40556d;"
+            " padding: 3px;"
+            "}"
+        )
         tree.header().setStretchLastSection(False)
         tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for column, width in ((1, 112), (2, 118), (3, 76), (4, 72), (5, 88), (6, 72)):
@@ -132,7 +203,9 @@ class ServerBrowserPanel(QWidget):
             return (0 if country.casefold() == "japan" else 1, country.casefold())
 
         for country_key in sorted(countries, key=country_sort):
-            country_servers = sort_servers(countries[country_key], sort_choice)
+            country_servers = sort_servers(
+                countries[country_key], sort_choice, descending=self.sort_descending
+            )
             country_name = country_servers[0].country
             code = country_servers[0].country_code
             label = f"{country_name} ({code})" if code else country_name

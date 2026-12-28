@@ -211,6 +211,64 @@ class TestSentryRequest:
         assert response["type"] == "error"
         assert response["code"] == "invalid_request"
 
+    def test_vm_lab_debug_action_is_fixed_and_serialized(self):
+        state = MonitorState()
+        state.connect_lab = Mock(  # type: ignore[method-assign]
+            return_value={"ok": True, "action": "connect_lab", "message": "connected"}
+        )
+
+        response = request_response(encoded_request(type="connect_lab"), state)
+
+        assert response["action_result"]["action"] == "connect_lab"
+        state.connect_lab.assert_called_once_with()  # type: ignore[attr-defined]
+
+    def test_vm_lab_debug_action_rejects_client_supplied_endpoint(self):
+        response = request_response(
+            encoded_request(type="connect_lab", server_ip="198.51.100.4")
+        )
+
+        assert response["type"] == "error"
+        assert response["code"] == "invalid_request"
+
+    def test_large_lab_action_reply_is_trimmed_to_one_bounded_json_line(self):
+        state = MonitorState()
+        state._get_softether_status = Mock(  # type: ignore[method-assign]
+            return_value={
+                "softether_client": "running",
+                "vpn_connection": "disconnected",
+                "vpn_detail": "test",
+            }
+        )
+        state.receive = Mock(  # type: ignore[method-assign]
+            return_value={
+                "version": PROTOCOL_VERSION,
+                "type": "status",
+                "sentry_events": [],
+            }
+        )
+        state.connect_lab = Mock(  # type: ignore[method-assign]
+            return_value={
+                "ok": True,
+                "action": "connect_lab",
+                "message": "connected",
+                "details": "large diagnostic output " * 10000,
+            }
+        )
+        request = MemoryRequest(encoded_request(type="connect_lab"))
+        server = SimpleNamespace(
+            state=state,
+            authorize_peer=lambda peer_uid: peer_uid == os.getuid(),
+        )
+
+        SentryRequestHandler(request, ("local", 0), server)
+
+        raw = request.writer.getvalue()
+        response = json.loads(raw.decode("utf-8"))
+        assert len(raw) <= monitor.MAX_RESPONSE_BYTES
+        assert raw.endswith(b"\n")
+        assert response["action_result"]["ok"] is True
+        assert response["action_result"]["details"].endswith("…")
+
     def test_active_firewall_status_says_when_vpn_is_not_active(self):
         manager = Mock()
         manager.inspect_status.return_value = SimpleNamespace(
