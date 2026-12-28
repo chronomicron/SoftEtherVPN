@@ -211,9 +211,10 @@ chronological record.
 1. The client-VM namespace test passed: its routed flow worked before Enable,
    stopped while the Sentry table was active, and worked again after Release.
    Disconnect with the table active also kept direct traffic blocked until
-   Release. Source tests cover Stop retaining the firewall, but a direct VM
-   Stop check remains. Next test crash/recovery, tunnel loss, and DHCP
-   renewal/rebind behavior.
+   Release. `test_firewall_stop.sh` also passed. After GUI Stop, the table
+   stayed active and direct numeric-IP egress remained blocked. Release removed
+   the table and direct egress resumed. Next test crash/recovery, tunnel loss,
+   and DHCP renewal/rebind behavior.
 2. Revisit UDP narrowing after identifying a supported way to constrain the
    negotiated acceleration endpoint or disable acceleration. Until then,
    document that any UDP port to the selected relay is allowed.

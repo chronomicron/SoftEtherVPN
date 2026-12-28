@@ -1099,8 +1099,9 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
 
 - The connected policy now includes an `inet` forward hook with a drop policy.
   It blocks all forwarded traffic while active. This can interrupt network
-  sharing, containers, and routed virtual machines, so the client-VM effect
-  still needs validation.
+  sharing, containers, and routed virtual machines. The client-VM namespace
+  test confirmed that the routed flow passed before Enable, was blocked while
+  the policy was active, and passed again after Release.
 - Added source tests that Disconnect and Stop leave the owned firewall table
   in place. After VPN route/DNS cleanup, status reports that ordinary traffic
   remains blocked until explicit Release.
@@ -1113,8 +1114,11 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
   Enable, was blocked while the policy was active, and worked again after
   Release. The script removed the test namespaces and restored the prior
   forwarding sysctl value.
+- `test_firewall_stop.sh` passed in the client VM. After GUI Stop, the table
+  remained present, route lookup fell back to `enp0s8`, and a direct numeric-IP
+  request timed out. After GUI Release, the request returned HTTP 301. The
+  script's rollback timer was stopped at successful completion.
 - Updated the safety card, firewall action response, README, Sentry design,
   roadmap, and handoff notes to describe the forwarding behavior and its
   potential impact. Local verification passes with 370 tests, 2 skips, and
-  4 subtests, plus Ruff and configured mypy. The new forward hook has not yet
-  been installed or tested in the client VM.
+  4 subtests, plus Ruff and configured mypy.

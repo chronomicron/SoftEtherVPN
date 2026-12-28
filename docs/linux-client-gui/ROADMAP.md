@@ -69,16 +69,16 @@ next. Do not test the experimental firewall on the daily-use host.
    while Release remained available. Explicit Release removed the table, and
    the rollback timer was stopped. Source recovery tests also refuse to
    promote a changed table to Active.
-4. **Forwarding and lifecycle behavior (source and client-VM forwarding test done).**
+4. **Forwarding and Stop behavior (source and client-VM tests done).**
    The connected policy now drops all forwarded traffic, which can interrupt
    network sharing, containers, and virtual machines that route through the
    client. `test_firewall_forwarding.sh` creates an isolated namespace path
    through the client and pauses for GUI Enable and Release. In the client VM,
    forwarding passed before Enable, was blocked while active, and passed again
-   after Release. Disconnect with an active table also retained the block
-   until Release. Source tests cover Stop retaining the firewall, but a direct
-   VM Stop check is still pending. Next test a crash between journal creation
-   and apply, then Sentry restart/recovery.
+   after Release. Disconnect and Stop with an active table retained the block
+   until Release. The VM Stop test also confirmed direct numeric-IP egress
+   resumes after Release. Next test a crash between journal creation and
+   apply, then Sentry restart/recovery.
 5. **Test underlay changes and packet visibility.** Verify behavior when the
    host switches physical interfaces. The current rules bind to the interface
    selected at apply time and should fail closed if it disappears. Use
