@@ -35,11 +35,13 @@ if __package__:
     from . import protocol as _protocol
     from . import vpncmd_parsers as _vpncmd_parsers
     from .network_state import interface_mac, linux_interface_name_for_nic
+    from .route_plan import IPv4TunnelRoutePlan
 else:
     import process_logging as _process_logging  # type: ignore[import-not-found, no-redef]
     import protocol as _protocol  # type: ignore[import-not-found, no-redef]
     import vpncmd_parsers as _vpncmd_parsers  # type: ignore[import-not-found, no-redef]
     from network_state import interface_mac, linux_interface_name_for_nic  # type: ignore[import-not-found, no-redef]
+    from route_plan import IPv4TunnelRoutePlan  # type: ignore[import-not-found, no-redef]
 
 PROTOCOL_VERSION = _protocol.PROTOCOL_VERSION
 default_socket_path = _protocol.socket_path
@@ -49,11 +51,13 @@ certificate_was_rejected = _vpncmd_parsers.certificate_was_rejected
 connection_is_established = _vpncmd_parsers.connection_is_established
 connection_text_state = _vpncmd_parsers.connection_text_state
 vpncmd_has_table_value = _vpncmd_parsers.vpncmd_has_table_value
+vpncmd_table_value = _vpncmd_parsers.vpncmd_table_value
 
 MAX_MESSAGE_BYTES = 4096
 MAX_RESPONSE_BYTES = 32768
 ALLOWED_MESSAGES = {"hello", "heartbeat", "get_status", "start_client", "stop_client"}
 CONNECTION_MESSAGES = {"connect_vpngate", "disconnect_vpngate"}
+FIREWALL_MESSAGES = {"enable_firewall", "release_firewall"}
 VPNGATE_PROFILE = "SoftEtherGUI"
 VPNGATE_NIC = "VPNGate"
 VPNGATE_PORTS = (443, 5555, 992)
@@ -199,7 +203,7 @@ class MonitorState:
             "sentry_events": events,
         }
 
-    def _firewall_status_fields(self) -> dict[str, str]:
+    def _firewall_status_fields(self) -> dict[str, object]:
         manager = self.firewall_manager
         if manager is None:
             return {
@@ -208,6 +212,8 @@ class MonitorState:
                     "Sentry firewall is not managed. Direct traffic may leave outside the VPN; "
                     "existing system firewall rules are not assessed."
                 ),
+                "firewall_enable_available": False,
+                "firewall_release_available": False,
             }
         try:
             status = manager.inspect_status()
@@ -215,8 +221,185 @@ class MonitorState:
             return {
                 "firewall_status": "unknown",
                 "firewall_detail": f"Firewall status is unknown because Sentry could not verify it: {exc}",
+                "firewall_enable_available": False,
+                "firewall_release_available": False,
             }
-        return {"firewall_status": status.state, "firewall_detail": status.detail}
+        network = self.network_session.status if self.network_session is not None else None
+        softether = self._softether_status_cache
+        can_enable = bool(
+            status.state == "inactive"
+            and network is not None
+            and network.phase == "active"
+            and network.route_status == "active"
+            and network.dns_status == "active"
+            and softether.get("vpn_connection") == "connected"
+        )
+        detail = status.detail
+        if status.state == "active" and (
+            network is None
+            or network.phase != "active"
+            or softether.get("vpn_connection") != "connected"
+        ):
+            detail += " The VPN path is not active; ordinary traffic remains blocked until this table is released."
+        return {
+            "firewall_status": status.state,
+            "firewall_detail": detail,
+            "firewall_enable_available": can_enable,
+            "firewall_release_available": status.state == "active",
+        }
+
+    def control_firewall(self, action: str) -> dict[str, object]:
+        """Explicitly apply or release only the Sentry-owned connected policy."""
+        manager = self.firewall_manager
+        if manager is None:
+            return {
+                "ok": False,
+                "action": action,
+                "code": "firewall_not_managed",
+                "message": "Firewall controls are unavailable because this Sentry process does not manage firewall state.",
+            }
+        if action == "release_firewall":
+            try:
+                removed = manager.release()
+            except Exception as exc:
+                self.log(f"Could not release Sentry firewall table: {exc}", "ERROR")
+                return {
+                    "ok": False,
+                    "action": action,
+                    "code": "firewall_release_failed",
+                    "message": "Sentry could not verify and release its firewall table.",
+                    "details": str(exc),
+                }
+            self.log("Released the Sentry-owned connected-state firewall table.")
+            return {
+                "ok": True,
+                "action": action,
+                "message": (
+                    "Sentry-owned firewall rules were removed. Ordinary traffic is now governed by the existing system firewall and routes."
+                    if removed
+                    else "The Sentry firewall table was already absent; its journal was cleared."
+                ),
+            }
+        if action != "enable_firewall":
+            return {
+                "ok": False,
+                "action": action,
+                "code": "unsupported_firewall_action",
+                "message": "Unsupported firewall action.",
+            }
+
+        try:
+            current = manager.inspect_status()
+        except Exception as exc:
+            self.log(f"Could not inspect firewall before enable: {exc}", "ERROR")
+            return {
+                "ok": False,
+                "action": action,
+                "code": "firewall_state_unknown",
+                "message": "Sentry cannot enable the firewall while its current state is unknown.",
+                "details": str(exc),
+            }
+        if current.state == "active":
+            return {
+                "ok": True,
+                "action": action,
+                "code": "already_active",
+                "message": "The Sentry connected-state firewall is already active.",
+            }
+        if current.state != "inactive":
+            return {
+                "ok": False,
+                "action": action,
+                "code": "firewall_state_unknown",
+                "message": "Sentry cannot enable the firewall while existing table ownership or firewall state is unknown.",
+                "details": current.detail,
+            }
+
+        try:
+            underlay, tunnel, relay, port = self._connected_firewall_parameters()
+            manager.apply_connected_policy(
+                underlay_interface=underlay,
+                tunnel_interface=tunnel,
+                relay_ip=relay,
+                relay_port=port,
+            )
+        except Exception as exc:
+            self.log(f"Could not enable connected-state firewall: {exc}", "ERROR")
+            return {
+                "ok": False,
+                "action": action,
+                "code": "firewall_enable_failed",
+                "message": "Sentry could not safely enable the connected-state firewall.",
+                "details": str(exc),
+            }
+        self.log("Enabled the Sentry connected-state firewall.")
+        return {
+            "ok": True,
+            "action": action,
+            "message": "Sentry enabled the connected-state firewall. Traffic outside the VPN is restricted to the selected relay and essential DHCP packets.",
+        }
+
+    def _connected_firewall_parameters(self) -> tuple[str, str, str, int]:
+        """Derive and verify all firewall parameters from Sentry-owned live state."""
+        network_session = self.network_session
+        if network_session is None:
+            raise RuntimeError("Managed DHCP and route state is unavailable.")
+        network = network_session.status
+        if (
+            network.phase != "active"
+            or network.route_status != "active"
+            or network.dns_status != "active"
+            or not network.interface
+            or not network.relay_ip
+        ):
+            raise RuntimeError("A connected VPN, active DHCP lease, IPv4 routes, and VPN DNS are required.")
+
+        with self._softether_status_lock:
+            self._softether_status_checked_at = 0.0
+        softether = self._get_softether_status()
+        if softether.get("softether_client") != "running" or softether.get("vpn_connection") != "connected":
+            raise RuntimeError("SoftEther no longer reports the app-managed VPN profile connected.")
+        if softether.get("vpn_server_ip") != network.relay_ip:
+            raise RuntimeError("The connected SoftEther relay does not match the active DHCP session.")
+
+        account = self._run_vpncmd(["AccountGet", VPNGATE_PROFILE], privileged=False, timeout=3.0)
+        account_text = str(account.get("message", ""))
+        if account.get("ok") is not True:
+            raise RuntimeError("Could not verify the app-managed VPN account settings.")
+        host_text = vpncmd_table_value(account_text, "Destination VPN Server Host Name")
+        port_text = vpncmd_table_value(account_text, "Destination VPN Server Port Number")
+        hub = vpncmd_table_value(account_text, "Destination VPN Server Virtual Hub Name")
+        adapter = vpncmd_table_value(account_text, "Device Name Used for Connection")
+        if host_text is None or port_text is None or hub is None or adapter is None:
+            raise RuntimeError("The app-managed VPN account settings are incomplete.")
+        try:
+            account_host = str(ipaddress.IPv4Address(host_text))
+            port = int(port_text)
+        except (ipaddress.AddressValueError, ValueError) as exc:
+            raise RuntimeError("The app-managed VPN relay address or port is invalid.") from exc
+        if account_host != network.relay_ip or not 1 <= port <= 65535:
+            raise RuntimeError("The app-managed account endpoint does not match the active VPN session.")
+        if hub.casefold() != "vpngate" or adapter.casefold() != VPNGATE_NIC.casefold():
+            raise RuntimeError("The app-managed VPN account uses an unexpected hub or adapter.")
+
+        configurator = getattr(network_session, "network_configurator", None)
+        routes_manager = getattr(configurator, "routes", None)
+        journal = getattr(routes_manager, "journal", None)
+        route_specs = journal.load() if journal is not None else None
+        if route_specs is None or len(route_specs) != 3:
+            raise RuntimeError("Sentry's active IPv4 route journal is missing or incomplete.")
+        plan = IPv4TunnelRoutePlan(route_specs[0], (route_specs[1], route_specs[2]))
+        expected_relay = ipaddress.IPv4Network(f"{network.relay_ip}/32")
+        if plan.relay_route.destination != expected_relay:
+            raise RuntimeError("Sentry's relay route journal does not match the connected server.")
+        if plan.relay_route.interface == network.interface:
+            raise RuntimeError("Sentry could not identify a distinct physical underlay interface.")
+        if any(route.interface != network.interface for route in plan.tunnel_routes):
+            raise RuntimeError("Sentry's tunnel route journal does not match the VPN adapter.")
+        if routes_manager is None:
+            raise RuntimeError("Sentry's IPv4 route manager is unavailable.")
+        routes_manager.verify_active_paths(plan)
+        return plan.relay_route.interface, network.interface, network.relay_ip, port
 
     def _network_status_fields(self) -> dict[str, object]:
         session = self.network_session
@@ -1120,7 +1303,11 @@ class SentryRequestHandler(socketserver.StreamRequestHandler):
         if not isinstance(message_type, str):
             self._send_error("invalid_request", "Request type must be a string.")
             return
-        allowed = message_type in ALLOWED_MESSAGES or message_type in CONNECTION_MESSAGES
+        allowed = (
+            message_type in ALLOWED_MESSAGES
+            or message_type in CONNECTION_MESSAGES
+            or message_type in FIREWALL_MESSAGES
+        )
         if message_type == "connect_vpngate":
             required_fields = {"version", "type", "server_ip"}
             optional_fields = {"approved_fingerprint", "port"}
@@ -1150,7 +1337,7 @@ class SentryRequestHandler(socketserver.StreamRequestHandler):
             self._send_error("invalid_request", "Unsupported message or unexpected fields.")
             return
 
-        if message_type in {"start_client", "stop_client", *CONNECTION_MESSAGES}:
+        if message_type in {"start_client", "stop_client", *CONNECTION_MESSAGES, *FIREWALL_MESSAGES}:
             status = state.receive("get_status")
             if not state._action_lock.acquire(blocking=False):
                 status["action_result"] = {
@@ -1169,9 +1356,12 @@ class SentryRequestHandler(socketserver.StreamRequestHandler):
                             approved_fingerprint=request.get("approved_fingerprint"),
                             port=request.get("port"),
                         )
-                    else:
+                    elif message_type in CONNECTION_MESSAGES:
                         action_result = state.disconnect_vpngate()
+                    else:
+                        action_result = state.control_firewall(message_type)
                     status["action_result"] = action_result
+                    status.update(state._firewall_status_fields())
                 finally:
                     state._action_lock.release()
         else:
@@ -1184,7 +1374,7 @@ class SentryRequestHandler(socketserver.StreamRequestHandler):
                 )
             else:
                 status = state.receive(message_type)
-        if message_type in {"start_client", "stop_client", *CONNECTION_MESSAGES}:
+        if message_type in {"start_client", "stop_client", *CONNECTION_MESSAGES, *FIREWALL_MESSAGES}:
             with state._events_lock:
                 status["sentry_events"] = list(state._events)[-24:]
             with state._softether_status_lock:

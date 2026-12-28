@@ -49,8 +49,9 @@ def format_vpn_status_detail(
     dhcp_detail: object = "",
     route_status: object = "not_managed",
     dns_status: object = "not_managed",
+    firewall_status: object = "not_managed",
 ) -> str:
-    """Explain IPv4 tunnel, route, DNS, and unhandled IPv6 state accurately."""
+    """Explain VPN path and firewall state without implying boot protection."""
     phase = str(dhcp_status)
     if phase == "active":
         interface = str(dhcp_interface or "VPN adapter")
@@ -72,7 +73,14 @@ def format_vpn_status_detail(
         suffix = f" DHCP is idle. {reason}" if reason else " DHCP is idle."
     else:
         suffix = f" DHCP status: {phase}."
-    return f"{vpn_detail}{suffix} This is IPv4 routing only, not firewall protection or a kill switch."
+    firewall = (
+        " The Sentry connected-state firewall is active, but boot-time lockdown is not managed."
+        if str(firewall_status) == "active"
+        else " No Sentry firewall is active; direct traffic may leave outside the VPN."
+        if str(firewall_status) in {"inactive", "not_managed"}
+        else " Firewall status is unknown."
+    )
+    return f"{vpn_detail}{suffix}{firewall}"
 
 
 def format_tray_status(

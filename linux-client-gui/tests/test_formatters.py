@@ -55,8 +55,20 @@ class FormatterTests(unittest.TestCase):
         self.assertIn("IPv4 routes are not verified", active)
         self.assertIn("Tunnel or network setup failed: No matching adapter.", failed)
         self.assertIn("DHCP is not managed", preview)
-        for detail in (active, failed, preview):
-            self.assertIn("not firewall protection or a kill switch", detail)
+        self.assertIn("No Sentry firewall is active", active)
+        self.assertIn("No Sentry firewall is active", preview)
+
+        protected = format_vpn_status_detail(
+            "SoftEther session connected.",
+            "active",
+            "vpn_vpngate",
+            "10.2.3.4/16",
+            route_status="active",
+            dns_status="active",
+            firewall_status="active",
+        )
+        self.assertIn("connected-state firewall is active", protected)
+        self.assertIn("boot-time lockdown is not managed", protected)
 
     def test_tray_status_keeps_firewall_state_separate_from_vpn_state(self) -> None:
         status = format_tray_status(

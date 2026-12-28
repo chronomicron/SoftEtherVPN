@@ -64,6 +64,8 @@ _PHASE_PRESENTATION = {
 class SafetyDashboard(QFrame):
     start_service_requested = Signal()
     stop_service_requested = Signal()
+    firewall_enable_requested = Signal()
+    firewall_release_requested = Signal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -75,8 +77,8 @@ class SafetyDashboard(QFrame):
         heading.setObjectName("safetyHeading")
         heading.setFont(QFont(heading.font().family(), heading.font().pointSize() + 3, QFont.Weight.Bold))
         explanation = QLabel(
-            "VPN Gate connection is available. System-wide traffic routing and firewall protection "
-            "are not verified or managed in this preview."
+            "Firewall controls affect whole-computer traffic. Sentry enables them only after verifying "
+            "the connected VPN path. Boot-time lockdown and forwarded-traffic filtering are not provided."
         )
         explanation.setObjectName("safetyExplanation")
         explanation.setWordWrap(True)
@@ -123,23 +125,21 @@ class SafetyDashboard(QFrame):
             cards,
             "FIREWALL",
             "Not managed",
-            "No firewall rules are changed. Sentry firewall controls are not available yet.",
+            "No Sentry firewall table is active. Direct traffic may leave outside the VPN.",
             "#b2c2d1",
         )
         firewall_actions = QHBoxLayout()
         firewall_actions.setSpacing(6)
         self.enable_firewall_button = QPushButton("Enable")
         self.enable_firewall_button.setObjectName("firewallControlButton")
-        self.enable_firewall_button.setToolTip(
-            "Unavailable until Sentry can safely install and own firewall rules."
-        )
+        self.enable_firewall_button.setToolTip("Enable only after Sentry verifies the live VPN path.")
         self.enable_firewall_button.setEnabled(False)
         self.release_firewall_button = QPushButton("Release")
         self.release_firewall_button.setObjectName("firewallControlButton")
-        self.release_firewall_button.setToolTip(
-            "Unavailable because Sentry does not currently manage firewall rules."
-        )
+        self.release_firewall_button.setToolTip("Remove only the Sentry-owned firewall table.")
         self.release_firewall_button.setEnabled(False)
+        self.enable_firewall_button.clicked.connect(self.firewall_enable_requested)
+        self.release_firewall_button.clicked.connect(self.firewall_release_requested)
         firewall_actions.addWidget(self.enable_firewall_button)
         firewall_actions.addWidget(self.release_firewall_button)
         firewall_layout.addLayout(firewall_actions)
@@ -161,7 +161,15 @@ class SafetyDashboard(QFrame):
         self.protection_detail.setText(phase_detail)
         self.protection_dot.setStyleSheet(f"color: {color}; font-size: 13pt;")
 
-    def show_firewall_status(self, status: str, detail: str) -> None:
+    def show_firewall_status(
+        self,
+        status: str,
+        detail: str,
+        *,
+        enable_available: bool = False,
+        release_available: bool = False,
+        pending: bool = False,
+    ) -> None:
         """Show Sentry's observed table state without inferring packet visibility."""
         presentations = {
             "active": ("Active", "#62d98c"),
@@ -173,6 +181,20 @@ class SafetyDashboard(QFrame):
         self.firewall_value.setText(value)
         self.firewall_detail.setText(detail)
         self.firewall_dot.setStyleSheet(f"color: {color}; font-size: 13pt;")
+        self.enable_firewall_button.setEnabled(enable_available and not pending)
+        self.release_firewall_button.setEnabled(release_available and not pending)
+        self.enable_firewall_button.setText("Enabling…" if pending and status != "active" else "Enable")
+        self.release_firewall_button.setText("Releasing…" if pending and status == "active" else "Release")
+        self.enable_firewall_button.setToolTip(
+            "Enable only after Sentry verifies the live VPN path."
+            if enable_available
+            else "Enable is unavailable until Sentry verifies a connected VPN, active routes, DNS, and DHCP lease."
+        )
+        self.release_firewall_button.setToolTip(
+            "Remove only the Sentry-owned firewall table."
+            if release_available
+            else "Release is available only when Sentry verifies its own firewall table is active."
+        )
 
     @staticmethod
     def _add_card(

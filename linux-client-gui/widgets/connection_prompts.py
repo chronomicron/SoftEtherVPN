@@ -39,6 +39,26 @@ class ConnectionPrompts:
         )
         return answer == QMessageBox.StandardButton.Yes
 
+    def confirm_enable_firewall(self) -> bool:
+        answer = QMessageBox.warning(
+            self.parent,
+            "Enable connected-state firewall?",
+            "This changes firewall rules for the whole computer and can block traffic for every user and service. It is enabled only for the current connected state. Boot-time behavior is not managed or verified.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        return answer == QMessageBox.StandardButton.Yes
+
+    def confirm_release_firewall(self) -> bool:
+        answer = QMessageBox.warning(
+            self.parent,
+            "Release Sentry firewall?",
+            "This removes only the Sentry-owned firewall table. Traffic may then use the system's existing routes and firewall rules.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        return answer == QMessageBox.StandardButton.Yes
+
     def review_certificate(
         self, server: Server, result: dict[str, object]
     ) -> tuple[bool, str, int]:

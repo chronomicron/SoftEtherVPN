@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 import uuid
+from contextlib import suppress
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -53,6 +54,7 @@ class SentryController(QObject):
     unavailable = Signal(str)
     service_action_result = Signal(object)
     vpngate_action_result = Signal(object)
+    firewall_action_result = Signal(object)
     queued_connect_ready = Signal(object)
     action_failed = Signal(str)
     lifecycle_event = Signal(str, str)
@@ -72,11 +74,12 @@ class SentryController(QObject):
         self._process: subprocess.Popen[bytes] | None = None
         self._heartbeat_thread: SentryHeartbeatThread | None = None
         self._action_thread: SentryActionThread | None = None
+        self._retired_action_threads: list[SentryActionThread] = []
         self._requested_action: str | None = None
 
     @property
     def busy(self) -> bool:
-        return self._action_thread is not None and self._action_thread.isRunning()
+        return self._requested_action is not None
 
     def start(self) -> None:
         """Connect to managed Sentry or launch the preview monitor, then heartbeat."""
@@ -180,6 +183,8 @@ class SentryController(QObject):
         self._action_thread = thread
         thread.succeeded.connect(self._on_action_succeeded)
         thread.failed.connect(self._on_action_failed)
+        thread.finished.connect(lambda current=thread: self._on_action_thread_finished(current))
+        thread.finished.connect(thread.deleteLater)
         thread.start()
         return True
 
@@ -194,8 +199,22 @@ class SentryController(QObject):
         thread = self._action_thread
         self._action_thread = None
         self._requested_action = None
-        if thread is not None:
-            thread.deleteLater()
+        if thread is not None and thread.isRunning():
+            self._retired_action_threads.append(thread)
+
+    def _on_action_thread_finished(self, thread: SentryActionThread) -> None:
+        """Drop a worker reference only after Qt reports that it has stopped."""
+        if self._action_thread is thread:
+            self._action_thread = None
+        with suppress(ValueError):
+            self._retired_action_threads.remove(thread)
+
+    def wait_for_action(self, timeout_ms: int = 3000) -> bool:
+        """Keep worker objects alive until each action thread has stopped."""
+        threads = list(self._retired_action_threads)
+        if self._action_thread is not None:
+            threads.append(self._action_thread)
+        return all(not thread.isRunning() or thread.wait(timeout_ms) for thread in threads)
 
     def _on_action_succeeded(self, response: object) -> None:
         if not isinstance(response, dict):
@@ -209,6 +228,8 @@ class SentryController(QObject):
         self._release_action()
         if action in {"connect_vpngate", "disconnect_vpngate"}:
             self.vpngate_action_result.emit(self._process_vpngate_result(result, action))
+        elif action in {"enable_firewall", "release_firewall"}:
+            self.firewall_action_result.emit(response)
         else:
             queued_server = None
             if action == "start_client":
@@ -262,7 +283,22 @@ class SentryController(QObject):
         )
 
     def _on_action_failed(self, message: str) -> None:
-        if self._requested_action == "start_client":
+        action = self._requested_action
+        if action == "start_client":
             self.connection_state.clear_queued_connect()
         self._release_action()
-        self.action_failed.emit(message)
+        if action in {"enable_firewall", "release_firewall"}:
+            self.firewall_action_result.emit(
+                {
+                    "ok": False,
+                    "action": action,
+                    "code": "transport_error",
+                    "message": f"Could not complete the Sentry firewall request: {message}",
+                    "firewall_status": "unknown",
+                    "firewall_detail": "Firewall status is unknown because Sentry did not return an action result.",
+                    "firewall_enable_available": False,
+                    "firewall_release_available": False,
+                }
+            )
+        else:
+            self.action_failed.emit(message)

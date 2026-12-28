@@ -332,7 +332,7 @@ class FirewallTableManager:
             )
         return FirewallStatus(
             "active",
-            "Sentry's connected-state firewall table is active. This does not provide boot lockdown or IPv6 protection.",
+            "Sentry's connected-state firewall table is active. It blocks direct local IPv6 egress but does not route IPv6 through the VPN or provide boot lockdown.",
         )
 
     def _table_is_owned(self, ownership_comment: str) -> bool:

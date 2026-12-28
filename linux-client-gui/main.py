@@ -148,12 +148,15 @@ class ServerBrowser(QMainWindow):
         self.sentry_controller.unavailable.connect(self._on_sentry_unavailable)
         self.sentry_controller.service_action_result.connect(self._on_service_action_result)
         self.sentry_controller.vpngate_action_result.connect(self._on_vpngate_action_result)
+        self.sentry_controller.firewall_action_result.connect(self._on_firewall_action_result)
         self.sentry_controller.action_failed.connect(self._on_sentry_action_failed)
         self.sentry_controller.lifecycle_event.connect(self._on_sentry_lifecycle_event)
         self.sentry_controller.queued_connect_ready.connect(self._resume_queued_connection)
         self._last_sentry_state: str | None = None
         self._seen_sentry_event_ids: set[str] = set()
         self._last_logged_phase: ConnectionPhase | None = None
+        self._last_sentry_status: dict[str, object] = {}
+        self._firewall_action_pending = False
 
         self._load_cache()
         self._build_ui()
@@ -316,7 +319,7 @@ class ServerBrowser(QMainWindow):
         layout.addWidget(self.workspace_splitter, 1)
 
         self.setCentralWidget(root)
-        self._append_log("Ready. VPN Gate Connect uses anonymous authentication; firewall protection is not implemented.")
+        self._append_log("Ready. VPN Gate Connect uses anonymous authentication. The managed Sentry service offers an opt-in connected-state firewall; boot-time lockdown is not implemented.")
         self.setStyleSheet(
             "QFrame#previewSafety { background-color: #172638; border: 1px solid #40556d; border-radius: 10px; }"
             "QLabel#safetyHeading { color: #ffffff; }"
@@ -400,6 +403,8 @@ class ServerBrowser(QMainWindow):
             lambda: self._request_client_service("start_client")
         )
         panel.stop_service_requested.connect(self._confirm_stop_softether_service)
+        panel.firewall_enable_requested.connect(self._enable_connected_firewall)
+        panel.firewall_release_requested.connect(self._release_connected_firewall)
         for name in (
             "sentry_value", "sentry_detail", "sentry_dot",
             "vpn_value", "vpn_detail", "vpn_dot",
@@ -411,6 +416,7 @@ class ServerBrowser(QMainWindow):
         return panel
 
     def _on_sentry_status(self, status: dict[str, object]) -> None:
+        self._last_sentry_status = dict(status)
         gui_status = status.get("gui", "unknown")
         gui_instance_id = str(status.get("gui_instance_id", "unknown"))
         gui_pid = status.get("gui_pid", "unknown")
@@ -460,11 +466,15 @@ class ServerBrowser(QMainWindow):
                 status.get("dhcp_detail", ""),
                 status.get("route_status", "not_managed"),
                 status.get("dns_status", "not_managed"),
+                status.get("firewall_status", "not_managed"),
             )
         )
         self.safety_dashboard.show_firewall_status(
             str(status.get("firewall_status", "unknown")),
             str(status.get("firewall_detail", "Firewall status is unknown.")),
+            enable_available=status.get("firewall_enable_available") is True,
+            release_available=status.get("firewall_release_available") is True,
+            pending=self._firewall_action_pending,
         )
         self._debug_log(
             f"Sentry heartbeat reply: gui={gui_status}, gui_instance={gui_instance_id[:8]}, "
@@ -517,6 +527,7 @@ class ServerBrowser(QMainWindow):
         self.safety_dashboard.show_firewall_status(
             "unknown",
             f"Firewall status is unknown because Sentry is unavailable: {reason}",
+            pending=self._firewall_action_pending,
         )
         self._update_tray_status({"vpn_connection": "unknown"})
         self._debug_log(f"Sentry heartbeat failure: {reason}")
@@ -696,6 +707,68 @@ class ServerBrowser(QMainWindow):
             "A system authorization prompt may appear."
         )
         self.sentry_controller.request(action)
+
+    def _enable_connected_firewall(self) -> None:
+        if not self.connection_prompts.confirm_enable_firewall():
+            return
+        self._request_firewall_action("enable_firewall")
+
+    def _release_connected_firewall(self) -> None:
+        if not self.connection_prompts.confirm_release_firewall():
+            return
+        self._request_firewall_action("release_firewall")
+
+    def _request_firewall_action(self, action: str) -> None:
+        if self.sentry_controller.busy or self._firewall_action_pending:
+            self.connection_prompts.show_action_in_progress(
+                "Wait for the current Sentry action to finish before changing firewall state."
+            )
+            return
+        self._firewall_action_pending = True
+        self.safety_dashboard.show_firewall_status(
+            str(self._last_sentry_status.get("firewall_status", "unknown")),
+            str(self._last_sentry_status.get("firewall_detail", "Checking firewall state.")),
+            pending=True,
+        )
+        self._append_log(
+            "Requesting Sentry to enable the connected-state firewall."
+            if action == "enable_firewall"
+            else "Requesting Sentry to release its owned firewall table."
+        )
+        if not self.sentry_controller.request(action, timeout_seconds=30.0):
+            self._firewall_action_pending = False
+            self._append_log("Sentry is busy. Firewall request was not sent.", "WARN")
+            self._on_sentry_status(self._last_sentry_status)
+
+    def _on_firewall_action_result(self, response: dict[str, object]) -> None:
+        self._firewall_action_pending = False
+        action_result = response.get("action_result")
+        result = action_result if isinstance(action_result, dict) else response
+        action = str(result.get("action", "firewall"))
+        message = str(result.get("message", "No details returned."))
+        details = str(result.get("details", "")).strip()
+        ok = result.get("ok") is True
+        status = str(response.get("firewall_status", "unknown"))
+        detail = str(response.get("firewall_detail", message))
+        self._last_sentry_status = dict(response)
+        self.safety_dashboard.show_firewall_status(
+            status,
+            detail,
+            enable_available=response.get("firewall_enable_available") is True,
+            release_available=response.get("firewall_release_available") is True,
+        )
+        verb = "completed" if ok else "failed"
+        level = "INFO" if ok else "ERROR"
+        logged_message = f"Sentry firewall action {action} {verb}: {message}"
+        if details:
+            logged_message = f"{logged_message} Details: {details}"
+        self._append_log(logged_message, level)
+        if not ok:
+            QMessageBox.warning(
+                self,
+                "Firewall action failed",
+                f"{message}\n\n{details}".strip(),
+            )
 
     def _finish_sentry_action(self) -> None:
         self._restore_sentry_action_controls()
@@ -1134,6 +1207,14 @@ class ServerBrowser(QMainWindow):
                 self.setEnabled(False)
                 self.catalog_status.setText("Finishing the server-list refresh before closing…")
                 self.fetch_thread.finished.connect(self.close)
+            return
+        if not self.sentry_controller.wait_for_action(timeout_ms=3000):
+            event.ignore()
+            QMessageBox.information(
+                self,
+                "Sentry action still running",
+                "Wait for the current Sentry action to finish before closing the GUI.",
+            )
             return
         self.sentry_controller.stop_heartbeat()
         self._flush_pending_favorite_edits()

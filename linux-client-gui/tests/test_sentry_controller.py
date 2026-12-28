@@ -11,8 +11,15 @@ from state import ConnectionStateMachine
 
 
 class StubSignal:
+    def __init__(self):
+        self.callbacks = []
+
     def connect(self, _callback):
-        pass
+        self.callbacks.append(_callback)
+
+    def emit(self, *args):
+        for callback in self.callbacks:
+            callback(*args)
 
 
 class StubActionThread:
@@ -25,6 +32,7 @@ class StubActionThread:
         self.timeout_seconds = timeout_seconds
         self.succeeded = StubSignal()
         self.failed = StubSignal()
+        self.finished = StubSignal()
         self.running = False
         self.deleted = False
         self.instances.append(self)
@@ -34,6 +42,9 @@ class StubActionThread:
 
     def isRunning(self):
         return self.running
+
+    def wait(self, _timeout_ms):
+        return not self.running
 
     def deleteLater(self):
         self.deleted = True
@@ -74,6 +85,42 @@ class SentryControllerTests(unittest.TestCase):
             self.assertEqual(thread.payload, payload)
             self.assertEqual(thread.timeout_seconds, 130.0)
             self.assertEqual(len(StubActionThread.instances), 1)
+
+    def test_routes_firewall_action_results_to_the_firewall_signal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            controller = SentryController(Path(directory))
+            results = []
+            controller.firewall_action_result.connect(results.append)
+            with patch("sentry_controller.SentryActionThread", StubActionThread):
+                self.assertTrue(controller.request("enable_firewall"))
+            controller._on_action_succeeded(
+                {
+                    "action_result": {
+                        "ok": True,
+                        "action": "enable_firewall",
+                        "message": "enabled",
+                    },
+                    "firewall_status": "active",
+                }
+            )
+
+            self.assertEqual(results[0]["action_result"]["action"], "enable_firewall")
+            thread = StubActionThread.instances[0]
+            thread.running = False
+            thread.finished.emit()
+            self.assertFalse(controller.busy)
+
+    def test_transport_failure_becomes_unknown_firewall_result(self):
+        with tempfile.TemporaryDirectory() as directory:
+            controller = SentryController(Path(directory))
+            results = []
+            controller.firewall_action_result.connect(results.append)
+            with patch("sentry_controller.SentryActionThread", StubActionThread):
+                self.assertTrue(controller.request("release_firewall"))
+            controller._on_action_failed("socket disappeared")
+
+            self.assertEqual(results[0]["firewall_status"], "unknown")
+            self.assertFalse(results[0]["firewall_release_available"])
 
     def test_monitor_owns_rotating_process_log(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -189,7 +236,24 @@ class SentryControllerTests(unittest.TestCase):
             controller._release_action()
 
             self.assertFalse(controller.busy)
+            self.assertFalse(thread.deleted)
+            self.assertIn(thread, controller._retired_action_threads)
+            thread.running = False
+            thread.finished.emit()
+            self.assertFalse(controller.busy)
+            self.assertNotIn(thread, controller._retired_action_threads)
             self.assertTrue(thread.deleted)
+
+    def test_wait_for_action_waits_for_live_thread_and_accepts_completed_thread(self):
+        with tempfile.TemporaryDirectory() as directory:
+            controller = SentryController(Path(directory))
+            with patch("sentry_controller.SentryActionThread", StubActionThread):
+                controller.request("release_firewall")
+            thread = StubActionThread.instances[0]
+
+            self.assertFalse(controller.wait_for_action(timeout_ms=0))
+            thread.running = False
+            self.assertTrue(controller.wait_for_action(timeout_ms=0))
 
     def test_routes_vpngate_and_service_results_by_action(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -279,6 +343,9 @@ class SentryControllerTests(unittest.TestCase):
             with patch("sentry_controller.SentryActionThread", StubActionThread):
                 controller.request("start_client")
                 controller._on_action_succeeded({"type": "status"})
+            thread = StubActionThread.instances[0]
+            thread.running = False
+            thread.finished.emit()
 
             self.assertEqual(errors, ["Sentry returned no action result."])
             self.assertFalse(controller.busy)

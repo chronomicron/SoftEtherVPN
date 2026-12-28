@@ -23,6 +23,9 @@ class SafetyDashboardTests(unittest.TestCase):
 
         panel.start_service_button.click()
         panel.stop_service_button.click()
+        firewall_actions = []
+        panel.firewall_enable_requested.connect(lambda: firewall_actions.append("enable"))
+        panel.firewall_release_requested.connect(lambda: firewall_actions.append("release"))
 
         self.assertEqual(actions, ["start", "stop"])
         self.assertEqual(panel.protection_value.text(), "Unavailable")
@@ -30,7 +33,7 @@ class SafetyDashboardTests(unittest.TestCase):
         self.assertEqual(panel.firewall_value.text(), "Not managed")
         self.assertFalse(panel.enable_firewall_button.isEnabled())
         self.assertFalse(panel.release_firewall_button.isEnabled())
-        self.assertIn("not available yet", panel.firewall_detail.text().lower())
+        self.assertIn("direct traffic may leave", panel.firewall_detail.text().lower())
         self.assertIn("Sentry", panel.enable_firewall_button.toolTip())
         panel.show_firewall_status(
             "inactive", "No Sentry table is active. Direct traffic may leave outside the VPN."
@@ -38,7 +41,20 @@ class SafetyDashboardTests(unittest.TestCase):
         self.assertEqual(panel.firewall_value.text(), "Inactive")
         self.assertIn("may leave outside the VPN", panel.firewall_detail.text())
         self.assertIn("#ff7474", panel.firewall_dot.styleSheet())
+        panel.show_firewall_status(
+            "inactive", "Path is ready.", enable_available=True
+        )
+        self.assertTrue(panel.enable_firewall_button.isEnabled())
+        panel.enable_firewall_button.click()
+        panel.show_firewall_status(
+            "active", "Sentry owns the table.", release_available=True
+        )
+        self.assertTrue(panel.release_firewall_button.isEnabled())
+        panel.release_firewall_button.click()
+        self.assertEqual(firewall_actions, ["enable", "release"])
         panel.show_firewall_status("unknown", "Ownership could not be verified.")
+        self.assertFalse(panel.enable_firewall_button.isEnabled())
+        self.assertFalse(panel.release_firewall_button.isEnabled())
         self.assertEqual(panel.firewall_value.text(), "Unknown")
         self.assertIn("#ffd166", panel.firewall_dot.styleSheet())
         self.assertIsInstance(panel.vpn_detail, QPlainTextEdit)

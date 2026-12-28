@@ -150,7 +150,7 @@ Initial fixed methods:
 | `ConnectVpnGate` | Accept a validated IPv4 endpoint, port, approved fingerprint, and fixed VPN Gate defaults. Never accept a command, executable, profile path, or arbitrary SoftEther command. |
 | `DisconnectVpnGate` | Disconnect only the app-managed profile and clean only state owned by this app. |
 | `TrustVpnGateCertificate` | Record an explicit user's first-use approval for the exact endpoint and fingerprint after validation. |
-| `EnableProtection` / `ReleaseProtection` | Add only after firewall implementation and its release gate. Release must be explicit and remove only Sentry-owned rules. |
+| `EnableConnectedFirewall` / `ReleaseConnectedFirewall` | Enable only after Sentry verifies the live VPN path. Release must be explicit and remove only Sentry-owned rules. |
 
 Every method must have request bounds, type/range validation, a timeout, a
 structured result code, and tests for success, failure, malformed input,
@@ -265,13 +265,16 @@ connected-state apply and explicit cleanup have been checked in the client VM.
    DHCP lease/address lifecycle enabled. The default is enabled, preserving
    current behavior. This switch is a development test aid, not a protection
    setting or user-facing preference.
-4. IPv6 remains neither routed nor blocked. The safety UI must say so. The
-   current source does not verify public egress and does not provide firewall
-   protection or a kill switch. Do not call a connection protected until an
-   explicit IPv6 policy, route/DNS checks, independent egress checks, and
-   firewall behavior are implemented and verified.
-5. Only after route, DNS, egress, IPv6, and failure handling pass, design
-   lockdown. The agreed product direction is an opt-in whole-computer mode
+4. The managed Sentry source now provides an opt-in connected-state local
+   input/output firewall. It verifies the active lease, account, relay,
+   route/DNS journals, and route lookups before applying a root-owned nftables
+   table. The existing preflight refuses known conflicting firewall state.
+   The GUI can request Enable or Release, but the new action path still needs
+   VM validation. IPv6 is not tunnel-routed, although direct local egress is
+   dropped while this policy is active. Egress is not independently verified
+   by Sentry, forwarded traffic is not filtered, and no boot-time policy is
+   installed. Do not describe this increment as boot lockdown.
+5. Future boot lockdown remains a separate opt-in whole-computer mode
    named **Lock internet until VPN**, off by default. It affects every local
    user and service. Its firewall policy must load before normal interface
    setup, using `network-pre.target` or an equivalent early-boot mechanism. If
@@ -281,13 +284,13 @@ connected-state apply and explicit cleanup have been checked in the client VM.
    Sentry-owned nftables table, never flush existing rules, and test in a VM or
    network namespace.
 
-The first firewall development slice is a pure ruleset builder for a
-connected-state VM test. It renders a separately named `inet softether_sentry`
-table with default-drop input/output chains and narrow allowances for
-loopback, the active VPN interface, the selected relay endpoint, and physical
-DHCP. The builder and development command do not execute `nft` or alter
-firewall state. The user manually validated the generated syntax and tested the
-rendered policy in the client VM with an independent five-minute rollback.
+The connected-state firewall slice renders a separately named
+`inet softether_sentry` table with default-drop input/output chains and narrow
+allowances for loopback, the active VPN interface, the selected relay endpoint,
+and physical DHCP. The manager applies it only after the checks described
+above and only after known-firewall preflight and `nft --check` pass. The user
+manually validated the generated syntax and tested the rendered policy in the
+client VM with an independent five-minute rollback.
 With no existing nftables tables and UFW inactive, tunneled public egress
 succeeded and an underlay-bound request was blocked. The user then deleted the
 test table and stopped the rollback timer. In a later temporary run, Sentry
@@ -323,15 +326,14 @@ per-application unique table marker, read-only recovery inspection, and
 explicit deletion of only the named Sentry table. Its read-only status method
 reports active only when the root-owned journal and live table marker agree.
 Missing, foreign, malformed, or uninspectable state is reported as unknown.
-The managed Sentry service sends that status to the GUI, which shows inactive
-with a direct-egress warning and keeps apply/release controls disabled. Preview
-mode reports that firewall status is not managed and that other firewall rules
-are not assessed. The updated installed service reported an inactive Sentry
-table in the client VM while a VPN connection was active. Active-table and
-ownership-mismatch states still have fake-command tests only. The manager does
-not provide startup ordering, rollback timers, crash recovery, tunnel-loss
-handling, or coexistence with an existing firewall. It must not be treated as
-an available protection feature.
+The managed Sentry service reports the table status and exposes fixed
+apply/release actions to the GUI. Preview mode reports that firewall status is
+not managed, and inactive status does not assess other firewall rules. The
+updated installed service reported an inactive Sentry table in the client VM
+while a VPN connection was active. The new GUI action path still needs live VM
+testing. The manager does not provide startup ordering or a catalog bootstrap
+exception, and it does not filter forwarded traffic. It must not be treated as
+boot-time protection.
 
 When startup lockdown is enabled, it must be loaded before network interface
 configuration. While locked, permit only essential physical-link setup, the
@@ -388,12 +390,19 @@ not remove unrelated users or files.
   IPv4 route, and per-link DNS stages with separate journals. Route/DNS use is
   not host-validated yet. Keep it behind the managed system socket, test it in
   an isolated environment, and retain the route/DNS guard after tunnel loss.
-  Firewall privilege and rules remain later work.
-- **Firewall:** nftables is the candidate implementation backend, but only for
-  a Sentry-owned table after coexistence detection. The current prototype only
-  renders a connected-state test table. A manual VM apply/egress/block/cleanup
-  check passed with no existing nftables tables and UFW inactive. Startup
-  lockdown and managed firewall behavior are not implemented.
+  Connected-state firewall actions use this same managed service boundary.
+- **Firewall:** the managed Sentry source now exposes fixed connected-state
+  Enable and Release actions. Enable derives interfaces and relay details from
+  Sentry-owned live state, verifies the SoftEther account and route paths, then
+  uses the existing known-firewall preflight, `nft --check`, root-owned journal,
+  and table ownership marker. Release removes only the exact journaled,
+  Sentry-owned table. The GUI warns that the local input/output policy affects
+  the whole computer. The first GUI-to-service VM test confirmed tunnel egress,
+  blocked underlay-bound egress, and explicit Release. Disconnect-while-active
+  and service-failure recovery still need testing.
+  This does not install rules at boot, provide a catalog bootstrap path, or
+  filter forwarded traffic. Existing firewall-manager coexistence beyond the
+  known preflight remains unverified.
 - **Credential storage:** no password-authenticated profiles in the first
   network milestone. Later use the desktop Secret Service and a protected
   Sentry handoff.

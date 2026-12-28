@@ -45,7 +45,8 @@ chronological record.
   user verified in the client VM that a second launch focuses the existing
   window instead of creating another instance. The repo includes
   `linux-client-gui/run_gui.sh` for starting with `.venv`.
-- Firewall work has a render-only connected-state nftables policy builder.
+- Firewall work includes an opt-in connected-state nftables policy wired to
+  managed Sentry and the safety-card Enable/Release buttons.
   The client VM validated the generated syntax, then applied it with a
   five-minute systemd rollback timer. While active, VPN egress succeeded with
   public IP `219.100.37.240`, and a request explicitly bound to underlay
@@ -61,17 +62,20 @@ chronological record.
   address-cleanup timing remains unresolved. A read-only offline preflight now
   refuses known nftables/UFW/firewalld/iptables state and inspection errors.
   Run it in the VM with
-  `sudo .venv/bin/python -m sentry.manual_firewall_preflight`. It is not wired
-  into Sentry and cannot claim compatibility with every firewall
-  implementation. The client VM preflight passed with all four known checks
-  clear. A source prototype combines preflight with nft syntax validation, a
-  journal, unique ownership-marker verification, and explicit release. Only
-  its read-only status check is wired into managed Sentry and the GUI. In the
-  client VM, the active VPN connection was reported with the Sentry firewall
-  inactive and no Sentry table present. Active-table reporting is still
-  covered by fake-runner tests only. Apply/release controls remain disabled,
-  and there is no watchdog, boot ordering, automatic rollback, or tunnel-loss
-  handling.
+  `sudo .venv/bin/python -m sentry.manual_firewall_preflight`. The managed
+  action path reruns this check before apply. It still cannot claim
+  compatibility with every firewall implementation. The client VM preflight
+  passed with all four known checks clear. The service now accepts fixed
+  enable/release actions, checks the active route, DNS, DHCP lease, VPN account,
+  relay, and interface state before applying, and deletes only its journaled
+  table. The first GUI-to-service VM test passed. Enable installed the table
+  for relay `219.100.37.118`, public egress through the tunnel returned
+  `219.100.37.240`, and the underlay-bound request on `enp0s8` timed out.
+  Release removed the table and the card returned to Inactive. This policy
+  affects locally generated and
+  received traffic for the whole computer. There is no boot ordering, catalog
+  bootstrap, or forwarded-traffic filtering. A service/process failure can
+  leave the table active for recovery after the managed service returns.
 - A combined read-only firewall preflight and syntax checker is available in
   source. In the client VM, use the current connected relay address:
 
@@ -125,6 +129,15 @@ chronological record.
   during DNS resolution, so a direct numeric-IP probe after disconnect remains
   useful. Automatic timer expiry, IPv6 behavior, boot lockdown, crash/reboot,
   and coexistence remain untested.
+- The first manual safety-card enable/release test succeeded, then the user
+  saw `QThread: Destroyed while thread '' is still running` and the GUI
+  aborted. Sentry's later status was inactive and the nftables table was
+  absent, confirming release had completed. The source now retains action
+  threads until Qt signals completion and briefly blocks window close if an
+  action is still running. Local full tests, Ruff, and configured mypy pass.
+  The user then tested the updated GUI in the client VM, reconnecting, enabling,
+  and releasing the firewall without another abort. The log reported successful
+  release and `sudo nft list tables` returned no tables.
 - The source now retains the DHCP/address cleanup detail in the disconnect
   status alongside route/DNS restoration, and the user confirmed the full
   cleanup detail in the VM GUI log.
@@ -148,9 +161,10 @@ chronological record.
   A user-run DNS query used `vpn_vpngate`, but DNS leak behavior and Sentry's
   independent query/egress verification remain unverified. Cleanup under
   failure injection and IPv6 routing/blocking remain unverified. A
-  connected-state firewall policy was manually tested in the client VM, but
-  startup lockdown, active firewall-manager coexistence, and firewall behavior
-  on disconnect, crash, or restart remain unimplemented or unverified. Keep
+  connected-state firewall policy was manually tested in the client VM,
+  including disconnect while active, but startup lockdown, active
+  firewall-manager coexistence, and firewall behavior on crash or restart
+  remain unimplemented or unverified. Keep
   the status text explicit about
   these limits. On the tested host, `ip -6 route` had only link-local routes
   and a public IPv6 route lookup returned unreachable. That is a host-specific
@@ -160,24 +174,20 @@ chronological record.
 
 ## Next work
 
-1. Add guarded Sentry apply/release actions for the connected-state policy.
-   Require validated connected tunnel, underlay, and relay state, preserve the
-   ownership journal, refuse unsafe preflight results, and ensure failures
-   leave an honest status. Keep the GUI controls disabled until this is
-   covered by fake-runner tests and a VM rollback/recovery test.
-2. Test active, inactive, and unknown status through the installed Sentry
-   service. The user confirmed inactive status in the VM. Active-table and
-   ownership mismatch reporting still need VM checks.
-3. Continue lifecycle tests for tunnel loss, DHCP renewal/rebind failure,
+1. Test active-table and ownership-mismatch status through the installed
+   service, then cover service failure and recovery. Keep the current
+   connected-state policy described as a manual whole-computer temporary
+   firewall, not boot-time lockdown.
+2. Continue lifecycle tests for tunnel loss, DHCP renewal/rebind failure,
    Sentry restart, and GUI/client crashes. Confirm exact route, DNS, address,
    and service recovery behavior.
-4. Evaluate IPv6 policy and firewall coexistence before startup lockdown.
+3. Evaluate IPv6 policy and firewall coexistence before startup lockdown.
    Existing user firewall rules must remain untouched, and whole-computer
    lockdown must be explicitly opt-in and recoverable.
-5. After lifecycle and protection behavior are validated, return to the
+4. After lifecycle and protection behavior are validated, return to the
    agreed Debian package goal. Do not treat the VM-only manual service unit as
    packaging work already completed.
-6. Observe routine SoftEther Server administration in the lab before choosing
+5. Observe routine SoftEther Server administration in the lab before choosing
    a scope for the separate future server-management UI.
 
 ## Development commands

@@ -191,6 +191,54 @@ class TestSentryRequest:
         assert result["code"] == "action_in_progress"
         state.receive.assert_called_once_with("get_status")  # type: ignore[attr-defined]
 
+    def test_firewall_actions_are_fixed_and_serialized(self):
+        state = MonitorState()
+        state.control_firewall = Mock(  # type: ignore[method-assign]
+            return_value={"ok": True, "action": "enable_firewall", "message": "enabled"}
+        )
+
+        response = request_response(encoded_request(type="enable_firewall"), state)
+
+        assert response["action_result"]["action"] == "enable_firewall"
+        assert response["firewall_status"] == "not_managed"
+        state.control_firewall.assert_called_once_with("enable_firewall")
+
+    def test_firewall_request_rejects_extra_fields(self):
+        response = request_response(
+            encoded_request(type="enable_firewall", interface="enp0s8")
+        )
+
+        assert response["type"] == "error"
+        assert response["code"] == "invalid_request"
+
+    def test_active_firewall_status_says_when_vpn_is_not_active(self):
+        manager = Mock()
+        manager.inspect_status.return_value = SimpleNamespace(
+            state="active", detail="The Sentry connected-state table is active."
+        )
+        state = MonitorState(firewall_manager=manager)
+
+        fields = state._firewall_status_fields()
+
+        assert fields["firewall_status"] == "active"
+        assert "ordinary traffic remains blocked until this table is released" in fields[
+            "firewall_detail"
+        ]
+        assert fields["firewall_release_available"] is True
+
+    def test_firewall_enable_fails_closed_without_managed_live_network(self):
+        manager = Mock()
+        manager.inspect_status.return_value = SimpleNamespace(
+            state="inactive", detail="No Sentry table is active."
+        )
+        state = MonitorState(firewall_manager=manager)
+
+        result = state.control_firewall("enable_firewall")
+
+        assert result["ok"] is False
+        assert result["code"] == "firewall_enable_failed"
+        manager.apply_connected_policy.assert_not_called()
+
     def test_same_user_check_fails_closed_when_peer_credentials_are_unavailable(self):
         handler = object.__new__(SentryRequestHandler)
         handler.request = Mock()
