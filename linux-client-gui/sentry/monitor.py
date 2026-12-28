@@ -58,7 +58,7 @@ MAX_RESPONSE_BYTES = 32768
 ALLOWED_MESSAGES = {"hello", "heartbeat", "get_status", "start_client", "stop_client"}
 CONNECTION_MESSAGES = {"connect_vpngate", "disconnect_vpngate"}
 LAB_MESSAGES = {"connect_lab", "disconnect_lab"}
-FIREWALL_MESSAGES = {"enable_firewall", "release_firewall"}
+FIREWALL_MESSAGES = {"enable_firewall", "release_firewall", "repair_firewall"}
 VPNGATE_PROFILE = "SoftEtherGUI"
 VPNGATE_NIC = "VPNGate"
 VPNGATE_PORTS = (443, 5555, 992)
@@ -222,6 +222,7 @@ class MonitorState:
                 ),
                 "firewall_enable_available": False,
                 "firewall_release_available": False,
+                "firewall_repair_available": False,
             }
         try:
             status = manager.inspect_status()
@@ -231,16 +232,23 @@ class MonitorState:
                 "firewall_detail": f"Firewall status is unknown because Sentry could not verify it: {exc}",
                 "firewall_enable_available": False,
                 "firewall_release_available": False,
+                "firewall_repair_available": False,
             }
         network = self.network_session.status if self.network_session is not None else None
         softether = self._softether_status_cache
-        can_enable = bool(
-            status.state == "inactive"
-            and network is not None
+        path_ready = bool(
+            network is not None
             and network.phase == "active"
             and network.route_status == "active"
             and network.dns_status == "active"
             and softether.get("vpn_connection") == "connected"
+        )
+        can_enable = bool(
+            status.state == "inactive"
+            and path_ready
+        )
+        can_repair = bool(
+            getattr(status, "repair_available", False) is True and path_ready
         )
         detail = status.detail
         if status.state == "active" and (
@@ -254,6 +262,7 @@ class MonitorState:
             "firewall_detail": detail,
             "firewall_enable_available": can_enable,
             "firewall_release_available": status.release_available,
+            "firewall_repair_available": can_repair,
         }
 
     def control_firewall(self, action: str) -> dict[str, object]:
@@ -287,6 +296,33 @@ class MonitorState:
                     if removed
                     else "The Sentry firewall table was already absent; its journal was cleared."
                 ),
+            }
+        if action == "repair_firewall":
+            try:
+                current = manager.inspect_status()
+                if not current.repair_available:
+                    raise RuntimeError("Sentry has no repairable missing firewall table.")
+                underlay, tunnel, relay, port = self._connected_firewall_parameters()
+                manager.repair_missing_table(
+                    underlay_interface=underlay,
+                    tunnel_interface=tunnel,
+                    relay_ip=relay,
+                    relay_port=port,
+                )
+            except Exception as exc:
+                self.log(f"Could not repair Sentry firewall table: {exc}", "ERROR")
+                return {
+                    "ok": False,
+                    "action": action,
+                    "code": "firewall_repair_failed",
+                    "message": "Sentry could not safely reapply the saved firewall policy.",
+                    "details": str(exc),
+                }
+            self.log("Reapplied the saved Sentry connected-state firewall policy.")
+            return {
+                "ok": True,
+                "action": action,
+                "message": "Sentry restored and verified the saved connected-state firewall policy.",
             }
         if action != "enable_firewall":
             return {

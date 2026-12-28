@@ -26,6 +26,7 @@ class SafetyDashboardTests(unittest.TestCase):
         firewall_actions = []
         panel.firewall_enable_requested.connect(lambda: firewall_actions.append("enable"))
         panel.firewall_release_requested.connect(lambda: firewall_actions.append("release"))
+        panel.firewall_repair_requested.connect(lambda: firewall_actions.append("repair"))
 
         self.assertEqual(actions, ["start", "stop"])
         self.assertEqual(panel.protection_value.text(), "Unavailable")
@@ -33,6 +34,7 @@ class SafetyDashboardTests(unittest.TestCase):
         self.assertEqual(panel.firewall_value.text(), "Not managed")
         self.assertFalse(panel.enable_firewall_button.isEnabled())
         self.assertFalse(panel.release_firewall_button.isEnabled())
+        self.assertFalse(panel.repair_firewall_button.isEnabled())
         self.assertIn("direct traffic may leave", panel.firewall_detail.text().lower())
         self.assertIn("Sentry", panel.enable_firewall_button.toolTip())
         panel.show_firewall_status(
@@ -56,10 +58,14 @@ class SafetyDashboardTests(unittest.TestCase):
         self.assertFalse(panel.enable_firewall_button.isEnabled())
         self.assertFalse(panel.release_firewall_button.isEnabled())
         panel.show_firewall_status(
-            "unknown", "Live rules differ from policy.", release_available=True
+            "unknown", "The table is missing.", release_available=True,
+            repair_available=True,
         )
         self.assertTrue(panel.release_firewall_button.isEnabled())
+        self.assertTrue(panel.repair_firewall_button.isEnabled())
+        panel.repair_firewall_button.click()
         self.assertEqual(panel.firewall_value.text(), "Unknown")
+        self.assertEqual(firewall_actions, ["enable", "release", "repair"])
         self.assertIn("#ffd166", panel.firewall_dot.styleSheet())
         self.assertIsInstance(panel.vpn_detail, QPlainTextEdit)
         self.assertTrue(panel.vpn_detail.isReadOnly())

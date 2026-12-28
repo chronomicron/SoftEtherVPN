@@ -22,8 +22,9 @@ from .firewall_policy import FirewallPolicyError, SENTRY_TABLE, connected_lockdo
 from .firewall_preflight import FirewallPreflightError, inspect_firewall_state
 
 NFT_COMMAND = "/usr/sbin/nft"
-JOURNAL_VERSION = 2
+JOURNAL_VERSION = 3
 LEGACY_JOURNAL_VERSION = 1
+PREVIOUS_JOURNAL_VERSION = 2
 OWNERSHIP_PREFIX = "SoftEther Sentry connected lockdown"
 _DIGEST_RE = re.compile(r"^[a-f0-9]{64}$")
 _OWNER_RE = re.compile(r"^SoftEther Sentry connected lockdown [a-f0-9]{32}$")
@@ -43,6 +44,10 @@ class FirewallRecord:
     rules_sha256: str
     ownership_comment: str
     effective_rules_sha256: str | None = None
+    underlay_interface: str | None = None
+    tunnel_interface: str | None = None
+    relay_ip: str | None = None
+    relay_port: int | None = None
 
 
 @dataclass(frozen=True)
@@ -52,6 +57,7 @@ class FirewallStatus:
     state: str
     detail: str
     release_available: bool = False
+    repair_available: bool = False
 
 
 class FirewallJournal:
@@ -77,7 +83,9 @@ class FirewallJournal:
             if (
                 not isinstance(version, int)
                 or isinstance(version, bool)
-                or version not in {LEGACY_JOURNAL_VERSION, JOURNAL_VERSION}
+                or version not in {
+                    LEGACY_JOURNAL_VERSION, PREVIOUS_JOURNAL_VERSION, JOURNAL_VERSION
+                }
             ):
                 raise ValueError("unsupported journal format")
             state = value.get("state")
@@ -100,7 +108,36 @@ class FirewallJournal:
                 raise ValueError("journal effective-rules digest is invalid")
             if version == LEGACY_JOURNAL_VERSION:
                 effective_digest = None
-            return FirewallRecord(state, digest, ownership_comment, effective_digest)
+            policy = value.get("policy")
+            if policy is not None:
+                if not isinstance(policy, dict) or set(policy) != {
+                    "underlay_interface", "tunnel_interface", "relay_ip", "relay_port"
+                }:
+                    raise ValueError("journal policy parameters are malformed")
+                underlay = policy["underlay_interface"]
+                tunnel = policy["tunnel_interface"]
+                relay = policy["relay_ip"]
+                port = policy["relay_port"]
+                if (
+                    not all(isinstance(item, str) for item in (underlay, tunnel, relay))
+                    or not isinstance(port, int)
+                    or isinstance(port, bool)
+                ):
+                    raise ValueError("journal policy parameters have invalid types")
+                connected_lockdown_rules(
+                    underlay_interface=underlay,
+                    tunnel_interface=tunnel,
+                    relay_ip=relay,
+                    relay_port=port,
+                    ownership_comment=ownership_comment,
+                )
+            return FirewallRecord(
+                state, digest, ownership_comment, effective_digest,
+                policy["underlay_interface"] if policy is not None else None,
+                policy["tunnel_interface"] if policy is not None else None,
+                policy["relay_ip"] if policy is not None else None,
+                policy["relay_port"] if policy is not None else None,
+            )
         except (TypeError, ValueError, json.JSONDecodeError) as exc:
             raise FirewallManagerError(
                 "journal_invalid", f"Firewall journal is invalid: {exc}"
@@ -115,6 +152,29 @@ class FirewallJournal:
             or _DIGEST_RE.fullmatch(record.effective_rules_sha256) is None
         ):
             raise FirewallManagerError("journal_invalid", "Firewall journal record is invalid.")
+        policy_values = (
+            record.underlay_interface, record.tunnel_interface,
+            record.relay_ip, record.relay_port,
+        )
+        if any(value is not None for value in policy_values):
+            if (
+                not isinstance(record.underlay_interface, str)
+                or not isinstance(record.tunnel_interface, str)
+                or not isinstance(record.relay_ip, str)
+                or not isinstance(record.relay_port, int)
+                or isinstance(record.relay_port, bool)
+            ):
+                raise FirewallManagerError("journal_invalid", "Firewall policy parameters are invalid.")
+            try:
+                connected_lockdown_rules(
+                    underlay_interface=record.underlay_interface,
+                    tunnel_interface=record.tunnel_interface,
+                    relay_ip=record.relay_ip,
+                    relay_port=record.relay_port,
+                    ownership_comment=record.ownership_comment,
+                )
+            except FirewallPolicyError as exc:
+                raise FirewallManagerError("journal_invalid", str(exc)) from exc
         temporary: Path | None = None
         try:
             self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -131,6 +191,16 @@ class FirewallJournal:
                         "rules_sha256": record.rules_sha256,
                         "ownership_comment": record.ownership_comment,
                         "effective_rules_sha256": record.effective_rules_sha256,
+                        "policy": (
+                            {
+                                "underlay_interface": record.underlay_interface,
+                                "tunnel_interface": record.tunnel_interface,
+                                "relay_ip": record.relay_ip,
+                                "relay_port": record.relay_port,
+                            }
+                            if all(value is not None for value in policy_values)
+                            else None
+                        ),
                     },
                     output,
                     sort_keys=True,
@@ -268,7 +338,10 @@ class FirewallTableManager:
 
         digest = hashlib.sha256(rules.encode("utf-8")).hexdigest()
         effective_digest = _rules_digest(rules)
-        applying = FirewallRecord("applying", digest, ownership_comment, effective_digest)
+        applying = FirewallRecord(
+            "applying", digest, ownership_comment, effective_digest,
+            underlay_interface, tunnel_interface, relay_ip, relay_port,
+        )
         try:
             self._run_nft(("--check", "--file", "-"), rules, "syntax_check_failed")
             self.journal.save(applying)
@@ -295,11 +368,89 @@ class FirewallTableManager:
                     "The owned table and applying journal were retained for fail-closed recovery. "
                     "Firewall status is unknown and Release remains available if ownership matches.",
                 )
-            record = FirewallRecord("active", digest, ownership_comment, effective_digest)
+            record = FirewallRecord(
+                "active", digest, ownership_comment, effective_digest,
+                underlay_interface, tunnel_interface, relay_ip, relay_port,
+            )
             self.journal.save(record)
             return record
         except FirewallManagerError:
             raise
+
+    def repair_missing_table(
+        self,
+        *,
+        underlay_interface: str,
+        tunnel_interface: str,
+        relay_ip: str,
+        relay_port: int,
+    ) -> FirewallRecord:
+        """Reapply only the previously journaled policy after its table vanished."""
+        record = self.journal.load()
+        if record is None:
+            raise FirewallManagerError("journal_missing", "No Sentry firewall journal exists.")
+        if record.underlay_interface is None:
+            raise FirewallManagerError(
+                "repair_parameters_missing", "This firewall journal has no saved policy parameters."
+            )
+        requested = (underlay_interface, tunnel_interface, relay_ip, relay_port)
+        saved = (
+            record.underlay_interface, record.tunnel_interface,
+            record.relay_ip, record.relay_port,
+        )
+        if requested != saved:
+            raise FirewallManagerError(
+                "repair_path_changed", "The active VPN path differs from the saved firewall policy."
+            )
+        present, comment = self._table()
+        if present:
+            if comment == record.ownership_comment:
+                return self.recover()
+            raise FirewallManagerError(
+                "table_conflict", "A table exists with the Sentry name but a different owner."
+            )
+        try:
+            self.preflight()
+        except FirewallPreflightError as exc:
+            raise FirewallManagerError("preflight_refused", str(exc)) from exc
+        try:
+            rules = connected_lockdown_rules(
+                underlay_interface=underlay_interface,
+                tunnel_interface=tunnel_interface,
+                relay_ip=relay_ip,
+                relay_port=relay_port,
+                ownership_comment=record.ownership_comment,
+            )
+        except FirewallPolicyError as exc:
+            raise FirewallManagerError("invalid_policy", str(exc)) from exc
+        if record.effective_rules_sha256 != _rules_digest(rules):
+            raise FirewallManagerError(
+                "repair_policy_changed", "The saved policy fingerprint does not match the current rules."
+            )
+        try:
+            self._run_nft(("--check", "--file", "-"), rules, "syntax_check_failed")
+            applying = FirewallRecord(
+                "applying", record.rules_sha256, record.ownership_comment,
+                record.effective_rules_sha256, *requested,
+            )
+            self.journal.save(applying)
+            self._run_nft(("--file", "-"), rules, "apply_failed")
+            if not self._table_is_owned(record.ownership_comment):
+                raise FirewallManagerError(
+                    "ownership_verify_failed", "The repaired Sentry firewall table was not found."
+                )
+            if self._effective_rules_digest() != record.effective_rules_sha256:
+                raise FirewallManagerError(
+                    "rules_verify_failed", "The repaired live rules do not match the saved policy."
+                )
+        except FirewallManagerError:
+            raise
+        active = FirewallRecord(
+            "active", record.rules_sha256, record.ownership_comment,
+            record.effective_rules_sha256, *requested,
+        )
+        self.journal.save(active)
+        return active
 
     def recover(self) -> FirewallRecord:
         """Verify an existing journal and table without applying or deleting rules."""
@@ -327,7 +478,8 @@ class FirewallTableManager:
             )
         active = FirewallRecord(
             "active", record.rules_sha256, record.ownership_comment,
-            record.effective_rules_sha256,
+            record.effective_rules_sha256, record.underlay_interface,
+            record.tunnel_interface, record.relay_ip, record.relay_port,
         )
         if record.state != "active":
             self.journal.save(active)
@@ -378,6 +530,7 @@ class FirewallTableManager:
                 "unknown",
                 "Firewall status is unknown. The Sentry journal exists, but its firewall table is missing. Release is available to clear the stale journal.",
                 True,
+                record.underlay_interface is not None,
             )
         if comment != record.ownership_comment:
             return FirewallStatus(

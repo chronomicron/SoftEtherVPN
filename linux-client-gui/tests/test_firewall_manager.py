@@ -105,6 +105,10 @@ def test_apply_checks_and_loads_fixed_policy_then_records_owner(tmp_path):
         ("/usr/sbin/nft", "--file", "-"),
     ]
     assert journal.load() == record
+    assert record.underlay_interface == "enp0s8"
+    assert record.tunnel_interface == "vpn_vpngate"
+    assert record.relay_ip == "219.100.37.118"
+    assert record.relay_port == 443
 
 
 def test_inspect_status_reports_inactive_and_possible_direct_egress_without_writes(tmp_path):
@@ -311,6 +315,40 @@ def test_recover_verifies_owned_table_and_promotes_applying_record(tmp_path):
         "active", active.rules_sha256, active.ownership_comment, active.effective_rules_sha256
     )
     assert journal.load() == recovered
+
+
+def test_missing_owned_table_can_be_repaired_from_matching_saved_policy(tmp_path):
+    runner = FakeNftRunner()
+    manager, journal = make_manager(tmp_path, runner)
+    original = manager.apply_connected_policy(**apply_args())
+    runner.table_comment = None
+    runner.table_rules = None
+
+    status = manager.inspect_status()
+    assert status.state == "unknown"
+    assert status.release_available is True
+    assert status.repair_available is True
+
+    repaired = manager.repair_missing_table(**apply_args())
+
+    assert repaired.state == "active"
+    assert repaired.ownership_comment == original.ownership_comment
+    assert manager.inspect_status().state == "active"
+    assert journal.load() == repaired
+
+
+def test_missing_table_repair_refuses_changed_vpn_path(tmp_path):
+    runner = FakeNftRunner()
+    manager, _journal = make_manager(tmp_path, runner)
+    manager.apply_connected_policy(**apply_args())
+    runner.table_comment = None
+    runner.table_rules = None
+
+    with pytest.raises(FirewallManagerError) as error:
+        manager.repair_missing_table(**{**apply_args(), "underlay_interface": "enp0s9"})
+
+    assert error.value.code == "repair_path_changed"
+    assert runner.table_comment is None
 
 
 def test_crash_before_nft_apply_leaves_releasable_stale_journal(tmp_path):

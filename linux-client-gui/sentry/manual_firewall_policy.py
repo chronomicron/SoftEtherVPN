@@ -19,6 +19,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tunnel", required=True, help="Connected VPN interface name")
     parser.add_argument("--relay", required=True, help="Connected VPN relay IPv4 address")
     parser.add_argument("--port", required=True, type=int, help="SoftEther TCP port")
+    parser.add_argument(
+        "--ownership-comment",
+        default="SoftEther Sentry connected lockdown test",
+        help="Optional exact owner marker for a controlled recovery test",
+    )
     args = parser.parse_args(argv)
     try:
         sys.stdout.write(
@@ -27,6 +32,7 @@ def main(argv: list[str] | None = None) -> int:
                 tunnel_interface=args.tunnel,
                 relay_ip=args.relay,
                 relay_port=args.port,
+                ownership_comment=args.ownership_comment,
             )
         )
     except FirewallPolicyError as exc:

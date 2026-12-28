@@ -461,6 +461,7 @@ class ServerBrowser(QMainWindow):
         panel.stop_service_requested.connect(self._confirm_stop_softether_service)
         panel.firewall_enable_requested.connect(self._enable_connected_firewall)
         panel.firewall_release_requested.connect(self._release_connected_firewall)
+        panel.firewall_repair_requested.connect(self._repair_connected_firewall)
         for name in (
             "sentry_value", "sentry_detail", "sentry_dot",
             "vpn_value", "vpn_detail", "vpn_dot",
@@ -534,6 +535,7 @@ class ServerBrowser(QMainWindow):
             str(status.get("firewall_detail", "Firewall status is unknown.")),
             enable_available=status.get("firewall_enable_available") is True,
             release_available=status.get("firewall_release_available") is True,
+            repair_available=status.get("firewall_repair_available") is True,
             pending=self._firewall_action_pending,
         )
         self._debug_log(
@@ -832,6 +834,11 @@ class ServerBrowser(QMainWindow):
             return
         self._request_firewall_action("release_firewall")
 
+    def _repair_connected_firewall(self) -> None:
+        if not self.connection_prompts.confirm_repair_firewall():
+            return
+        self._request_firewall_action("repair_firewall")
+
     def _request_firewall_action(self, action: str) -> None:
         if self.sentry_controller.busy or self._firewall_action_pending:
             self.connection_prompts.show_action_in_progress(
@@ -847,6 +854,8 @@ class ServerBrowser(QMainWindow):
         self._append_log(
             "Requesting Sentry to enable the connected-state firewall."
             if action == "enable_firewall"
+            else "Requesting Sentry to reapply its saved firewall policy."
+            if action == "repair_firewall"
             else "Requesting Sentry to release its owned firewall table."
         )
         if not self.sentry_controller.request(action, timeout_seconds=30.0):
@@ -870,6 +879,7 @@ class ServerBrowser(QMainWindow):
             detail,
             enable_available=response.get("firewall_enable_available") is True,
             release_available=response.get("firewall_release_available") is True,
+            repair_available=response.get("firewall_repair_available") is True,
         )
         verb = "completed" if ok else "failed"
         level = "INFO" if ok else "ERROR"

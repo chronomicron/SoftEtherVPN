@@ -59,6 +59,16 @@ class ConnectionPrompts:
         )
         return answer == QMessageBox.StandardButton.Yes
 
+    def confirm_repair_firewall(self) -> bool:
+        answer = QMessageBox.warning(
+            self.parent,
+            "Repair Sentry firewall?",
+            "Sentry will reapply its saved connected-state policy only if the active VPN path still matches. Other firewall tables are not changed.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        return answer == QMessageBox.StandardButton.Yes
+
     def review_certificate(
         self, server: Server, result: dict[str, object]
     ) -> tuple[bool, str, int]:

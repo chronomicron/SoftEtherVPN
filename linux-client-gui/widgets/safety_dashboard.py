@@ -66,6 +66,7 @@ class SafetyDashboard(QFrame):
     stop_service_requested = Signal()
     firewall_enable_requested = Signal()
     firewall_release_requested = Signal()
+    firewall_repair_requested = Signal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -139,9 +140,17 @@ class SafetyDashboard(QFrame):
         self.release_firewall_button.setObjectName("firewallControlButton")
         self.release_firewall_button.setToolTip("Remove only the Sentry-owned firewall table.")
         self.release_firewall_button.setEnabled(False)
+        self.repair_firewall_button = QPushButton("Repair")
+        self.repair_firewall_button.setObjectName("firewallControlButton")
+        self.repair_firewall_button.setToolTip(
+            "Reapply the saved policy only after Sentry verifies the connected VPN path."
+        )
+        self.repair_firewall_button.setEnabled(False)
         self.enable_firewall_button.clicked.connect(self.firewall_enable_requested)
         self.release_firewall_button.clicked.connect(self.firewall_release_requested)
+        self.repair_firewall_button.clicked.connect(self.firewall_repair_requested)
         firewall_actions.addWidget(self.enable_firewall_button)
+        firewall_actions.addWidget(self.repair_firewall_button)
         firewall_actions.addWidget(self.release_firewall_button)
         firewall_layout.addLayout(firewall_actions)
         layout.addLayout(cards)
@@ -169,6 +178,7 @@ class SafetyDashboard(QFrame):
         *,
         enable_available: bool = False,
         release_available: bool = False,
+        repair_available: bool = False,
         pending: bool = False,
     ) -> None:
         """Show Sentry's observed table state without inferring packet visibility."""
@@ -184,8 +194,10 @@ class SafetyDashboard(QFrame):
         self.firewall_dot.setStyleSheet(f"color: {color}; font-size: 13pt;")
         self.enable_firewall_button.setEnabled(enable_available and not pending)
         self.release_firewall_button.setEnabled(release_available and not pending)
+        self.repair_firewall_button.setEnabled(repair_available and not pending)
         self.enable_firewall_button.setText("Enabling…" if pending and status != "active" else "Enable")
         self.release_firewall_button.setText("Releasing…" if pending and release_available else "Release")
+        self.repair_firewall_button.setText("Repairing…" if pending and repair_available else "Repair")
         self.enable_firewall_button.setToolTip(
             "Enable only after Sentry verifies the live VPN path."
             if enable_available
@@ -195,6 +207,11 @@ class SafetyDashboard(QFrame):
             "Remove a table with the matching Sentry ownership marker, or clear its stale journal if the table is already absent."
             if release_available
             else "Release is available only when Sentry verifies a matching owned firewall table."
+        )
+        self.repair_firewall_button.setToolTip(
+            "Reapply the saved policy after verifying the live VPN path."
+            if repair_available
+            else "Repair is available only when the Sentry table is missing and the VPN path is verified."
         )
 
     @staticmethod
