@@ -243,6 +243,13 @@ class IPv4RouteManager:
                 f"{tunnel_route.interface} via {tunnel_route.gateway}.",
             )
 
+    def journaled_routes_present(self) -> bool:
+        """Verify every route in the durable guard journal is live and owned."""
+        routes = self.journal.load()
+        if routes is None:
+            return False
+        return all(self._route_is_owned(route) for route in routes)
+
     def _lookup(self, address: str):
         result = self._run(
             [self.ip_command, "-j", "-4", "route", "get", address],

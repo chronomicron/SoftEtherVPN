@@ -84,5 +84,12 @@ class SystemNetworkConfigurator:
         except RouteManagerError as exc:
             raise NetworkConfiguratorError(f"VPN route cleanup failed: {exc}") from exc
 
+    def routes_present(self) -> bool:
+        """Check actual journaled routes, distinct from journal existence."""
+        try:
+            return self.routes.journaled_routes_present()
+        except RouteManagerError as exc:
+            raise NetworkConfiguratorError(f"Could not verify journaled VPN routes: {exc}") from exc
+
 
 __all__ = ["NetworkConfiguratorError", "SystemNetworkConfigurator"]

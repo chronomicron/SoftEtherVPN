@@ -415,11 +415,33 @@ class DhcpNetworkSession:
         self.relay_ip = None
         self._cleanup_phase = None
         self._cleanup_detail = ""
-        guarded = self.network_configurator is not None and self.network_configurator.guarded
+        configurator = self.network_configurator
+        guarded = configurator is not None and configurator.guarded
+        route_status = "guarded" if guarded else "not_managed"
+        if configurator is not None and guarded and phase == "vpn_lost":
+            try:
+                if not configurator.routes_present():
+                    route_status = "unknown"
+                    detail = (
+                        "SoftEther VPN session was lost; the journaled adapter address was removed. "
+                        "Sentry's route journal remains, but the VPN routes are not all present. "
+                        "Direct traffic may use the underlay unless the Sentry firewall is active. "
+                        "Use Disconnect to restore network settings."
+                    )
+            except NetworkConfiguratorError as exc:
+                route_status = "unknown"
+                detail = (
+                    "SoftEther VPN session was lost; the journaled adapter address was removed. "
+                    f"Sentry could not verify the VPN route guard: {exc} "
+                    "Direct traffic may use the underlay unless the Sentry firewall is active. "
+                    "Use Disconnect to restore network settings."
+                )
+        elif guarded:
+            detail = f"{detail} VPN route/DNS guard remains journaled; use Disconnect to restore it."
         self._status = DhcpSessionStatus(
             "guarded" if guarded else phase,
-            detail=(f"{detail} VPN route/DNS guard remains active; use Disconnect to restore it." if guarded else detail),
-            route_status="guarded" if guarded else "not_managed",
+            detail=detail,
+            route_status=route_status,
             dns_status="guarded" if guarded else "not_managed",
         )
         return self._status

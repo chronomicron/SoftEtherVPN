@@ -237,6 +237,18 @@ chronological record.
    tested failure and recovery story. Keep future server-management UI
    exploration separate.
 
+## Current tunnel-loss test finding
+
+An external `AccountDisconnect` test in the client VM confirmed that the
+connected firewall blocked direct underlay egress. The VPN adapter address
+disappeared, `ip -4 route show proto 200` was empty, and public traffic selected
+`enp0s8`, while Sentry still described its journaled route/DNS guard as
+retained. Source status now verifies journaled routes and marks routing unknown
+when they are absent or cannot be inspected. The client-VM retest showed this
+warning, confirmed the firewall remained active, then used Stop and Release to
+restore normal networking. The rollback timer was stopped. The next lifecycle
+area is DHCP renewal and rebind.
+
 ## Development commands
 
 From `linux-client-gui/`:

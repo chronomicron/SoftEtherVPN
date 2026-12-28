@@ -92,7 +92,15 @@ next. Do not test the experimental firewall on the daily-use host.
    GUI Disconnect test passed with the firewall active. The tunnel address,
    Sentry routes, and VPN DNS were removed while direct egress remained
    blocked. Release removed the table, and a direct numeric-IP request then
-   returned HTTP 301.
+   returned HTTP 301. An unexpected external `AccountDisconnect` also kept
+   direct underlay egress blocked while the table was active. However, the
+   client's `ip -4 route show proto 200` was empty and the public-IP route
+   lookup selected the underlay before Sentry cleanup. The journal remained,
+   but the live VPN route guard was absent. Source status now checks the
+   journaled routes and reports route status as unknown if they are missing or
+   cannot be verified. The client-VM retest showed the updated tunnel-loss
+   warning, kept the firewall active, then restored networking after Stop and
+   Release.
 5. **Test underlay changes and packet visibility.** Verify behavior when the
    host switches physical interfaces. The current rules bind to the interface
    selected at apply time and should fail closed if it disappears. Use

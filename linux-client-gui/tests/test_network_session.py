@@ -80,8 +80,9 @@ def make_session(lifecycle=None, manager=None):
 
 
 class FakeNetworkConfigurator:
-    def __init__(self, *, guarded=False):
+    def __init__(self, *, guarded=False, routes_present=True):
         self._guarded = guarded
+        self._routes_present = routes_present
         self.applied = []
         self.releases = 0
         self.apply_error = None
@@ -89,6 +90,9 @@ class FakeNetworkConfigurator:
     @property
     def guarded(self):
         return self._guarded
+
+    def routes_present(self):
+        return self._routes_present
 
     def apply(self, **kwargs):
         self.applied.append(kwargs)
@@ -179,6 +183,25 @@ def test_startup_retains_a_durable_route_dns_guard_until_explicit_stop():
     assert release.route_status == release.dns_status == "restored"
     assert "Previous VPN route or DNS settings remain installed" not in release.detail
     assert configurator.releases == 1
+
+
+def test_tunnel_loss_reports_missing_live_routes_despite_durable_journal():
+    configurator = FakeNetworkConfigurator(routes_present=False)
+    lifecycle = FakeLifecycle()
+    session = DhcpNetworkSession(
+        FakeAddressManager(), lambda _interface, _relay: lifecycle,
+        network_configurator=configurator,
+    )
+    session.recover()
+    session.start("vpn_vpngate", RELAY)
+
+    status = session.vpn_lost()
+
+    assert status.phase == "guarded"
+    assert status.route_status == "unknown"
+    assert status.dns_status == "guarded"
+    assert "VPN routes are not all present" in status.detail
+    assert "unless the Sentry firewall is active" in status.detail
 
 
 def test_service_shutdown_removes_address_but_retains_route_dns_guard():

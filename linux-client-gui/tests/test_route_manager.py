@@ -120,6 +120,18 @@ def test_apply_and_recover_only_the_three_owned_routes(tmp_path):
     assert delete_destinations == ["128.0.0.0/1", "0.0.0.0/1", "219.100.37.104/32"]
 
 
+def test_journaled_routes_present_checks_live_owned_routes(tmp_path):
+    manager, fake_ip = make_manager(tmp_path)
+    manager.apply_for_tunnel(**plan_args())
+
+    assert manager.journaled_routes_present() is True
+
+    fake_ip.routes.pop("0.0.0.0/1")
+
+    assert manager.journaled_routes_present() is False
+    assert manager.journal.load() is not None
+
+
 def test_on_link_relay_route_is_added_without_gateway(tmp_path):
     manager, fake_ip = make_manager(tmp_path, FakeIp(gateway=None))
 

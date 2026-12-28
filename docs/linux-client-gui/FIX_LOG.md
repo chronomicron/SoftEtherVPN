@@ -1165,3 +1165,28 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
   stopped after release.
 - This completed the firewall Disconnect/Release check. Next test unexpected
   tunnel loss and DHCP renewal/rebind behavior.
+
+## 2026-12-28 — Report missing routes after unexpected tunnel loss
+
+- The client VM test externally disconnected `SoftEtherGUI` while the
+  connected-state firewall was active. The direct underlay-bound HTTPS probe
+  timed out, confirming that the firewall blocked egress. The VPN adapter
+  address disappeared and `ip -4 route show proto 200` returned no entries,
+  while `ip route get 1.1.1.1` selected `enp0s8`. The Sentry route journal and
+  VPN DNS settings remained until explicit Sentry cleanup.
+- This exposed a status mismatch. A journaled route plan was treated as an
+  active route guard even after the kernel routes were gone. Source status now
+  verifies journaled routes on tunnel loss and marks route status unknown when
+  the routes are absent or cannot be verified. DNS remains separately guarded
+  until cleanup. The status change requires client-VM validation.
+- Sentry cleanup reported the VPN account was already disconnected, restored
+  DNS/routes, and retained the firewall until Release. Release removed the
+  table and direct numeric-IP egress resumed. Stop the five-minute rollback
+  timer after checking whether it is still pending.
+- After installing the route-verification change, the client-VM retest logged
+  that the journal remained but the VPN routes were absent, and warned that
+  direct traffic could use the underlay unless the firewall was active. The
+  firewall remained active after external disconnect. GUI Stop performed
+  cleanup, and GUI Release removed the firewall table. The rollback timer was
+  stopped. This validates the tunnel-loss status correction and firewall
+  retention through the observed Stop/Release path.

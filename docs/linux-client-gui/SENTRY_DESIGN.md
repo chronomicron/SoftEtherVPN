@@ -411,6 +411,14 @@ not remove unrelated users or files.
   IPv4 route, and per-link DNS stages with separate journals. Route/DNS use is
   not host-validated yet. Keep it behind the managed system socket, test it in
   an isolated environment, and retain the route/DNS guard after tunnel loss.
+  A retained journal alone does not prove that kernel routes still exist.
+  Sentry status verifies journaled routes after unexpected tunnel loss and
+  reports routing as unknown if they are absent or cannot be inspected. The
+  client-VM test found that SoftEther can remove protocol-200 routes while the
+  DNS settings and Sentry journal remain. The client-VM retest confirmed that
+  status reports the missing routes and warns that direct traffic may use the
+  underlay unless the connected firewall is active. The firewall remained
+  active through tunnel loss and was explicitly released after service Stop.
   Connected-state firewall actions use this same managed service boundary.
 - **Firewall:** the managed Sentry source now exposes fixed connected-state
   Enable and Release actions. Enable derives interfaces and relay details from
