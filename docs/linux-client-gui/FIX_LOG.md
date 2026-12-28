@@ -1154,3 +1154,14 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
   disconnected. That condition is now treated as an idempotent successful
   disconnect when Sentry cleanup also succeeds. Cleanup status no longer
   carries the stale restart-guard warning after restoration.
+
+## 2026-12-28 — Verify normal disconnect with the firewall active
+
+- In the client VM, GUI Disconnect removed the tunnel address, Sentry-owned
+  routes, and VPN-link DNS. The firewall table remained active and a direct
+  underlay-bound request timed out.
+- GUI Release removed the table. `nft list table` then reported it absent, and
+  a direct numeric-IP request returned HTTP 301. The rollback timer was
+  stopped after release.
+- This completed the firewall Disconnect/Release check. Next test unexpected
+  tunnel loss and DHCP renewal/rebind behavior.

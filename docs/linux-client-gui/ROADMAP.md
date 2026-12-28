@@ -88,7 +88,11 @@ next. Do not test the experimental firewall on the daily-use host.
    that Stop path. Source recovery treats the exact `ip`-reported missing
    adapter as already free of the journaled address. A post-fix cleanup
    restored the underlay route and normal DNS. SoftEther error 37 for an
-   already-disconnected account is an idempotent success.
+   already-disconnected account is an idempotent success. A separate normal
+   GUI Disconnect test passed with the firewall active. The tunnel address,
+   Sentry routes, and VPN DNS were removed while direct egress remained
+   blocked. Release removed the table, and a direct numeric-IP request then
+   returned HTTP 301.
 5. **Test underlay changes and packet visibility.** Verify behavior when the
    host switches physical interfaces. The current rules bind to the interface
    selected at apply time and should fail closed if it disappears. Use

@@ -315,11 +315,14 @@ client-VM SIGKILL/restart check passed: the table survived the Sentry process
 kill and systemd restart, with direct underlay traffic still blocked. After
 restart the SoftEther Client service was already stopped, so the user used
 Stop instead of GUI Disconnect. Route/DNS state was restored, then Release
-removed the table and direct egress resumed. A separate client-VM test
-left the policy table in place for five minutes; the systemd rollback service
-ran successfully, deleted the table, and
-VPN egress continued afterward. This validates that temporary test timer on
-that VM. The policy does not permit catalog fetching and does not cover
+removed the table and direct egress resumed. A normal GUI Disconnect test
+with the VPN Client running also passed: the tunnel address, Sentry routes,
+and VPN DNS were removed while the table continued blocking direct egress.
+Release removed the table, and a numeric-IP request then returned HTTP 301. A
+separate client-VM test left the policy table in place for five minutes; the
+systemd rollback service ran successfully, deleted the table, and VPN egress
+continued afterward. This validates that temporary test timer on that VM. The
+policy does not permit catalog fetching and does not cover
 boot-time lockdown. Any future apply path still needs explicit ownership,
 coexistence, failure, and recovery behavior.
 

@@ -220,8 +220,10 @@ chronological record.
    stayed blocked. The SoftEther Client service was stopped after restart, so
    the user used Stop instead of the unavailable Disconnect action. Sentry
    restored route/DNS state, and Release restored direct egress. The test
-   script now allows that Stop path. Next test tunnel loss and DHCP
-   renewal/rebind behavior.
+   script now allows that Stop path. A normal GUI Disconnect test also passed
+   with the firewall active. Address, Sentry routes, and VPN DNS were removed,
+   underlay egress stayed blocked, and direct numeric-IP egress resumed after
+   Release. Next test tunnel loss and DHCP renewal/rebind behavior.
 2. Revisit UDP narrowing after identifying a supported way to constrain the
    negotiated acceleration endpoint or disable acceleration. Until then,
    document that any UDP port to the selected relay is allowed.
