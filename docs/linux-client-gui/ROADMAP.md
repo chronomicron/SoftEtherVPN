@@ -42,7 +42,52 @@ The installed Sentry privilege and lifecycle design is documented in [SENTRY_DES
 - **Still outstanding:** route/DNS cleanup under failure injection, independent Sentry DNS and egress verification, IPv6 behavior, firewall lockdown, a distributable managed-Sentry package, and kill-switch behavior. Basic route selection, VPN-link DNS, public IPv4 egress, and orderly cleanup have now been observed on the host and in the client VM. Target-system sandbox and broader lifecycle validation remain.
 - **Done (design):** [Sentry installed-service design](SENTRY_DESIGN.md), including the one-time installation authorization goal and the unresolved SoftEther management-password boundary. The service has manual development installs on the host and in the client VM; no distributable package exists.
 
-## Next: validate lifecycle recovery and protection boundaries
+## Next: harden the connected-state firewall one change at a time
+
+Keep this work in the client VM with a rollback timer for every test that loads
+rules. Each numbered item should be reviewed and tested before starting the
+next. Do not test the experimental firewall on the daily-use host.
+
+1. **Done (source and client-VM test): Narrow tunnel ingress.** The source now
+   accepts established/related traffic and IPv6 neighbor discovery on the
+   tunnel, drops invalid conntrack-state packets, and no longer accepts every
+   new inbound tunnel connection. With the policy active, the user confirmed
+   VPN routing and DNS, then disconnected and reconnected the same VPN Gate
+   relay. Sentry acquired a new `10.240.222.78/16` lease and restored VPN
+   routing and DNS. Release removed the table. The built-in DHCP client uses
+   `AF_PACKET`; the successful reconnect is the live check that acquisition
+   still works with this rule set. Renewal while the table is active remains
+   untested.
+2. **Narrow relay UDP.** Capture SoftEther UDP acceleration on the lab VM to
+   identify its actual peer and port behavior. Then restrict the allowance or
+   disable acceleration for the managed profile. Test reconnect and normal
+   traffic before accepting the change.
+3. **Verify the effective ruleset.** Have firewall status inspect the table's
+   chains, hooks, priorities, drop policies, and required rules in addition to
+   its ownership marker. Corrupt or remove one rule in a disposable test and
+   confirm status becomes unknown. Keep release limited to the exact
+   Sentry-owned table.
+4. **Define forwarding and lifecycle behavior.** Decide whether the connected
+   policy should block all forwarded traffic or allow selected paths. Test the
+   impact on the VM and local services. Define what Disconnect and Stop do
+   while the firewall is active, make the retained-block state obvious in the
+   dashboard/tray, and provide a clear recovery path. Exercise a crash between
+   journal creation and apply, then a Sentry restart.
+5. **Test underlay changes and packet visibility.** Verify behavior when the
+   host switches physical interfaces. The current rules bind to the interface
+   selected at apply time and should fail closed if it disappears. Use
+   VirtualBox NIC capture where available to check packets from outside the
+   client, including IPv6 with a working lab default route.
+6. **Prepare for product boundaries.** Keep VM Lab Debug and route/DNS test
+   switches out of packaged builds. Make firewall preflight behavior clear
+   when optional inspection tools are absent. Stabilize the asynchronous
+   single-instance test if its occasional failure is reproducible.
+7. **Refactor after policy behavior settles.** Split firewall control and
+   fixed lab actions from the growing monitor module, with protocol and
+   lifecycle tests for each. Packaging and lock-before-connect work follow
+   after the connected policy has a tested failure and recovery story.
+
+## Lifecycle and protection notes
 
 - **Done (verified in client VM):** a lab-only environment switch can turn
   off Sentry-managed IPv4 routes and VPN-link DNS while retaining DHCP/address
@@ -54,17 +99,17 @@ The installed Sentry privilege and lifecycle design is documented in [SENTRY_DES
   resolver scope. This proves the route/DNS test switch behavior; it is not a
   firewall test. The normal routed mode must be restored before ordinary VPN
   use.
-- **In progress:** per-user single-instance startup now uses a local activation
-  socket so a second launch should bring the existing GUI forward. The
-  restricted development environment cannot bind the activation socket, so
-  its integration tests are skipped there. Verify launch/raise behavior in the
-  client VM before calling this complete.
-- **In progress:** a render-only connected-state nftables policy builder now
-  produces a separate default-drop Sentry table. It allows loopback, the VPN
-  interface, the selected relay, and underlay DHCP. It does not load rules,
-  permit catalog fetching, or implement boot lockdown. The first VM syntax
-  check found and drove a fix for an invalid UDP match. Re-run `nft --check`
-  on the corrected file before designing a watchdog-backed apply/rollback path.
+- **Done (source, tests, and client-VM check):** per-user single-instance
+  startup uses a local activation socket. A second launch focuses the existing
+  window in the client VM. The restricted development environment cannot bind
+  the activation socket, so its integration tests are skipped there.
+- **Done as a first connected-state increment:** managed Sentry can apply and
+  release an owned default-drop nftables table after verifying the active VPN
+  path. The user tested the GUI actions in the client VM. The table allows all
+  traffic on the tunnel interface and selected relay UDP without a port limit,
+  and does not filter forwarded traffic. Those policy details and exact live
+  ruleset verification are the first hardening tasks above. It is not boot
+  lockdown.
 - Keep CSV catalog freshness distinct from endpoint reachability and successful session establishment.
 - Preserve useful Sentry and SoftEther failure details in the UI without flooding normal mode with debug output.
 - Extend parser fixtures across more SoftEther versions and VPN Gate page variants; handle absent or changed markup without silently implying that a port was found.

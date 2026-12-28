@@ -16,6 +16,10 @@ def test_connected_policy_is_default_drop_and_limits_underlay_egress():
     assert 'table inet softether_sentry {' in rules
     assert 'type filter hook input priority -10; policy drop;' in rules
     assert 'type filter hook output priority -10; policy drop;' in rules
+    assert 'ct state invalid drop comment "drop invalid packets"' in rules
+    assert 'iifname "vpn_vpngate" ct state established,related accept' in rules
+    assert 'iifname "vpn_vpngate" meta l4proto ipv6-icmp icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } accept' in rules
+    assert 'iifname "vpn_vpngate" accept' not in rules
     assert 'oifname "vpn_vpngate" accept' in rules
     assert 'oifname "enp0s8" ip daddr 219.100.37.118 tcp dport 443 accept' in rules
     assert 'oifname "enp0s8" ip daddr 219.100.37.118 meta l4proto udp accept' in rules

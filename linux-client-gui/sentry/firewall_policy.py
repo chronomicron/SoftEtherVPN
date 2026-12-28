@@ -63,14 +63,17 @@ def connected_lockdown_rules(
 
     chain input {{
         type filter hook input priority -10; policy drop;
+        ct state invalid drop comment "drop invalid packets"
         iifname "lo" accept comment "loopback"
-        iifname "{tunnel}" accept comment "VPN interface"
+        iifname "{tunnel}" ct state established,related accept comment "VPN connection replies"
+        iifname "{tunnel}" meta l4proto ipv6-icmp icmpv6 type {{ nd-neighbor-solicit, nd-neighbor-advert }} accept comment "VPN IPv6 neighbor discovery"
         iifname "{underlay}" ip saddr {relay} ct state established,related accept comment "VPN relay replies"
         iifname "{underlay}" udp sport 67 udp dport 68 accept comment "underlay DHCP replies"
     }}
 
     chain output {{
         type filter hook output priority -10; policy drop;
+        ct state invalid drop comment "drop invalid packets"
         oifname "lo" accept comment "loopback"
         oifname "{tunnel}" accept comment "VPN interface"
         oifname "{underlay}" ip daddr {relay} tcp dport {relay_port} accept comment "VPN relay TCP"

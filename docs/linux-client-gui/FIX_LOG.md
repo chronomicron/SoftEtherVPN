@@ -1030,3 +1030,22 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
   request failed. Automatic address configuration and production Sentry IPv6
   route management are not implemented. The lab actions remain isolated and
   do not alter routes, DNS, or firewall state.
+
+## 2026-12-28 — Narrow connected-firewall tunnel ingress
+
+- Replaced the blanket input accept on the VPN interface with established and
+  related traffic plus IPv6 neighbor solicitation/advertisement. Added an
+  invalid-conntrack-state drop at the top of the input and output chains.
+  Relay UDP acceleration remains unchanged pending a port/peer observation.
+- The client VM loaded the updated policy through the GUI safety card. While
+  active, public IPv4 route lookup used `vpn_vpngate`, DNS queries used that
+  VPN link, and public egress remained `219.100.37.240`. The user disconnected
+  and reconnected to relay `219.100.37.118` with the table active. Sentry
+  acquired `10.240.222.78/16`, restored VPN routes and DNS, and reported the
+  lease active. GUI Release removed the table, and `nft list tables` was empty
+  afterward. A five-minute rollback timer was armed and stopped after Release.
+- Local verification: 364 tests pass, 2 are skipped, and 4 subtests pass;
+  Ruff and configured mypy pass. The actual VM load also passed the manager's
+  `nft --check` before apply. This test covers connected traffic and DHCP
+  reacquisition, not DHCP renewal while locked, unsolicited inbound traffic,
+  relay UDP narrowing, forwarded traffic, or boot lockdown.

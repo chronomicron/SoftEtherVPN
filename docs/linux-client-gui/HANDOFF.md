@@ -188,34 +188,37 @@ chronological record.
   these limits. On the tested host, `ip -6 route` had only link-local routes
   and a public IPv6 route lookup returned unreachable. That is a host-specific
   observation, not IPv6 tunnel or leak protection.
+- The first connected-firewall hardening change is tested in the client VM.
+  Tunnel input now allows established/related traffic and IPv6 neighbor
+  discovery, with invalid conntrack packets dropped. VPN traffic, VPN-link
+  DNS, and public egress worked. With the table active, disconnect/reconnect
+  to relay `219.100.37.118` acquired a new `10.240.222.78/16` lease and
+  restored routes and DNS. Release removed the table. DHCP renewal while the
+  firewall is active and inbound/forwarded traffic behavior remain to be
+  tested. The broad relay UDP acceleration allowance is unchanged.
 - VPN Gate relays are untrusted and may observe traffic not protected
   end-to-end. Certificate pinning is trust-on-first-use.
 
 ## Next work
 
-1. Copy updated `main.py`, `catalog_view.py`, and
-   `widgets/server_browser.py` into the client VM. Check that the activity log
-   divider resizes the log and that the left/right panels scroll independently
-   at reduced height. Verify sort-direction toggling in the selector and via
-   the direction button.
-2. Test active-table and ownership-mismatch status through the installed
-   service, then cover service failure and recovery. Keep the current
-   connected-state policy described as a manual whole-computer temporary
-   firewall, not boot-time lockdown.
-3. Continue lifecycle tests for tunnel loss, DHCP renewal/rebind failure,
-   Sentry restart, and GUI/client crashes. Confirm exact route, DNS, address,
-   and service recovery behavior.
-4. Design and test an IPv6 policy separately from the fixed VM Lab Debug
-   connection. The current lab proves static routed IPv6 transport only.
-   Production route/address management, public IPv6 egress, and firewall
-   behavior remain unimplemented or unverified. Existing user firewall rules
-   must remain untouched, and whole-computer lockdown must be explicitly
-   opt-in and recoverable.
-5. After lifecycle and protection behavior are validated, return to the
-   agreed Debian package goal. Do not treat the VM-only manual service unit as
-   packaging work already completed.
-6. Observe routine SoftEther Server administration in the lab before choosing
-   a scope for the separate future server-management UI.
+1. Observe the actual SoftEther UDP acceleration packets in the lab and
+   narrow the relay UDP firewall exception only after identifying needed
+   peers/ports, or disable acceleration for the managed profile.
+2. Make firewall status verify the effective chains and rules, not only the
+   Sentry ownership marker. Test altered rules and unfinished-operation
+   recovery.
+3. Define forwarding and Disconnect/Stop behavior while the firewall is
+   active. Then test service failure, Sentry restart, tunnel loss, and DHCP
+   renewal/rebind behavior.
+4. Test underlay changes and capture packets outside the client VM, including
+   IPv6 with a working lab route. Keep this separate from production IPv6
+   address/route management.
+5. Exclude VM Lab Debug and route/DNS test switches from packaged builds,
+   review firewall preflight portability, and stabilize any reproducibly flaky
+   asynchronous tests. Return to the GUI layout visual check when convenient.
+6. Package only after the firewall and route/DNS lifecycle behavior has a
+   tested failure and recovery story. Keep future server-management UI
+   exploration separate.
 
 ## Development commands
 
