@@ -30,8 +30,9 @@ if [[ "$ACTION" == "start" ]]; then
     : >"$STATE_FILE"
     chmod 0600 "$STATE_FILE"
     info="$(VBoxManage showvminfo "$VM_NAME" --machinereadable)"
+    nic_entry_re='^nic([1-8])="([^"]+)"$'
     while IFS= read -r entry; do
-        [[ "$entry" =~ ^nic([1-8])="([^"]+)"$ ]] || continue
+        [[ "$entry" =~ $nic_entry_re ]] || continue
         nic="${BASH_REMATCH[1]}"
         kind="${BASH_REMATCH[2]}"
         [[ "$kind" != "none" ]] || continue
