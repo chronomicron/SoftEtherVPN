@@ -344,7 +344,11 @@ class MonitorState:
         return {
             "ok": True,
             "action": action,
-            "message": "Sentry enabled the connected-state firewall. Traffic outside the VPN is restricted to the selected relay and essential DHCP packets.",
+            "message": (
+                "Sentry enabled the connected-state firewall. Traffic outside the VPN is "
+                "restricted to the selected relay and essential DHCP packets. Forwarded "
+                "traffic is blocked while the firewall is active."
+            ),
         }
 
     def _connected_firewall_parameters(self) -> tuple[str, str, str, int]:

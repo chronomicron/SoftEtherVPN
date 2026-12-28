@@ -8,11 +8,13 @@ confirmation. Enable requires Sentry to verify the active VPN, lease, route,
 DNS, account, relay, and interface state, and the firewall manager reruns its
 known-firewall preflight and nft syntax check. The GUI shows active, inactive,
 unknown, or unavailable status. This local input/output policy affects the
-whole computer while active, but it is not boot-time lockdown and does not
-filter forwarded traffic. The first GUI-to-service VM test passed: tunnel egress
+whole computer while active. It drops all forwarded traffic, which may
+interrupt network sharing, containers, and routed virtual machines. It is not
+boot-time lockdown. The first GUI-to-service VM test passed: tunnel egress
 continued while active, an underlay-bound request timed out, and Release
-removed the Sentry table. Disconnect-while-active and service-failure recovery
-still need VM testing.
+removed the Sentry table. The client VM also verified that a routed namespace
+flow is blocked while the Sentry firewall is active and works again after
+Release. Service-failure recovery still needs VM testing.
 
 Project direction and implementation tracking live in [the GUI design overview](../docs/linux-client-gui/README.md), [the roadmap](../docs/linux-client-gui/ROADMAP.md), and [the fix log](../docs/linux-client-gui/FIX_LOG.md). Repository and file guidance for contributors is in the root [AGENTS.md](../AGENTS.md).
 
@@ -81,7 +83,7 @@ For the installed product, authorization should happen during setup: the install
 
 ## Sentry development preview
 
-When the GUI starts in per-user preview mode, it connects to a per-user Unix socket and starts the Sentry monitor process if needed. Startup waits briefly for the monitor socket and reports an early process exit or socket startup failure with the process-log location. Child startup output is captured in that log, including errors before the monitor logger initializes. The SoftEther safety card keeps its detailed output in a compact, read-only area with scrollbars. The safety panel displays Sentry health and heartbeat counts. The socket and JSON protocol are described in [sentry/README.md](sentry/README.md). The managed system service reports IPv4 route, DNS, and Sentry-owned firewall-table status to the safety panel. An inactive Sentry table is reported with a warning that direct traffic may leave outside the VPN. The managed service exposes Enable and Release actions. Enable is available only after the Sentry lease, VPN profile, routes, DNS, relay endpoint, and interfaces pass checks. The manager also runs its known-firewall preflight and `nft --check` before applying. Active status requires the root-owned journal, ownership marker, and canonical live-rule fingerprint to match. Altered rules and legacy journals without a fingerprint report Unknown, with Release available when ownership still matches. The client VM confirmed Active for an unaltered table and Unknown after a harmless rule change, then Release removed the table. This remains an opt-in connected-state local input/output policy. It has no boot ordering or catalog bootstrap exception and does not filter forwarded traffic.
+When the GUI starts in per-user preview mode, it connects to a per-user Unix socket and starts the Sentry monitor process if needed. Startup waits briefly for the monitor socket and reports an early process exit or socket startup failure with the process-log location. Child startup output is captured in that log, including errors before the monitor logger initializes. The SoftEther safety card keeps its detailed output in a compact, read-only area with scrollbars. The safety panel displays Sentry health and heartbeat counts. The socket and JSON protocol are described in [sentry/README.md](sentry/README.md). The managed system service reports IPv4 route, DNS, and Sentry-owned firewall-table status to the safety panel. An inactive Sentry table is reported with a warning that direct traffic may leave outside the VPN. The managed service exposes Enable and Release actions. Enable is available only after the Sentry lease, VPN profile, routes, DNS, relay endpoint, and interfaces pass checks. The manager also runs its known-firewall preflight and `nft --check` before applying. Active status requires the root-owned journal, ownership marker, and canonical live-rule fingerprint to match. Altered rules and legacy journals without a fingerprint report Unknown, with Release available when ownership still matches. The client VM confirmed Active for an unaltered table and Unknown after a harmless rule change, then Release removed the table. This remains an opt-in connected-state policy. It filters local input/output and drops all forwarded traffic, which may interrupt network sharing, containers, and routed virtual machines. It has no boot ordering or catalog bootstrap exception.
 
 ## Per-user settings and data
 

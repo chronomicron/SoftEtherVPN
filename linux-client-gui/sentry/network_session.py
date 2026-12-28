@@ -265,6 +265,12 @@ class DhcpNetworkSession:
     def stop(self) -> DhcpSessionStatus:
         """Release remotely when possible and always remove the owned address."""
         with self._lock:
+            if (
+                self._status.phase == "idle"
+                and self._status.route_status == "restored"
+                and self._status.dns_status == "restored"
+            ):
+                return self._status
             if self._status.phase == "cleanup_pending":
                 self._cleanup_phase = "idle"
                 self._cleanup_detail = "DHCP cleanup completed; the journaled adapter address was removed."

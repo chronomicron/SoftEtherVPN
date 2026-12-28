@@ -2,7 +2,7 @@
 
 This roadmap tracks the Linux-first GUI and Sentry prototype. It has no target dates. The current behavior is described in the [GUI README](../../linux-client-gui/README.md); background design and constraints are in the [design overview](README.md).
 
-The installed Sentry privilege and lifecycle design is documented in [SENTRY_DESIGN.md](SENTRY_DESIGN.md). Managed Sentry has passed live DHCP, IPv4 route, VPN-link DNS, and public-egress checks on the user's host and in a Linux Mint client VM. The user confirmed Radiko playback through a Japan-based VPN egress on the host. The two-VM lab also validated a controlled SoftEther client/server connection, SecureNAT traffic, the GUI-to-Sentry lab connection, and static IPv6 lab routing. Explicit disconnect and client-service Stop cleanup have been observed. The opt-in connected-state firewall path has passed initial GUI-to-service testing in the client VM. Boot-time lockdown and forwarded-traffic filtering are not implemented. Production IPv6 routing remains unimplemented.
+The installed Sentry privilege and lifecycle design is documented in [SENTRY_DESIGN.md](SENTRY_DESIGN.md). Managed Sentry has passed live DHCP, IPv4 route, VPN-link DNS, and public-egress checks on the user's host and in a Linux Mint client VM. The user confirmed Radiko playback through a Japan-based VPN egress on the host. The two-VM lab also validated a controlled SoftEther client/server connection, SecureNAT traffic, the GUI-to-Sentry lab connection, and static IPv6 lab routing. Explicit disconnect and client-service Stop cleanup have been observed. The opt-in connected-state firewall path has passed initial GUI-to-service testing in the client VM. Its new forwarding drop policy awaits VM validation. Boot-time lockdown and production IPv6 routing remain unimplemented.
 
 ## Current baseline
 
@@ -22,7 +22,7 @@ The installed Sentry privilege and lifecycle design is documented in [SENTRY_DES
 - **Two-VM lab validated (2026-12-27):** Linux Mint 22.3 client and server VMs use an isolated VirtualBox internal network. A SoftEther Server `LAB` hub with SecureNAT accepted the client account. The client completed DHCP and, during a manual lab-only test, used the assigned address, gateway, default route, and DNS to reach the gateway, `1.1.1.1`, and `https://example.com`; the address, route, and resolver state were then removed and NAT routing restored. Persistent internal addresses, the server's manually installed systemd unit, and a client SoftEther account survived VM reboot. Managed Sentry and the GUI also ran in the client VM after reboot, connected to a public VPN Gate relay, configured VPN IPv4 routes/DNS, and reported public egress. GUI **Stop** removed the adapter and Sentry-owned route state, returning route lookup to the VM NAT adapter. A separately generated connected-state nftables table was manually applied with a timed rollback, passed tunneled egress, and blocked a request bound to the underlay. On disconnect while the table was active, route and DNS cleanup occurred and public egress stayed blocked. The first snapshot still showed the tunnel IPv4 address; a later snapshot after the timer expired showed it gone, so immediate address-cleanup timing needs follow-up. This confirms only a temporary policy on this VM with no existing nftables tables and UFW inactive. Startup lockdown, firewall-manager coexistence, crash/restart behavior, broader failure injection, and packaging remain outstanding.
 - **IPv6 lab transport and routed path validated (2026-12-28):** a separate `IPV6LAB` hub bridged to a SoftEther-created TAP carried IPv6 neighbor discovery and static-address traffic. Through the GUI's fixed `lab-ipv6` connection, the client VM manually added `fd77:77::2/64` to `vpn_lab6` and a route for `fd88:88::/64` through `fd77:77::1`. It reached the first isolated server-side namespace at `fd77:77::1` and a second namespace at `fd88:88::2` with 3/3 successful pings and TTL 63. The temporary client address and route were then removed. This confirms static IPv6 transport and one routed hop inside the lab. It does not validate Sentry-managed IPv6 address/route setup or public IPv6 egress. The server VM's `curl -6` egress test failed, and automatic address configuration remains unverified.
 - **Firewall development preflight (source/tests only):** a read-only check and VM-runnable CLI refuse known nftables tables, active or unrecognized UFW/firewalld state, existing IPv4/IPv6 iptables rules or restrictive policies, and inspection errors. The client VM passed all four empty/inactive checks. It has fake-runner coverage and is not wired into the installed Sentry or an apply path. It does not claim detection of every possible host firewall mechanism.
-- **Firewall lifecycle prototype (source/tests and first GUI-to-service VM test):** managed Sentry accepts only fixed Enable and Release actions. Enable requires an active managed lease, SoftEther connection, owned IPv4 route/DNS state, matching relay/account settings, and verified active route lookups. The existing manager then runs known-firewall preflight, `nft --check`, writes a root-owned journal, applies the owned table, and verifies its marker. Release removes only a table matching Sentry's journal and marker. In the client VM, Enable applied the table for relay `219.100.37.118`; VPN egress succeeded as `219.100.37.240`, and an underlay-bound request on `enp0s8` timed out. Release removed the table, confirmed by an empty `nft list tables` result. The card then correctly returned to Inactive. Disconnect-while-active and service failure/recovery still need VM tests. The policy has no boot ordering or startup lockdown and does not filter forwarded traffic. A Sentry process/service failure can leave the table in place for recovery through the managed service.
+- **Firewall lifecycle prototype (source/tests and client-VM checks):** managed Sentry accepts only fixed Enable and Release actions. Enable requires an active managed lease, SoftEther connection, owned IPv4 route/DNS state, matching relay/account settings, and verified active route lookups. The manager runs known-firewall preflight, `nft --check`, writes a root-owned journal, applies the owned table, and verifies its marker. Release removes only a table matching Sentry's journal and marker. Client-VM checks confirmed VPN egress through the tunnel, blocked underlay-bound traffic, fail-closed Disconnect behavior, and explicit Release. A Sentry process/service failure can leave the table in place for recovery through the managed service.
 - **Firewall status and controls (source/tests and initial VM check):** managed Sentry reports `active`, `inactive`, `unknown`, or `not_managed`. The safety card enabled actions after the connection checks and reported the post-release inactive state. Existing firewall managers and kernel mechanisms beyond the known preflight are not proven compatible.
 - **Effective firewall status verification (source and client VM validated 2026-12-28):** the journal records a canonical fingerprint of the rules observed after apply. Status reports Active only when the live table fingerprint and ownership marker match the journal. In the client VM, an unaltered table reported Active. After a harmless loopback rule was added, the card reported Unknown and kept Release available. Release removed the table, and `nft list tables` was empty afterward. The five-minute rollback timer was stopped. A first apply exposed nft's removal of a redundant ICMPv6 protocol qualifier in rendered output; the normalizer was corrected and the subsequent clean apply passed. Tests also cover legacy records and recovery refusing a changed table.
 - **Connected firewall live-ruleset review (2026-12-28):** while the GUI firewall was active, `nft -a list ruleset` showed only the owned `inet softether_sentry` table. Its input/output hooks, drop policies, and rules matched the generated policy in this snapshot. UDP capture showed acceleration traffic between local port `39055` and relay port `40003`. Those values are session observations, not safe constants. The installed `vpncmd` help does not expose `DISABLEUDP` for `AccountDetailSet`; the attempted command was rejected and UDP acceleration remained active. UDP narrowing is deferred until a supported way to constrain the negotiated endpoint or disable acceleration is established. This snapshot does not test coexistence with another host firewall.
@@ -69,12 +69,16 @@ next. Do not test the experimental firewall on the daily-use host.
    while Release remained available. Explicit Release removed the table, and
    the rollback timer was stopped. Source recovery tests also refuse to
    promote a changed table to Active.
-4. **Define forwarding and lifecycle behavior.** Decide whether the connected
-   policy should block all forwarded traffic or allow selected paths. Test the
-   impact on the VM and local services. Define what Disconnect and Stop do
-   while the firewall is active, make the retained-block state obvious in the
-   dashboard/tray, and provide a clear recovery path. Exercise a crash between
-   journal creation and apply, then a Sentry restart.
+4. **Forwarding and lifecycle behavior (source and client-VM forwarding test done).**
+   The connected policy now drops all forwarded traffic, which can interrupt
+   network sharing, containers, and virtual machines that route through the
+   client. `test_firewall_forwarding.sh` creates an isolated namespace path
+   through the client and pauses for GUI Enable and Release. In the client VM,
+   forwarding passed before Enable, was blocked while active, and passed again
+   after Release. Disconnect with an active table also retained the block
+   until Release. Source tests cover Stop retaining the firewall, but a direct
+   VM Stop check is still pending. Next test a crash between journal creation
+   and apply, then Sentry restart/recovery.
 5. **Test underlay changes and packet visibility.** Verify behavior when the
    host switches physical interfaces. The current rules bind to the interface
    selected at apply time and should fail closed if it disappears. Use
@@ -105,13 +109,12 @@ next. Do not test the experimental firewall on the daily-use host.
   startup uses a local activation socket. A second launch focuses the existing
   window in the client VM. The restricted development environment cannot bind
   the activation socket, so its integration tests are skipped there.
-- **Done as a first connected-state increment:** managed Sentry can apply and
-  release an owned default-drop nftables table after verifying the active VPN
-  path. The user tested the GUI actions in the client VM. The table allows all
-  traffic on the tunnel interface and selected relay UDP without a port limit,
-  and does not filter forwarded traffic. Those policy details and exact live
-  ruleset verification are the first hardening tasks above. It is not boot
-  lockdown.
+- **Done as a connected-state increment:** managed Sentry can apply and release
+  an owned default-drop nftables table after verifying the active VPN path.
+  The table allows traffic on the tunnel interface and selected relay UDP
+  without a port limit. It drops forwarded traffic. This can interrupt
+  network sharing, containers, and routed virtual-machine traffic. The
+  forwarding behavior needs client-VM validation. It is not boot lockdown.
 - Keep CSV catalog freshness distinct from endpoint reachability and successful session establishment.
 - Preserve useful Sentry and SoftEther failure details in the UI without flooding normal mode with debug output.
 - Extend parser fixtures across more SoftEther versions and VPN Gate page variants; handle absent or changed markup without silently implying that a port was found.

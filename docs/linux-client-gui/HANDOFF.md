@@ -72,8 +72,8 @@ chronological record.
   `enp0s8` timed out as expected. The table was deleted and the timer stopped.
   Before this run, the VM had no nftables tables and UFW was inactive. The
   policy still lacks catalog bootstrap rules and is not a boot-lockdown
-  implementation. Coexistence with active firewall managers and disconnect,
-  crash, and restart behavior remain untested. In a later temporary run,
+  implementation. Coexistence with active firewall managers and crash/restart
+  behavior remain untested. In a later temporary run,
   disconnect restored NAT routing and cleared VPN DNS while the firewall
   blocked public egress. The first snapshot still showed the tunnel IPv4
   address, though a later snapshot showed it gone after the rollback timer
@@ -91,9 +91,8 @@ chronological record.
   for relay `219.100.37.118`, public egress through the tunnel returned
   `219.100.37.240`, and the underlay-bound request on `enp0s8` timed out.
   Release removed the table and the card returned to Inactive. This policy
-  affects locally generated and
-  received traffic for the whole computer. There is no boot ordering, catalog
-  bootstrap, or forwarded-traffic filtering. A service/process failure can
+  affects locally generated and received traffic for the whole computer.
+  There is no boot ordering or catalog bootstrap. A service/process failure can
   leave the table active for recovery after the managed service returns.
 - A combined read-only firewall preflight and syntax checker is available in
   source. In the client VM, use the current connected relay address:
@@ -194,8 +193,8 @@ chronological record.
   DNS, and public egress worked. With the table active, disconnect/reconnect
   to relay `219.100.37.118` acquired a new `10.240.222.78/16` lease and
   restored routes and DNS. Release removed the table. DHCP renewal while the
-  firewall is active and inbound/forwarded traffic behavior remain to be
-  tested. The broad relay UDP acceleration allowance is unchanged.
+  firewall is active and inbound traffic remain to be tested. The broad relay
+  UDP acceleration allowance is unchanged.
 - On 2026-12-28, the user captured the full live nftables ruleset while the
   VPN and Sentry firewall were active. It contained only the owned Sentry
   table, with the expected drop-by-default chains and current rules. The
@@ -209,8 +208,11 @@ chronological record.
 
 ## Next work
 
-1. Define forwarding and Disconnect/Stop behavior while the firewall is
-   active. Then test service failure, Sentry restart, tunnel loss, and DHCP
+1. The client-VM namespace test passed: its routed flow worked before Enable,
+   stopped while the Sentry table was active, and worked again after Release.
+   Disconnect with the table active also kept direct traffic blocked until
+   Release. Source tests cover Stop retaining the firewall, but a direct VM
+   Stop check remains. Next test crash/recovery, tunnel loss, and DHCP
    renewal/rebind behavior.
 2. Revisit UDP narrowing after identifying a supported way to constrain the
    negotiated acceleration endpoint or disable acceleration. Until then,

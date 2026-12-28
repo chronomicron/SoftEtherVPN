@@ -1,8 +1,7 @@
 """Explicit ownership of the connected-state Sentry nftables table.
 
-The manager is not wired into the GUI or Sentry request protocol. Callers must
-explicitly request apply or release. It only removes the fixed table after
-verifying Sentry's ownership marker and journal.
+Managed Sentry exposes fixed enable and release requests. The manager only
+removes its table after verifying Sentry's ownership marker and journal.
 """
 
 from __future__ import annotations

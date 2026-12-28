@@ -78,7 +78,8 @@ class SafetyDashboard(QFrame):
         heading.setFont(QFont(heading.font().family(), heading.font().pointSize() + 3, QFont.Weight.Bold))
         explanation = QLabel(
             "Firewall controls affect whole-computer traffic. Sentry enables them only after verifying "
-            "the connected VPN path. Boot-time lockdown and forwarded-traffic filtering are not provided."
+            "the connected VPN path. Forwarded traffic is blocked while the firewall is active, which "
+            "can interrupt network sharing, containers, and virtual machines. Boot-time lockdown is not provided."
         )
         explanation.setObjectName("safetyExplanation")
         explanation.setWordWrap(True)

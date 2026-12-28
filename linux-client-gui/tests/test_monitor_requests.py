@@ -285,6 +285,24 @@ class TestSentryRequest:
         ]
         assert fields["firewall_release_available"] is True
 
+    def test_disconnect_keeps_firewall_owned_until_explicit_release(self):
+        manager = Mock()
+        manager.inspect_status.return_value = SimpleNamespace(
+            state="active", detail="The Sentry connected-state table is active.",
+            release_available=True,
+        )
+        state = MonitorState(firewall_manager=manager)
+        state._run_vpncmd = Mock(return_value={"ok": True, "message": "Disconnected."})  # type: ignore[method-assign]
+
+        result = state.disconnect_vpngate()
+        fields = state._firewall_status_fields()
+
+        assert result["ok"] is True
+        manager.release.assert_not_called()
+        assert fields["firewall_status"] == "active"
+        assert "traffic remains blocked until this table is released" in fields["firewall_detail"]
+        assert fields["firewall_release_available"] is True
+
     def test_firewall_enable_fails_closed_without_managed_live_network(self):
         manager = Mock()
         manager.inspect_status.return_value = SimpleNamespace(

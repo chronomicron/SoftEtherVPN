@@ -641,6 +641,30 @@ def test_client_service_control_rejects_unsupported_actions():
     run.assert_not_called()
 
 
+def test_stopping_client_keeps_active_firewall_until_explicit_release(tmp_path):
+    binary = tmp_path / "vpnclient"
+    binary.touch()
+    (tmp_path / "hamcore.se2").touch()
+    firewall = Mock()
+    firewall.inspect_status.return_value = SimpleNamespace(
+        state="active", detail="The Sentry connected-state table is active.",
+        release_available=True,
+    )
+    state = MonitorState(firewall_manager=firewall)
+    completed = SimpleNamespace(returncode=0, stdout="SoftEther VPN Client service has been stopped.")
+
+    with patch("sentry.monitor.shutil.which", return_value=str(binary)), patch(
+        "sentry.monitor.os.geteuid", return_value=0
+    ), patch("sentry.monitor.subprocess.run", return_value=completed):
+        result = state.control_softether_client("stop_client")
+
+    fields = state._firewall_status_fields()
+    assert result["ok"] is True
+    firewall.release.assert_not_called()
+    assert fields["firewall_status"] == "active"
+    assert fields["firewall_release_available"] is True
+
+
 def test_certificate_probe_reads_a_leaf_without_trusting_it():
     state = MonitorState()
     context = MagicMock()

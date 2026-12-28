@@ -340,9 +340,10 @@ not managed, and inactive status does not assess other firewall rules. The
 updated installed service reported an inactive Sentry table in the client VM
 while a VPN connection was active. The GUI Enable and Release action path then
 passed an initial client-VM test. Broader failure and coexistence behavior
-remains to be validated. The manager does not provide startup ordering or a catalog bootstrap
-exception, and it does not filter forwarded traffic. It must not be treated as
-boot-time protection.
+remains to be validated. The connected policy now drops forwarded traffic,
+which can interrupt network sharing, containers, and routed virtual machines.
+The manager does not provide startup ordering or a catalog bootstrap
+exception. It must not be treated as boot-time protection.
 
 When startup lockdown is enabled, it must be loaded before network interface
 configuration. While locked, permit only essential physical-link setup, the
@@ -408,10 +409,14 @@ not remove unrelated users or files.
   Sentry-owned table. The GUI warns that the local input/output policy affects
   the whole computer. The first GUI-to-service VM test confirmed tunnel egress,
   blocked underlay-bound egress, and explicit Release. Disconnect-while-active
-  and service-failure recovery still need testing.
-  This does not install rules at boot, provide a catalog bootstrap path, or
-  filter forwarded traffic. Existing firewall-manager coexistence beyond the
-  known preflight remains unverified.
+  cleanup has also been observed. Disconnect retains the table after route/DNS
+  cleanup, and the dashboard reports that traffic stays blocked until Release.
+  The policy now drops forwarded traffic. This can interrupt network sharing,
+  containers, and routed virtual machines. The client VM's isolated namespace
+  test confirmed forwarding works before Enable, is blocked while active, and
+  works again after Release. Service-failure recovery still needs testing. This
+  does not install rules at boot or provide a catalog bootstrap path. Existing
+  firewall-manager coexistence beyond the known preflight remains unverified.
 - **Credential storage:** no password-authenticated profiles in the first
   network milestone. Later use the desktop Secret Service and a protected
   Sentry handoff.

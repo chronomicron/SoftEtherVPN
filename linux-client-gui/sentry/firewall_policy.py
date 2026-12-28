@@ -34,9 +34,10 @@ def connected_lockdown_rules(
     """Render a connected-state, default-drop test policy.
 
     The policy allows loopback, traffic routed through the active VPN adapter,
-    the pinned IPv4 relay endpoint, and underlay DHCP. It does not allow the
-    VPN Gate catalog fetch and is not intended for startup lockdown. The
-    caller must supply a currently connected relay and the exact interfaces.
+    the pinned IPv4 relay endpoint, and underlay DHCP. Forwarded traffic is
+    dropped. It does not allow the VPN Gate catalog fetch and is not intended
+    for startup lockdown. The caller must supply a currently connected relay
+    and the exact interfaces.
     """
     underlay = _validate_interface(underlay_interface, "Underlay interface")
     tunnel = _validate_interface(tunnel_interface, "VPN interface")
@@ -79,6 +80,11 @@ def connected_lockdown_rules(
         oifname "{underlay}" ip daddr {relay} tcp dport {relay_port} accept comment "VPN relay TCP"
         oifname "{underlay}" ip daddr {relay} meta l4proto udp accept comment "VPN relay UDP acceleration"
         oifname "{underlay}" udp sport 68 udp dport 67 accept comment "underlay DHCP requests"
+    }}
+
+    chain forward {{
+        type filter hook forward priority -10; policy drop;
+        ct state invalid drop comment "drop invalid forwarded packets"
     }}
 }}
 '''

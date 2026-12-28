@@ -1094,3 +1094,27 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
   available. Release removed the table, `nft list tables` was empty, and the
   five-minute rollback timer was stopped. This validates apply, live-rule
   mismatch detection, and explicit cleanup in this VM.
+
+## 2026-12-28 — Define forwarding and retained-lock behavior
+
+- The connected policy now includes an `inet` forward hook with a drop policy.
+  It blocks all forwarded traffic while active. This can interrupt network
+  sharing, containers, and routed virtual machines, so the client-VM effect
+  still needs validation.
+- Added source tests that Disconnect and Stop leave the owned firewall table
+  in place. After VPN route/DNS cleanup, status reports that ordinary traffic
+  remains blocked until explicit Release.
+- Made repeated network-session Stop cleanup idempotent. A second cleanup no
+  longer repeats the route/DNS restoration text in the activity log.
+- Added `test_firewall_forwarding.sh`, which uses two temporary network
+  namespaces to verify a routed path before Enable, during the active
+  forwarding drop policy, and after Release. Its rollback timer protects the
+  temporary firewall test. In the client VM, the isolated flow worked before
+  Enable, was blocked while the policy was active, and worked again after
+  Release. The script removed the test namespaces and restored the prior
+  forwarding sysctl value.
+- Updated the safety card, firewall action response, README, Sentry design,
+  roadmap, and handoff notes to describe the forwarding behavior and its
+  potential impact. Local verification passes with 370 tests, 2 skips, and
+  4 subtests, plus Ruff and configured mypy. The new forward hook has not yet
+  been installed or tested in the client VM.
