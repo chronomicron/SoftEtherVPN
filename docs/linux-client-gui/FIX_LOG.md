@@ -1203,3 +1203,14 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
   GUI log.
 - Short-lease NAK/rebind coverage and host-side packet-capture inspection are
   still pending.
+
+## 2026-12-29 — Clear retained VPN network guard in the GUI
+
+- After the VPN Gate session ended unexpectedly, Sentry reported the DHCP
+  state as guarded, the VPN routes as missing, DNS as guarded, and the firewall
+  as active. The GUI disabled new connections until cleanup.
+- The updated Actions panel exposed `Clear Guard`. Selecting it sent the
+  idempotent disconnect/cleanup request. SoftEther reported that the profile
+  was already disconnected, and Sentry restored the journaled routes and DNS.
+- Final status was VPN disconnected, DHCP idle, routes restored, DNS restored,
+  and firewall still active. This validates the guarded-state UI cleanup path.
