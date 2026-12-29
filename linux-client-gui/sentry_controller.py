@@ -231,7 +231,7 @@ class SentryController(QObject):
             self.vpngate_action_result.emit(self._process_vpngate_result(result, action))
         elif action in {"connect_lab", "disconnect_lab"}:
             self.lab_action_result.emit(result)
-        elif action in {"enable_firewall", "release_firewall"}:
+        elif action in {"enable_firewall", "release_firewall", "repair_firewall"}:
             self.firewall_action_result.emit(response)
         else:
             queued_server = None
@@ -290,7 +290,7 @@ class SentryController(QObject):
         if action == "start_client":
             self.connection_state.clear_queued_connect()
         self._release_action()
-        if action in {"enable_firewall", "release_firewall"}:
+        if action in {"enable_firewall", "release_firewall", "repair_firewall"}:
             self.firewall_action_result.emit(
                 {
                     "ok": False,

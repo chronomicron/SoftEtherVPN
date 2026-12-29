@@ -110,6 +110,47 @@ class SentryControllerTests(unittest.TestCase):
             thread.finished.emit()
             self.assertFalse(controller.busy)
 
+    def test_routes_repair_firewall_result_to_firewall_signal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            controller = SentryController(Path(directory))
+            firewall_results = []
+            service_results = []
+            controller.firewall_action_result.connect(firewall_results.append)
+            controller.service_action_result.connect(service_results.append)
+            with patch("sentry_controller.SentryActionThread", StubActionThread):
+                self.assertTrue(controller.request("repair_firewall"))
+            controller._on_action_succeeded(
+                {
+                    "action_result": {
+                        "ok": True,
+                        "action": "repair_firewall",
+                        "message": "repaired",
+                    },
+                    "firewall_status": "active",
+                }
+            )
+
+            self.assertEqual(firewall_results[0]["action_result"]["action"], "repair_firewall")
+            self.assertEqual(service_results, [])
+            thread = StubActionThread.instances[0]
+            thread.running = False
+            thread.finished.emit()
+
+    def test_repair_firewall_transport_failure_keeps_service_state_untouched(self):
+        with tempfile.TemporaryDirectory() as directory:
+            controller = SentryController(Path(directory))
+            firewall_results = []
+            service_results = []
+            controller.firewall_action_result.connect(firewall_results.append)
+            controller.service_action_result.connect(service_results.append)
+            with patch("sentry_controller.SentryActionThread", StubActionThread):
+                self.assertTrue(controller.request("repair_firewall"))
+            controller._on_action_failed("socket disappeared")
+
+            self.assertEqual(firewall_results[0]["action"], "repair_firewall")
+            self.assertEqual(firewall_results[0]["firewall_status"], "unknown")
+            self.assertEqual(service_results, [])
+
     def test_transport_failure_becomes_unknown_firewall_result(self):
         with tempfile.TemporaryDirectory() as directory:
             controller = SentryController(Path(directory))
