@@ -60,10 +60,17 @@ next. Do not test the experimental firewall on the daily-use host.
    `AF_PACKET`; the successful reconnect is the live check that acquisition
    still works with this rule set. Renewal while the table is active remains
    untested.
-2. **Narrow relay UDP.** Capture SoftEther UDP acceleration on the lab VM to
-   identify its actual peer and port behavior. Then restrict the allowance or
-   disable acceleration for the managed profile. Test reconnect and normal
-   traffic before accepting the change.
+2. **Defer relay UDP narrowing.** Client-VM captures observed UDP acceleration
+   to relay ports `40003` and `40001` across separate sessions, so a single
+   observed port cannot be hard-coded. In a rollback-protected test, dropping
+   UDP to the selected relay in both directions counted 19 inbound and 1
+   outbound packet, then VPN egress failed and the session disconnected while
+   the Sentry firewall continued blocking underlay egress. The installed
+   Stable 4.44 `AccountDetailSet /HELP` does not expose `DISABLEUDP`. A
+   separately built Developer Edition 5.02 `vpncmd` could not connect to the
+   Stable client and must not be used to change its account. Keep the existing
+   relay-scoped UDP allowance until a compatible, supported acceleration
+   control or dynamic peer-port mechanism is available.
 3. **Done — verify the effective ruleset in the client VM.** The matching
    table reported Active. A redundant loopback accept rule made status Unknown
    while Release remained available. Explicit Release removed the table, and

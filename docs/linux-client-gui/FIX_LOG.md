@@ -1237,3 +1237,15 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
   `219.100.37.118:40001`. The internal-network NIC capture was empty. The
   relay UDP destination differed from the earlier observed `40003`, so the
   single observed UDP port must not be hard-coded into policy.
+- A five-minute rollback-protected test added a separate nftables table to
+  drop only UDP to/from the selected relay while leaving Sentry's table intact.
+  The temporary rules counted 19 inbound and 1 outbound UDP packet. During the
+  test, the VPN session disconnected and VPN egress failed; direct underlay
+  egress remained blocked. The script removed only its temporary table. Treat
+  UDP as required for this tested session and retain the current relay-scoped
+  UDP allowance.
+- The installed Stable 4.44 `AccountDetailSet /HELP` does not advertise
+  `DISABLEUDP`. A separately built Developer Edition 5.02 `vpncmd` could not
+  connect to the running Stable client, so it was not used to change account
+  settings. The temporary UDP fallback test is saved as
+  `linux-client-gui/test_firewall_udp_fallback.sh`.
