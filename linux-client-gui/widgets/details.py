@@ -23,28 +23,13 @@ class ServerDetailsPanel(QFrame):
     note_edited = Signal(str)
     label_edited = Signal(str)
 
-    FIELDS = (
-        ("country", "Country"),
-        ("server", "Server"),
-        ("ip", "IP address"),
-        ("softether_port", "SoftEther TCP port"),
-        ("sessions", "Sessions"),
-        ("uptime", "Uptime"),
-        ("speed", "Speed"),
-        ("ping", "Ping"),
-        ("score", "Score"),
-        ("catalog", "Catalog"),
-        ("logging", "Logging"),
-        ("operator", "Operator"),
-    )
-
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("detailsPanel")
         self.setFrameShape(QFrame.Shape.StyledPanel)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 12, 14, 12)
-        action_heading = QLabel("Actions")
+        action_heading = QLabel(self.tr("Actions"))
         action_heading.setObjectName("detailsHeading")
         action_heading.setFont(QFont(action_heading.font().family(), 11, QFont.Weight.Bold))
         layout.addWidget(action_heading)
@@ -52,21 +37,21 @@ class ServerDetailsPanel(QFrame):
         action_grid = QGridLayout()
         action_grid.setHorizontalSpacing(8)
         action_grid.setVerticalSpacing(8)
-        self.favorite_button = QPushButton("Add to favorites")
+        self.favorite_button = QPushButton(self.tr("Add to favorites"))
         self.favorite_button.setEnabled(False)
         self.favorite_button.clicked.connect(self.favorite_requested)
         action_grid.addWidget(self.favorite_button, 0, 1)
-        self.connect_button = QPushButton("Connect")
+        self.connect_button = QPushButton(self.tr("Connect"))
         self.connect_button.setObjectName("connectButton")
         self.connect_button.setEnabled(False)
         self.connect_button.setToolTip(
-            "Connect to the selected VPN Gate server using anonymous authentication."
+            self.tr("Connect to the selected VPN Gate server using anonymous authentication.")
         )
         self.connect_button.clicked.connect(self.connect_requested)
         action_grid.addWidget(self.connect_button, 1, 0)
-        self.disconnect_button = QPushButton("Disconnect")
+        self.disconnect_button = QPushButton(self.tr("Disconnect"))
         self.disconnect_button.setEnabled(False)
-        self.disconnect_button.setToolTip("Disconnect the VPN Gate connection managed by this app.")
+        self.disconnect_button.setToolTip(self.tr("Disconnect the VPN Gate connection managed by this app."))
         self.disconnect_button.clicked.connect(self.disconnect_requested)
         action_grid.addWidget(self.disconnect_button, 1, 1)
         layout.addLayout(action_grid)
@@ -75,7 +60,7 @@ class ServerDetailsPanel(QFrame):
         divider.setObjectName("detailsDivider")
         divider.setFixedHeight(1)
         layout.addWidget(divider)
-        details_heading = QLabel("Server details")
+        details_heading = QLabel(self.tr("Server details"))
         details_heading.setObjectName("detailsHeading")
         details_heading.setFont(QFont(details_heading.font().family(), 11, QFont.Weight.Bold))
         layout.addWidget(details_heading)
@@ -86,7 +71,21 @@ class ServerDetailsPanel(QFrame):
         form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         form.setFormAlignment(Qt.AlignmentFlag.AlignTop)
         self.detail_values: dict[str, QLabel] = {}
-        for key, descriptor in self.FIELDS:
+        fields = (
+            ("country", self.tr("Country")),
+            ("server", self.tr("Server")),
+            ("ip", self.tr("IP address")),
+            ("softether_port", self.tr("SoftEther TCP port")),
+            ("sessions", self.tr("Sessions")),
+            ("uptime", self.tr("Uptime")),
+            ("speed", self.tr("Speed")),
+            ("ping", self.tr("Ping")),
+            ("score", self.tr("Score")),
+            ("catalog", self.tr("Catalog")),
+            ("logging", self.tr("Logging")),
+            ("operator", self.tr("Operator")),
+        )
+        for key, descriptor in fields:
             label = QLabel(f"{descriptor}:")
             label.setObjectName("detailsFieldLabel")
             value = QLabel("—")
@@ -98,28 +97,28 @@ class ServerDetailsPanel(QFrame):
             if key == "ip":
                 self.label_editor = QLineEdit()
                 self.label_editor.setObjectName("favoriteLabelEditor")
-                self.label_editor.setPlaceholderText("Kyoto, Shizuoka, or another location")
+                self.label_editor.setPlaceholderText(self.tr("Kyoto, Shizuoka, or another location"))
                 self.label_editor.setClearButtonEnabled(True)
                 self.label_editor.setEnabled(False)
                 self.label_editor.textChanged.connect(self.label_edited)
-                label = QLabel("Your label:")
+                label = QLabel(self.tr("Your label:"))
                 label.setObjectName("detailsFieldLabel")
                 form.addRow(label, self.label_editor)
         layout.addLayout(form)
-        note_heading = QLabel("Your note")
+        note_heading = QLabel(self.tr("Your note"))
         note_heading.setObjectName("detailsHeading")
         note_heading.setFont(QFont(note_heading.font().family(), 10, QFont.Weight.Bold))
         layout.addWidget(note_heading)
         self.note_editor = QPlainTextEdit()
         self.note_editor.setObjectName("favoriteNoteEditor")
-        self.note_editor.setPlaceholderText("Add a nickname, reminder, or other note for this favorite")
+        self.note_editor.setPlaceholderText(self.tr("Add a nickname, reminder, or other note for this favorite"))
         self.note_editor.setFixedHeight(72)
         self.note_editor.setEnabled(False)
         self.note_editor.textChanged.connect(
             lambda: self.note_edited.emit(self.note_editor.toPlainText())
         )
         layout.addWidget(self.note_editor)
-        self.note_status = QLabel("Save this server as a favorite to add a note.")
+        self.note_status = QLabel(self.tr("Save this server as a favorite to add a note."))
         self.note_status.setObjectName("favoriteNoteStatus")
         self.note_status.setWordWrap(True)
         layout.addWidget(self.note_status)
@@ -131,9 +130,9 @@ class ServerDetailsPanel(QFrame):
         self.note_editor.setEnabled(enabled)
         del blocker
         self.note_status.setText(
-            "Saved automatically as you edit."
+            self.tr("Saved automatically as you edit.")
             if enabled
-            else "Save this server as a favorite to add a note."
+            else self.tr("Save this server as a favorite to add a note.")
         )
 
     def set_favorite_label(self, label: str, enabled: bool) -> None:
@@ -141,9 +140,9 @@ class ServerDetailsPanel(QFrame):
         self.label_editor.setText(label)
         self.label_editor.setEnabled(enabled)
         self.label_editor.setToolTip(
-            "Saved automatically as you edit."
+            self.tr("Saved automatically as you edit.")
             if enabled
-            else "Save this server as a favorite to add a label."
+            else self.tr("Save this server as a favorite to add a label.")
         )
         del blocker
 

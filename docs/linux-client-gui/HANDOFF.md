@@ -8,6 +8,14 @@ chronological record.
 
 ## Current state
 
+- **Localization update:** the GUI now has Qt Linguist catalogs and a Language
+  menu for system language, English, French, and Japanese. The selected value
+  persists in the per-user INI and is applied after restart. Japanese covers
+  all extracted app-owned strings; French is partial and falls back to English
+  for unfinished entries. The catalog contributor workflow is documented in
+  [`translations/README.md`](../../linux-client-gui/translations/README.md).
+  Future translated quick-reference guides are tracked in the roadmap.
+
 - The GUI and managed Sentry provide VPN Gate browsing, per-user favorites and
   labels, connection/service controls, DHCPv4, IPv4 routes, and per-link DNS.
   The GUI remains unprivileged. The installed service is manually installed

@@ -26,14 +26,20 @@ These commands create a development environment for running the source checkout.
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements.txt
-python main.py
+./run_gui.sh
 ```
 
-After setup, `./run_gui.sh` launches `main.py` with the project `.venv`
-interpreter without requiring manual activation. It accepts and forwards
-additional arguments. The GUI uses a per-user single-instance lock. Launching
-it again asks the existing window to come forward instead of opening another
-window and tray icon.
+`run_gui.sh` launches `main.py` with the project `.venv` interpreter without
+requiring manual activation. It refreshes and compiles the translation
+catalogs first, then accepts and forwards additional arguments. The GUI uses a
+per-user single-instance lock. Launching it again asks the existing window to
+come forward instead of opening another window and tray icon.
+
+The top **Language** menu selects the system language, English, French, or
+Japanese. The selection is saved in the per-user `settings.ini` file and takes
+effect after restarting the GUI. Editable Qt Linguist catalogs and translator
+instructions are in [`translations/`](translations/). `run_gui.sh` refreshes
+the `.ts` catalogs and compiles available translations before launch.
 
 For a guided GUI-preview setup on Linux Mint, open a terminal in this directory
 and run `bash install_preview.sh`. The script creates the local preview

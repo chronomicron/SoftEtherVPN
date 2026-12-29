@@ -17,50 +17,6 @@ from PySide6.QtWidgets import (
 from state import ConnectionPhase
 
 
-_PHASE_PRESENTATION = {
-    ConnectionPhase.UNKNOWN: (
-        "Unknown",
-        "Sentry status is unavailable or has not been checked.",
-        "#ffd166",
-    ),
-    ConnectionPhase.SERVICE_STOPPED: (
-        "Unavailable",
-        "The SoftEther VPN Client service is stopped. Start it before connecting.",
-        "#ff7474",
-    ),
-    ConnectionPhase.IDLE: (
-        "Unavailable",
-        "The VPN is not connected. System routes and firewall are not managed.",
-        "#ffd166",
-    ),
-    ConnectionPhase.STARTING_SERVICE: (
-        "Starting service",
-        "Waiting for the SoftEther VPN Client service to start.",
-        "#ffd166",
-    ),
-    ConnectionPhase.STOPPING_SERVICE: (
-        "Stopping service",
-        "The active VPN session may end when the service stops.",
-        "#ffd166",
-    ),
-    ConnectionPhase.CONNECTING: (
-        "Connecting",
-        "SoftEther has not reported an established VPN session yet.",
-        "#ffd166",
-    ),
-    ConnectionPhase.CONNECTED_UNVERIFIED: (
-        "Unverified",
-        "VPN session connected; traffic routing and firewall protection are not verified.",
-        "#ffd166",
-    ),
-    ConnectionPhase.DISCONNECTING: (
-        "Disconnecting",
-        "Waiting for SoftEther to disconnect the app-managed VPN profile.",
-        "#ffd166",
-    ),
-}
-
-
 class SafetyDashboard(QFrame):
     start_service_requested = Signal()
     stop_service_requested = Signal()
@@ -74,13 +30,13 @@ class SafetyDashboard(QFrame):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(10)
-        heading = QLabel("Safety status")
+        heading = QLabel(self.tr("Safety status"))
         heading.setObjectName("safetyHeading")
         heading.setFont(QFont(heading.font().family(), heading.font().pointSize() + 3, QFont.Weight.Bold))
         explanation = QLabel(
-            "Firewall controls affect whole-computer traffic. Sentry enables them only after verifying "
+            self.tr("Firewall controls affect whole-computer traffic. Sentry enables them only after verifying "
             "the connected VPN path. Forwarded traffic is blocked while the firewall is active, which "
-            "can interrupt network sharing, containers, and virtual machines. Boot-time lockdown is not provided."
+            "can interrupt network sharing, containers, and virtual machines. Boot-time lockdown is not provided.")
         )
         explanation.setObjectName("safetyExplanation")
         explanation.setWordWrap(True)
@@ -91,32 +47,32 @@ class SafetyDashboard(QFrame):
         cards.setSpacing(10)
         self.protection_value, self.protection_detail, self.protection_dot, _ = self._add_card(
             cards,
-            "VPN PROTECTION",
-            "Unavailable",
-            "No VPN connection is monitored.",
+            self.tr("VPN PROTECTION"),
+            self.tr("Unavailable"),
+            self.tr("No VPN connection is monitored."),
             "#ffd166",
         )
         self.sentry_value, self.sentry_detail, self.sentry_dot, _ = self._add_card(
             cards,
-            "SENTRY SERVICE",
-            "Starting…",
-            "Waiting for the GUI heartbeat.",
+            self.tr("SENTRY SERVICE"),
+            self.tr("Starting…"),
+            self.tr("Waiting for the GUI heartbeat."),
             "#b2c2d1",
         )
         self.vpn_value, self.vpn_detail, self.vpn_dot, vpn_layout = self._add_card(
             cards,
-            "SOFTETHER VPN CLIENT",
-            "Service state unknown",
-            "Starting or stopping the service does not connect a VPN account.",
+            self.tr("SOFTETHER VPN CLIENT"),
+            self.tr("Service state unknown"),
+            self.tr("Starting or stopping the service does not connect a VPN account."),
             "#b2c2d1",
             scrollable_detail=True,
         )
         service_actions = QHBoxLayout()
         service_actions.setSpacing(6)
-        self.start_service_button = QPushButton("Start")
+        self.start_service_button = QPushButton(self.tr("Start"))
         self.start_service_button.setObjectName("serviceControlButton")
         self.start_service_button.clicked.connect(self.start_service_requested)
-        self.stop_service_button = QPushButton("Stop")
+        self.stop_service_button = QPushButton(self.tr("Stop"))
         self.stop_service_button.setObjectName("serviceControlButton")
         self.stop_service_button.clicked.connect(self.stop_service_requested)
         service_actions.addWidget(self.start_service_button)
@@ -125,25 +81,25 @@ class SafetyDashboard(QFrame):
 
         self.firewall_value, self.firewall_detail, self.firewall_dot, firewall_layout = self._add_card(
             cards,
-            "FIREWALL",
-            "Not managed",
-            "No Sentry firewall table is active. Direct traffic may leave outside the VPN.",
+            self.tr("FIREWALL"),
+            self.tr("Not managed"),
+            self.tr("No Sentry firewall table is active. Direct traffic may leave outside the VPN."),
             "#b2c2d1",
         )
         firewall_actions = QHBoxLayout()
         firewall_actions.setSpacing(6)
-        self.enable_firewall_button = QPushButton("Enable")
+        self.enable_firewall_button = QPushButton(self.tr("Enable"))
         self.enable_firewall_button.setObjectName("firewallControlButton")
-        self.enable_firewall_button.setToolTip("Enable only after Sentry verifies the live VPN path.")
+        self.enable_firewall_button.setToolTip(self.tr("Enable only after Sentry verifies the live VPN path."))
         self.enable_firewall_button.setEnabled(False)
-        self.release_firewall_button = QPushButton("Release")
+        self.release_firewall_button = QPushButton(self.tr("Release"))
         self.release_firewall_button.setObjectName("firewallControlButton")
-        self.release_firewall_button.setToolTip("Remove only the Sentry-owned firewall table.")
+        self.release_firewall_button.setToolTip(self.tr("Remove only the Sentry-owned firewall table."))
         self.release_firewall_button.setEnabled(False)
-        self.repair_firewall_button = QPushButton("Repair")
+        self.repair_firewall_button = QPushButton(self.tr("Repair"))
         self.repair_firewall_button.setObjectName("firewallControlButton")
         self.repair_firewall_button.setToolTip(
-            "Reapply the saved policy only after Sentry verifies the connected VPN path."
+            self.tr("Reapply the saved policy only after Sentry verifies the connected VPN path.")
         )
         self.repair_firewall_button.setEnabled(False)
         self.enable_firewall_button.clicked.connect(self.firewall_enable_requested)
@@ -162,7 +118,49 @@ class SafetyDashboard(QFrame):
         address: str | None = None,
     ) -> None:
         """Render the safety card from the explicit connection state."""
-        value, phase_detail, color = _PHASE_PRESENTATION[phase]
+        phase_presentation = {
+            ConnectionPhase.UNKNOWN: (
+                self.tr("Unknown"),
+                self.tr("Sentry status is unavailable or has not been checked."),
+                "#ffd166",
+            ),
+            ConnectionPhase.SERVICE_STOPPED: (
+                self.tr("Unavailable"),
+                self.tr("The SoftEther VPN Client service is stopped. Start it before connecting."),
+                "#ff7474",
+            ),
+            ConnectionPhase.IDLE: (
+                self.tr("Unavailable"),
+                self.tr("The VPN is not connected. System routes and firewall are not managed."),
+                "#ffd166",
+            ),
+            ConnectionPhase.STARTING_SERVICE: (
+                self.tr("Starting service"),
+                self.tr("Waiting for the SoftEther VPN Client service to start."),
+                "#ffd166",
+            ),
+            ConnectionPhase.STOPPING_SERVICE: (
+                self.tr("Stopping service"),
+                self.tr("The active VPN session may end when the service stops."),
+                "#ffd166",
+            ),
+            ConnectionPhase.CONNECTING: (
+                self.tr("Connecting"),
+                self.tr("SoftEther has not reported an established VPN session yet."),
+                "#ffd166",
+            ),
+            ConnectionPhase.CONNECTED_UNVERIFIED: (
+                self.tr("Unverified"),
+                self.tr("VPN session connected; traffic routing and firewall protection are not verified."),
+                "#ffd166",
+            ),
+            ConnectionPhase.DISCONNECTING: (
+                self.tr("Disconnecting"),
+                self.tr("Waiting for SoftEther to disconnect the app-managed VPN profile."),
+                "#ffd166",
+            ),
+        }
+        value, phase_detail, color = phase_presentation[phase]
         if detail:
             phase_detail = detail
         if address:
@@ -183,10 +181,10 @@ class SafetyDashboard(QFrame):
     ) -> None:
         """Show Sentry's observed table state without inferring packet visibility."""
         presentations = {
-            "active": ("Active", "#62d98c"),
-            "inactive": ("Inactive", "#ff7474"),
-            "unknown": ("Unknown", "#ffd166"),
-            "not_managed": ("Not managed", "#b2c2d1"),
+            "active": (self.tr("Active"), "#62d98c"),
+            "inactive": (self.tr("Inactive"), "#ff7474"),
+            "unknown": (self.tr("Unknown"), "#ffd166"),
+            "not_managed": (self.tr("Not managed"), "#b2c2d1"),
         }
         value, color = presentations.get(status, presentations["unknown"])
         self.firewall_value.setText(value)
@@ -195,23 +193,23 @@ class SafetyDashboard(QFrame):
         self.enable_firewall_button.setEnabled(enable_available and not pending)
         self.release_firewall_button.setEnabled(release_available and not pending)
         self.repair_firewall_button.setEnabled(repair_available and not pending)
-        self.enable_firewall_button.setText("Enabling…" if pending and status != "active" else "Enable")
-        self.release_firewall_button.setText("Releasing…" if pending and release_available else "Release")
-        self.repair_firewall_button.setText("Repairing…" if pending and repair_available else "Repair")
+        self.enable_firewall_button.setText(self.tr("Enabling…") if pending and status != "active" else self.tr("Enable"))
+        self.release_firewall_button.setText(self.tr("Releasing…") if pending and release_available else self.tr("Release"))
+        self.repair_firewall_button.setText(self.tr("Repairing…") if pending and repair_available else self.tr("Repair"))
         self.enable_firewall_button.setToolTip(
-            "Enable only after Sentry verifies the live VPN path."
+            self.tr("Enable only after Sentry verifies the live VPN path.")
             if enable_available
-            else "Enable is unavailable until Sentry verifies a connected VPN, active routes, DNS, and DHCP lease."
+            else self.tr("Enable is unavailable until Sentry verifies a connected VPN, active routes, DNS, and DHCP lease.")
         )
         self.release_firewall_button.setToolTip(
-            "Remove a table with the matching Sentry ownership marker, or clear its stale journal if the table is already absent."
+            self.tr("Remove a table with the matching Sentry ownership marker, or clear its stale journal if the table is already absent.")
             if release_available
-            else "Release is available only when Sentry verifies a matching owned firewall table."
+            else self.tr("Release is available only when Sentry verifies a matching owned firewall table.")
         )
         self.repair_firewall_button.setToolTip(
-            "Reapply the saved policy after verifying the live VPN path."
+            self.tr("Reapply the saved policy after verifying the live VPN path.")
             if repair_available
-            else "Repair is available only when the Sentry table is missing and the VPN path is verified."
+            else self.tr("Repair is available only when the Sentry table is missing and the VPN path is verified.")
         )
 
     @staticmethod

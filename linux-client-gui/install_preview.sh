@@ -51,4 +51,6 @@ fi
 
 printf '\nStarting the GUI. Close its window to return here.\n'
 cd "$GUI_DIR"
+export PATH="$VENV_DIR/bin:$PATH"
+"$GUI_DIR/translations/build_translations.sh"
 "$VENV_DIR/bin/python" "$GUI_DIR/main.py"

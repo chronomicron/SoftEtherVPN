@@ -10,4 +10,6 @@ if [[ ! -x "$PYTHON" ]]; then
   exit 1
 fi
 
+export PATH="$SCRIPT_DIR/.venv/bin:$PATH"
+"$SCRIPT_DIR/translations/build_translations.sh"
 exec "$PYTHON" "$SCRIPT_DIR/main.py" "$@"

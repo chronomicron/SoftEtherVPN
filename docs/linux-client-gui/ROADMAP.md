@@ -7,6 +7,7 @@ The installed Sentry privilege and lifecycle design is documented in [SENTRY_DES
 ## Current baseline
 
 - **Done:** PySide6 interface with persistent safety dashboard, country/server browser, search, sorting, saved favorites with latest-catalog and active-connection markers, per-favorite location labels and notes, server details, terminal-style activity log, and a custom RJ45-plug application/window icon.
+- **Done (first translation pass):** Qt Linguist `.ts` catalogs cover app-owned visible controls, dialogs, and GUI-generated activity messages in Japanese and French. The Language menu offers system language, English, French, and Japanese, and saves the choice in the per-user INI. Japanese is complete for the extracted strings; French currently has partial translations and falls back to English for unfinished entries. Raw server/protocol output and inserted diagnostic details remain in their original language. See [`translations/README.md`](../../linux-client-gui/translations/README.md) for contributor workflow.
 - **Done:** per-user INI settings, catalog cache, favorites, and log under XDG config/data paths.
 - **Done:** VPN Gate CSV catalog refresh, plus HTML-page enrichment for SoftEther TCP port metadata.
 - **Done:** per-user Sentry monitor and versioned local socket protocol with heartbeat/status reporting.
@@ -212,6 +213,7 @@ retained for the later release phase.
 
 ## Later work
 
+- Create concise GUI user guides or quick-reference sheets in supported languages. Keep those documents separate from the Qt interface catalogs, and add each language as a reviewed guide rather than treating UI translation as documentation translation.
 - Add custom server profiles, custom ports/hubs/usernames, and password authentication.
 - Store passwords through the Linux desktop Secret Service (such as GNOME Keyring or KWallet), never the ordinary INI file.
 - Consider Windows and macOS only after the Linux design and service boundary are stable; each platform needs its own Sentry, firewall integration, and installer.

@@ -1,5 +1,24 @@
 # Linux Client GUI Fix Log
 
+## 2026-12-29 — Add Qt Linguist catalogs and persistent language selection
+
+- Added editable French and Japanese `.ts` catalogs and a build script that
+  extracts marked Qt strings and produces runtime `.qm` files. The Japanese
+  catalog has translations for every extracted source string; French has a
+  partial translation pass and unfinished entries fall back to English.
+- Added a visible Language menu for system language, English, French, and
+  Japanese. The selection persists in the user's existing `settings.ini` under
+  `[ui] language` and is applied on the next GUI launch.
+- Marked app-owned widget/dialog text and GUI-authored activity messages for
+  translation. Server names, operator-provided values, raw SoftEther output,
+  and inserted diagnostic details are intentionally left in their original
+  language.
+- `run_gui.sh` compiles catalogs before launch. Translator and contributor
+  instructions are in `linux-client-gui/translations/README.md`. A future
+  roadmap item covers translated quick-reference guides.
+- Validation passed: 389 pytest tests, 2 skips, 4 subtests, Ruff, mypy, Qt
+  catalog validation, and an offscreen Japanese widget/formatter smoke test.
+
 ## 2026-12-27 — Add isolated nftables lifecycle prototype
 
 - Added a source-only table manager that runs the conservative preflight,

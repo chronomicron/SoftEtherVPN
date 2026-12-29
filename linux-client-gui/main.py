@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QEvent, QThread, Qt, QStandardPaths, QTimer, Signal
-from PySide6.QtGui import QAction, QIcon
+from PySide6.QtGui import QAction, QActionGroup, QIcon
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 
 from catalog import CSV_URL, Server, fetch_catalog, fetch_softether_ports
 from favorites import FavoritesModel
+from i18n import LANGUAGES, install_translator, settings_path
 from formatters import (
     format_number,
     format_speed,
@@ -90,22 +91,15 @@ class ServerBrowser(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.connection_prompts = ConnectionPrompts(self)
-        self.setWindowTitle("SoftEther VPN — Server Browser Preview")
+        self.setWindowTitle(self.tr("SoftEther VPN — Server Browser Preview"))
         self.setWindowIcon(QIcon(str(Path(__file__).parent / "assets" / "softether-gui-icon.png")))
         self.resize(1180, 760)
         self.setMinimumSize(760, 520)
         self._setup_system_tray()
 
-        config_location = QStandardPaths.writableLocation(
-            QStandardPaths.StandardLocation.AppConfigLocation
-        )
-        self.config_dir = (
-            Path(config_location)
-            if config_location
-            else Path.home() / ".config" / "softether-client-gui-preview"
-        )
+        self.settings_path = settings_path()
+        self.config_dir = self.settings_path.parent
         self.config_dir.mkdir(parents=True, exist_ok=True)
-        self.settings_path = self.config_dir / "settings.ini"
         self.settings_store = SettingsStore(self.settings_path)
         self.debug_mode = bool(self._setting("logging/debug_enabled", False))
         self._layout_save_timer = QTimer(self)
@@ -186,17 +180,17 @@ class ServerBrowser(QMainWindow):
             return
         icon = self.windowIcon()
         tray = QSystemTrayIcon(icon, self)
-        tray.setToolTip("SoftEther VPN — Server Browser")
+        tray.setToolTip(self.tr("SoftEther VPN — Server Browser"))
         menu = QMenu(self)
-        status_action = QAction("VPN status: waiting for Sentry", menu)
+        status_action = QAction(self.tr("VPN status: waiting for Sentry"), menu)
         status_action.setEnabled(False)
         menu.addAction(status_action)
         menu.addSeparator()
-        show_action = QAction("Show SoftEther VPN", menu)
+        show_action = QAction(self.tr("Show SoftEther VPN"), menu)
         show_action.triggered.connect(self._restore_from_tray)
         menu.addAction(show_action)
         menu.addSeparator()
-        quit_action = QAction("Quit", menu)
+        quit_action = QAction(self.tr("Quit"), menu)
         quit_action.triggered.connect(self.close)
         menu.addAction(quit_action)
         tray.setContextMenu(menu)
@@ -217,7 +211,7 @@ class ServerBrowser(QMainWindow):
         self.tray_status_action.setText(summary)
         if self.tray_icon is not None:
             short_server = f" · {server_ip}" if server_ip else ""
-            self.tray_icon.setToolTip(f"SoftEther VPN — {str(vpn_status).title()}{short_server}")
+            self.tray_icon.setToolTip(self.tr('SoftEther VPN — {0}{1}'.format(str(vpn_status).title(), short_server)))
 
     def _restore_from_tray(self) -> None:
         self.showNormal()
@@ -331,8 +325,9 @@ class ServerBrowser(QMainWindow):
         layout.addWidget(self.workspace_splitter, 1)
 
         self.setCentralWidget(root)
+        self._build_language_menu()
         self._build_lab_debug_menu()
-        self._append_log("Ready. VPN Gate Connect uses anonymous authentication. The managed Sentry service offers an opt-in connected-state firewall; boot-time lockdown is not implemented.")
+        self._append_log(self.tr("Ready. VPN Gate Connect uses anonymous authentication. The managed Sentry service offers an opt-in connected-state firewall; boot-time lockdown is not implemented."))
         self.setStyleSheet(
             "QFrame#previewSafety { background-color: #172638; border: 1px solid #40556d; border-radius: 10px; }"
             "QLabel#safetyHeading { color: #ffffff; }"
@@ -361,23 +356,55 @@ class ServerBrowser(QMainWindow):
             "QScrollArea#serverBrowserScroll, QScrollArea#serverDetailsScroll { border: none; background: transparent; }"
         )
 
+    def _build_language_menu(self) -> None:
+        menu = self.menuBar().addMenu(self.tr("Language"))
+        group = QActionGroup(menu)
+        group.setExclusive(True)
+        selected = str(self.settings_store.value("ui/language", "system"))
+        menu_labels = {
+            "system": self.tr("Use system language"),
+            "en": self.tr("English"),
+            "fr": self.tr("French"),
+            "ja": self.tr("Japanese"),
+        }
+        for code, label in menu_labels.items():
+            action = QAction(label, menu)
+            action.setCheckable(True)
+            action.setChecked(code == selected)
+            action.setData(code)
+            group.addAction(action)
+            menu.addAction(action)
+        group.triggered.connect(self._change_language)
+
+    def _change_language(self, action: QAction) -> None:
+        language = str(action.data())
+        if language not in LANGUAGES:
+            return
+        self.settings_store.set_value("ui/language", language)
+        self.settings_store.sync()
+        QMessageBox.information(
+            self,
+            self.tr("Language setting saved"),
+            self.tr("Restart the GUI to apply the selected language."),
+        )
+
     def _build_lab_debug_menu(self) -> None:
-        menu = self.menuBar().addMenu("VM Lab Debug")
-        self.lab_debug_status_action = QAction("VM lab profile: checking…", menu)
+        menu = self.menuBar().addMenu(self.tr("VM Lab Debug"))
+        self.lab_debug_status_action = QAction(self.tr("VM lab profile: checking…"), menu)
         self.lab_debug_status_action.setEnabled(False)
         menu.addAction(self.lab_debug_status_action)
         menu.addSeparator()
-        self.lab_connect_action = QAction("Connect to lab server", menu)
+        self.lab_connect_action = QAction(self.tr("Connect to lab server"), menu)
         self.lab_connect_action.setToolTip(
-            "Development-only connection to the isolated VM lab using the existing lab-ipv6 account. Sentry will not change routes or DNS."
+            self.tr("Development-only connection to the isolated VM lab using the existing lab-ipv6 account. Sentry will not change routes or DNS.")
         )
         self.lab_connect_action.triggered.connect(
             lambda: self._request_lab_debug_action("connect_lab")
         )
         menu.addAction(self.lab_connect_action)
-        self.lab_disconnect_action = QAction("Disconnect from lab server", menu)
+        self.lab_disconnect_action = QAction(self.tr("Disconnect from lab server"), menu)
         self.lab_disconnect_action.setToolTip(
-            "Disconnect only the pre-created lab-ipv6 profile. Manually added routes are not removed."
+            self.tr("Disconnect only the pre-created lab-ipv6 profile. Manually added routes are not removed.")
         )
         self.lab_disconnect_action.setEnabled(False)
         self.lab_disconnect_action.triggered.connect(
@@ -479,11 +506,11 @@ class ServerBrowser(QMainWindow):
             level = "ERROR" if current_firewall_status == "inactive" else "WARN"
             detail = str(status.get("firewall_detail", "Firewall status changed."))
             self._append_log(
-                f"Sentry firewall status changed from Active to {str(current_firewall_status).title()}. {detail}",
+                self.tr('Sentry firewall status changed from Active to {0}. {1}'.format(str(current_firewall_status).title(), detail)),
                 level,
             )
         elif previous_firewall_status == "unknown" and current_firewall_status == "active":
-            self._append_log("Sentry firewall status is Active again after recovery.")
+            self._append_log(self.tr("Sentry firewall status is Active again after recovery."))
         self._last_sentry_status = dict(status)
         self._update_lab_debug_status(
             str(status.get("lab_vpn_connection", "unknown")),
@@ -502,11 +529,9 @@ class ServerBrowser(QMainWindow):
         )
         count = status.get("heartbeat_count", 0)
         uptime = status.get("uptime_seconds", 0)
-        self.sentry_value.setText("Running · Connected")
+        self.sentry_value.setText(self.tr("Running · Connected"))
         self.sentry_detail.setText(
-            f"GUI heartbeat: {gui_status.title()} · process {gui_process_text} · "
-            f"instance {gui_instance_id[:8]} · PID {gui_pid} · "
-            f"{count} received · {uptime}s uptime"
+            self.tr('GUI heartbeat: {0} · process {1} · instance {2} · PID {3} · {4} received · {5}s uptime'.format(gui_status.title(), gui_process_text, gui_instance_id[:8], gui_pid, count, uptime))
         )
         self.sentry_dot.setStyleSheet("color: #62d98c; font-size: 13pt;")
         client_state = str(status.get("softether_client", "unknown"))
@@ -514,20 +539,20 @@ class ServerBrowser(QMainWindow):
         vpn_detail = str(status.get("vpn_detail", "SoftEther status is not available."))
         if client_state == "running":
             self.vpn_value.setText(
-                "Running · VPN connected"
-                if vpn_state == "connected"
-                else "Running · VPN connecting"
-                if vpn_state == "connecting"
-                else "Running · VPN disconnected"
-                if vpn_state == "disconnected"
-                else "Running · VPN status unknown"
+                self.tr("Running · VPN connected")
+                if vpn_state == self.tr("connected")
+                else self.tr("Running · VPN connecting")
+                if vpn_state == self.tr("connecting")
+                else self.tr("Running · VPN disconnected")
+                if vpn_state == self.tr("disconnected")
+                else self.tr("Running · VPN status unknown")
             )
             self.vpn_dot.setStyleSheet("color: #62d98c; font-size: 13pt;")
         elif client_state == "stopped":
-            self.vpn_value.setText("Stopped")
+            self.vpn_value.setText(self.tr("Stopped"))
             self.vpn_dot.setStyleSheet("color: #ff7474; font-size: 13pt;")
         else:
-            self.vpn_value.setText("Service state unknown")
+            self.vpn_value.setText(self.tr("Service state unknown"))
             self.vpn_dot.setStyleSheet("color: #ffd166; font-size: 13pt;")
         self.vpn_detail.setPlainText(
             format_vpn_status_detail(
@@ -550,10 +575,7 @@ class ServerBrowser(QMainWindow):
             pending=self._firewall_action_pending,
         )
         self._debug_log(
-            f"Sentry heartbeat reply: gui={gui_status}, gui_instance={gui_instance_id[:8]}, "
-            f"gui_pid={gui_pid}, gui_process_alive={gui_process_alive}, "
-            f"client={client_state}, vpn={vpn_state}, "
-            f"uptime={uptime}s, heartbeat_count={count}."
+            self.tr('Sentry heartbeat reply: gui={0}, gui_instance={1}, gui_pid={2}, gui_process_alive={3}, client={4}, vpn={5}, uptime={6}s, heartbeat_count={7}.'.format(gui_status, gui_instance_id[:8], gui_pid, gui_process_alive, client_state, vpn_state, uptime, count))
         )
 
         previous_active_server_ip = self.connection_state.active_server_ip
@@ -575,13 +597,13 @@ class ServerBrowser(QMainWindow):
         if not self.connection_state.connection_action_pending:
             self.disconnect_button.setEnabled(self.connection_state.disconnect_available)
             self.disconnect_button.setText(
-                "Clear Guard" if self.connection_state.network_guarded else "Disconnect"
+                self.tr("Clear Guard") if self.connection_state.network_guarded else self.tr("Disconnect")
             )
 
         if client_changed:
-            self._append_log(f"Sentry detected SoftEther VPN Client service {client_state}.")
+            self._append_log(self.tr('Sentry detected SoftEther VPN Client service {0}.'.format(client_state)))
         if vpn_changed:
-            self._append_log(f"Sentry detected app-managed VPN Gate profile {vpn_state}.")
+            self._append_log(self.tr('Sentry detected app-managed VPN Gate profile {0}.'.format(vpn_state)))
 
         events = status.get("sentry_events", [])
         if isinstance(events, list):
@@ -596,16 +618,16 @@ class ServerBrowser(QMainWindow):
                 if level == "DEBUG" and not self.debug_mode:
                     continue
                 self._seen_sentry_event_ids.add(event_id)
-                self._append_log(f"Sentry: {message}", level)
+                self._append_log(self.tr('Sentry: {0}'.format(message)), level)
             if len(self._seen_sentry_event_ids) > 300:
                 self._seen_sentry_event_ids = set(list(self._seen_sentry_event_ids)[-150:])
         if self._last_sentry_state != "online":
-            self._append_log("Sentry monitor is running; GUI heartbeat detected.")
+            self._append_log(self.tr("Sentry monitor is running; GUI heartbeat detected."))
             self._last_sentry_state = "online"
 
     def _on_sentry_unavailable(self, reason: str) -> None:
-        self.sentry_value.setText("Not responding")
-        self.sentry_detail.setText(f"GUI heartbeat not detected. {reason}")
+        self.sentry_value.setText(self.tr("Not responding"))
+        self.sentry_detail.setText(self.tr('GUI heartbeat not detected. {0}'.format(reason)))
         self.sentry_dot.setStyleSheet("color: #ff7474; font-size: 13pt;")
         self.safety_dashboard.show_firewall_status(
             "unknown",
@@ -614,13 +636,13 @@ class ServerBrowser(QMainWindow):
         )
         self._update_tray_status({"vpn_connection": "unknown"})
         self._update_lab_debug_status("unknown", f"Sentry is unavailable: {reason}")
-        self._debug_log(f"Sentry heartbeat failure: {reason}")
+        self._debug_log(self.tr('Sentry heartbeat failure: {0}'.format(reason)))
         if self._last_sentry_state != "offline":
-            self._append_log(f"Sentry monitor unavailable: {reason}", "WARN")
+            self._append_log(self.tr('Sentry monitor unavailable: {0}'.format(reason)), "WARN")
             self._last_sentry_state = "offline"
 
     def _on_sentry_lifecycle_event(self, level: str, message: str) -> None:
-        self._append_log(f"Sentry startup cleanup: {message}", level)
+        self._append_log(self.tr('Sentry startup cleanup: {0}'.format(message)), level)
 
     def _update_lab_debug_status(self, state: str, detail: str) -> None:
         if not hasattr(self, "lab_debug_status_action"):
@@ -633,7 +655,7 @@ class ServerBrowser(QMainWindow):
             "unavailable": "unavailable",
             "unknown": "unknown",
         }.get(state, "unknown")
-        self.lab_debug_status_action.setText(f"VM lab profile: {label}")
+        self.lab_debug_status_action.setText(self.tr('VM lab profile: {0}'.format(label)))
         self.lab_debug_status_action.setToolTip(detail)
         busy = self._lab_action_pending or self.sentry_controller.busy
         self.lab_connect_action.setEnabled(state == "disconnected" and not busy)
@@ -646,9 +668,9 @@ class ServerBrowser(QMainWindow):
         self.lab_connect_action.setEnabled(False)
         self.lab_disconnect_action.setEnabled(False)
         self.lab_debug_status_action.setText(
-            "VM lab profile: connecting…"
-            if action == "connect_lab"
-            else "VM lab profile: disconnecting…"
+            self.tr("VM lab profile: connecting…")
+            if action == self.tr("connect_lab")
+            else self.tr("VM lab profile: disconnecting…")
         )
         self._append_log(
             "Requesting Sentry to connect to the fixed VM lab profile. Routes and DNS will be left unchanged."
@@ -690,12 +712,9 @@ class ServerBrowser(QMainWindow):
 
         previous_label = previous.name.replace("_", " ").title() if previous else "Initial"
         current_label = phase.name.replace("_", " ").title()
-        self._append_log(f"Connection state changed: {current_label}.")
+        self._append_log(self.tr('Connection state changed: {0}.'.format(current_label)))
         self._debug_log(
-            f"Connection phase transition: {previous_label} -> {current_label}; "
-            f"source={source or 'state update'}, client={self.connection_state.client_status}, "
-            f"vpn={self.connection_state.vpn_status}, "
-            f"pending={self.connection_state.pending_action or 'none'}."
+            self.tr('Connection phase transition: {0} -> {1}; source={2}, client={3}, vpn={4}, pending={5}.'.format(previous_label, current_label, source or 'state update', self.connection_state.client_status, self.connection_state.vpn_status, self.connection_state.pending_action or 'none'))
         )
 
     def _append_log(self, message: str, level: str = "INFO") -> None:
@@ -719,9 +738,9 @@ class ServerBrowser(QMainWindow):
 
     def _update_debug_button_text(self) -> None:
         if hasattr(self, "debug_button"):
-            self.debug_button.setText(f"Debug: {'On' if self.debug_mode else 'Off'}")
+            self.debug_button.setText(self.tr('Debug: {0}'.format('On' if self.debug_mode else 'Off')))
             self.debug_button.setToolTip(
-                "Show detailed GUI, Sentry, and SoftEther diagnostics in the activity log."
+                self.tr("Show detailed GUI, Sentry, and SoftEther diagnostics in the activity log.")
             )
 
     def _set_debug_mode(self, enabled: bool) -> None:
@@ -729,7 +748,7 @@ class ServerBrowser(QMainWindow):
         self.settings_store.set_value("logging/debug_enabled", self.debug_mode)
         self.settings_store.sync()
         self._update_debug_button_text()
-        self._append_log(f"Debug mode {'enabled' if self.debug_mode else 'disabled'}.")
+        self._append_log(self.tr('Debug mode {0}.'.format('enabled' if self.debug_mode else 'disabled')))
 
     def _load_activity_log(self) -> None:
         try:
@@ -743,13 +762,13 @@ class ServerBrowser(QMainWindow):
         self.log_output.clear()
         with contextlib.suppress(OSError):
             self.log_path.write_text("", encoding="utf-8")
-        self._debug_log("GUI button click: Clear activity log.")
+        self._debug_log(self.tr("GUI button click: Clear activity log."))
 
     def _connect_selected_server(self) -> None:
         server = self._selected_server()
         if server is None:
             return
-        self._debug_log(f"GUI button click: Connect selected server {server.hostname} ({server.ip}).")
+        self._debug_log(self.tr('GUI button click: Connect selected server {0} ({1}).'.format(server.hostname, server.ip)))
         if server.key not in self.servers:
             if self.connection_prompts.confirm_refresh_unlisted(server):
                 self.refresh_catalog()
@@ -776,14 +795,14 @@ class ServerBrowser(QMainWindow):
         self.disconnect_button.setEnabled(False)
         self.start_service_button.setEnabled(False)
         self.stop_service_button.setEnabled(False)
-        self.connect_button.setText("Connecting…")
+        self.connect_button.setText(self.tr("Connecting…"))
         selected_port = (
             f" on listed SoftEther TCP port {port}"
             if port is not None
             else " (checking common SoftEther ports)"
         )
         self._append_log(
-            f"Asking Sentry to connect to {server.hostname} ({server.ip}) using VPN Gate anonymous defaults{selected_port}."
+            self.tr('Asking Sentry to connect to {0} ({1}) using VPN Gate anonymous defaults{2}.'.format(server.hostname, server.ip, selected_port))
         )
         if approved_fingerprint is None:
             saved_fingerprint = str(
@@ -796,7 +815,7 @@ class ServerBrowser(QMainWindow):
             payload["approved_fingerprint"] = approved_fingerprint
         if port is not None:
             payload["port"] = port
-        self._debug_log(f"GUI -> Sentry connect_vpngate request: {payload!r}")
+        self._debug_log(self.tr('GUI -> Sentry connect_vpngate request: {0!r}'.format(payload)))
         self.sentry_controller.request(
             "connect_vpngate",
             payload=payload,
@@ -807,44 +826,43 @@ class ServerBrowser(QMainWindow):
         if not self.connection_state.disconnect_available or self.sentry_controller.busy:
             return
         if self.connection_state.network_guarded:
-            self._debug_log("GUI button click: Clear the retained VPN route/DNS guard.")
+            self._debug_log(self.tr("GUI button click: Clear the retained VPN route/DNS guard."))
         else:
-            self._debug_log("GUI button click: Disconnect app-managed VPN Gate profile.")
+            self._debug_log(self.tr("GUI button click: Disconnect app-managed VPN Gate profile."))
         self.connection_state.begin("disconnect_vpngate")
         self._sync_connection_phase("disconnect request")
         self.connect_button.setEnabled(False)
         self.disconnect_button.setEnabled(False)
         self.start_service_button.setEnabled(False)
         self.stop_service_button.setEnabled(False)
-        self.disconnect_button.setText("Disconnecting…")
-        self._append_log("Asking Sentry to disconnect the VPN Gate connection.")
+        self.disconnect_button.setText(self.tr("Disconnecting…"))
+        self._append_log(self.tr("Asking Sentry to disconnect the VPN Gate connection."))
         self.sentry_controller.request("disconnect_vpngate", timeout_seconds=30.0)
 
     def _confirm_stop_softether_service(self) -> None:
-        self._debug_log("GUI button click: Stop SoftEther VPN Client; showing confirmation.")
+        self._debug_log(self.tr("GUI button click: Stop SoftEther VPN Client; showing confirmation."))
         if self.connection_prompts.confirm_stop_service():
             self._request_client_service("stop_client")
         else:
-            self._debug_log("User cancelled stopping the SoftEther VPN Client.")
+            self._debug_log(self.tr("User cancelled stopping the SoftEther VPN Client."))
 
     def _request_client_service(self, action: str) -> None:
         if self.sentry_controller.busy:
             return
         is_start = action == "start_client"
-        self._debug_log(f"GUI -> Sentry service request: {action}.")
+        self._debug_log(self.tr('GUI -> Sentry service request: {0}.'.format(action)))
         self.connection_state.begin(action)
         self._sync_connection_phase(f"{action} request")
         self.start_service_button.setEnabled(False)
         self.stop_service_button.setEnabled(False)
         self.connect_button.setEnabled(False)
         self.disconnect_button.setEnabled(False)
-        self.start_service_button.setText("Starting…" if is_start else "Start")
-        self.stop_service_button.setText("Stop")
+        self.start_service_button.setText(self.tr("Starting…") if is_start else self.tr("Start"))
+        self.stop_service_button.setText(self.tr("Stop"))
         if not is_start:
-            self.stop_service_button.setText("Stopping…")
+            self.stop_service_button.setText(self.tr("Stopping…"))
         self._append_log(
-            f"Requesting Sentry to {'start' if is_start else 'stop'} the SoftEther VPN Client service. "
-            "A system authorization prompt may appear."
+            self.tr('Requesting Sentry to {0} the SoftEther VPN Client service. A system authorization prompt may appear.'.format('start' if is_start else 'stop'))
         )
         self.sentry_controller.request(action)
 
@@ -884,7 +902,7 @@ class ServerBrowser(QMainWindow):
         )
         if not self.sentry_controller.request(action, timeout_seconds=30.0):
             self._firewall_action_pending = False
-            self._append_log("Sentry is busy. Firewall request was not sent.", "WARN")
+            self._append_log(self.tr("Sentry is busy. Firewall request was not sent."), "WARN")
             self._on_sentry_status(self._last_sentry_status)
 
     def _on_firewall_action_result(self, response: dict[str, object]) -> None:
@@ -914,7 +932,7 @@ class ServerBrowser(QMainWindow):
         if not ok:
             QMessageBox.warning(
                 self,
-                "Firewall action failed",
+                self.tr("Firewall action failed"),
                 f"{message}\n\n{details}".strip(),
             )
 
@@ -931,34 +949,34 @@ class ServerBrowser(QMainWindow):
     def _restore_sentry_action_controls(self) -> None:
         self.start_service_button.setEnabled(True)
         self.stop_service_button.setEnabled(True)
-        self.start_service_button.setText("Start")
-        self.stop_service_button.setText("Stop")
+        self.start_service_button.setText(self.tr("Start"))
+        self.stop_service_button.setText(self.tr("Stop"))
         server = self._selected_server()
         self.connect_button.setEnabled(server is not None and bool(server.ip))
-        self.connect_button.setText("Connect")
+        self.connect_button.setText(self.tr("Connect"))
         self.disconnect_button.setEnabled(self.connection_state.disconnect_available)
         self.disconnect_button.setText(
-            "Clear Guard" if self.connection_state.network_guarded else "Disconnect"
+            self.tr("Clear Guard") if self.connection_state.network_guarded else self.tr("Disconnect")
         )
 
     def _on_service_action_result(self, result: dict[str, object]) -> None:
-        self._debug_log(f"GUI <- Sentry service action result: {result!r}")
+        self._debug_log(self.tr('GUI <- Sentry service action result: {0!r}'.format(result)))
         action = str(result.get("action", self.connection_state.pending_action or "start_client"))
         is_start = action == "start_client"
         message = str(result.get("message", "No details returned."))
         if result.get("code") == "action_in_progress":
-            self._append_log(f"Sentry is busy: {message}", "WARN")
+            self._append_log(self.tr('Sentry is busy: {0}'.format(message)), "WARN")
             self._finish_sentry_action()
             self.connection_prompts.show_action_in_progress(message)
             return
         if result.get("ok") is True:
-            self.vpn_value.setText("Running" if is_start else "Stopped")
+            self.vpn_value.setText(self.tr("Running") if is_start else self.tr("Stopped"))
             self.vpn_detail.setPlainText(message)
             self.vpn_dot.setStyleSheet(
                 "color: #62d98c; font-size: 13pt;" if is_start else "color: #b2c2d1; font-size: 13pt;"
             )
             self._append_log(
-                f"Sentry {'started' if is_start else 'stopped'} the SoftEther VPN Client: {message}"
+                self.tr('Sentry {0} the SoftEther VPN Client: {1}'.format('started' if is_start else 'stopped', message))
             )
             if not is_start:
                 self.connection_state.complete_service_stop()
@@ -966,11 +984,11 @@ class ServerBrowser(QMainWindow):
                 self.connection_state.complete_service_start()
             self._finish_sentry_action()
         else:
-            self.vpn_value.setText("Start failed" if is_start else "Stop failed")
+            self.vpn_value.setText(self.tr("Start failed") if is_start else self.tr("Stop failed"))
             self.vpn_detail.setPlainText(message)
             self.vpn_dot.setStyleSheet("color: #ff7474; font-size: 13pt;")
             self._append_log(
-                f"Sentry could not {'start' if is_start else 'stop'} SoftEther: {message}", "ERROR"
+                self.tr('Sentry could not {0} SoftEther: {1}'.format('start' if is_start else 'stop', message)), "ERROR"
             )
             self._finish_sentry_action()
 
@@ -981,12 +999,12 @@ class ServerBrowser(QMainWindow):
         )
 
     def _on_vpngate_action_result(self, result: VpnGateActionResult) -> None:
-        self._debug_log(f"GUI <- Sentry VPN Gate action result: {result.raw!r}")
+        self._debug_log(self.tr('GUI <- Sentry VPN Gate action result: {0!r}'.format(result.raw)))
         server = result.server
         message = result.message
         details = result.details
         if result.outcome is VpnGateOutcome.BUSY:
-            self._append_log(f"Sentry is busy: {message}", "WARN")
+            self._append_log(self.tr('Sentry is busy: {0}'.format(message)), "WARN")
             self._finish_vpngate_action_ui()
             self.connection_prompts.show_action_in_progress(message)
             return
@@ -999,7 +1017,7 @@ class ServerBrowser(QMainWindow):
                     f"trust/vpngate/{server.ip}", result.certificate_fingerprint
                 )
                 self.settings_store.sync()
-            self.vpn_value.setText("Running")
+            self.vpn_value.setText(self.tr("Running"))
             self.vpn_detail.setPlainText(
                 format_vpn_status_detail(
                     f"VPN Gate session connected: {result.endpoint}.",
@@ -1012,14 +1030,13 @@ class ServerBrowser(QMainWindow):
                 )
             )
             self.vpn_dot.setStyleSheet("color: #62d98c; font-size: 13pt;")
-            self._append_log(f"Sentry connected to VPN Gate: {message}")
+            self._append_log(self.tr('Sentry connected to VPN Gate: {0}'.format(message)))
             if str(result.raw.get("dhcp_status", "not_managed")) in {
                 "failed",
                 "recovery_failed",
             }:
                 self._append_log(
-                    f"VPN session is connected, but tunnel address setup failed: "
-                    f"{result.raw.get('dhcp_detail', 'No details returned.')}",
+                    self.tr('VPN session is connected, but tunnel address setup failed: {0}'.format(result.raw.get('dhcp_detail', 'No details returned.'))),
                     "ERROR",
                 )
             self._finish_vpngate_action_ui()
@@ -1028,7 +1045,7 @@ class ServerBrowser(QMainWindow):
             self._sync_connection_phase("VPN disconnection result")
             self._populate_trees()
             self._update_tray_status(result.raw)
-            self._append_log(f"Sentry disconnected VPN Gate: {message}")
+            self._append_log(self.tr('Sentry disconnected VPN Gate: {0}'.format(message)))
             self._finish_vpngate_action_ui()
             return
 
@@ -1040,7 +1057,7 @@ class ServerBrowser(QMainWindow):
             )
             if accepted:
                 self._append_log(
-                    f"User approved first-use VPN Gate certificate for {server.ip}:{port} (SHA-256 {fingerprint}).",
+                    self.tr('User approved first-use VPN Gate certificate for {0}:{1} (SHA-256 {2}).'.format(server.ip, port, fingerprint)),
                     "WARN",
                 )
                 self._request_vpngate_connection(
@@ -1050,7 +1067,7 @@ class ServerBrowser(QMainWindow):
                 )
             else:
                 self._append_log(
-                    f"Cancelled connection to {server.hostname}; its certificate was not trusted.",
+                    self.tr('Cancelled connection to {0}; its certificate was not trusted.'.format(server.hostname)),
                     "WARN",
                 )
         elif result.outcome is VpnGateOutcome.SERVICE_NOT_RUNNING and server is not None:
@@ -1066,19 +1083,19 @@ class ServerBrowser(QMainWindow):
             self.connection_prompts.show_connection_failed(message, details)
 
     def _on_sentry_action_failed(self, message: str) -> None:
-        self._debug_log(f"GUI <- Sentry transport error: {message}")
+        self._debug_log(self.tr('GUI <- Sentry transport error: {0}'.format(message)))
         if self.connection_state.connection_action_pending:
-            self._append_log(f"Sentry connection request failed: {message}", "ERROR")
+            self._append_log(self.tr('Sentry connection request failed: {0}'.format(message)), "ERROR")
             self._finish_sentry_action()
             self.connection_prompts.show_sentry_unavailable(message)
             return
         action = self.connection_state.pending_action or "start_client"
         is_start = action == "start_client"
-        self.vpn_value.setText("Start failed" if is_start else "Stop failed")
+        self.vpn_value.setText(self.tr("Start failed") if is_start else self.tr("Stop failed"))
         self.vpn_detail.setPlainText(message)
         self.vpn_dot.setStyleSheet("color: #ff7474; font-size: 13pt;")
         self._append_log(
-            f"Could not reach Sentry to {'start' if is_start else 'stop'} SoftEther: {message}",
+            self.tr('Could not reach Sentry to {0} SoftEther: {1}'.format('start' if is_start else 'stop', message)),
             "ERROR",
         )
         self._finish_sentry_action()
@@ -1096,11 +1113,11 @@ class ServerBrowser(QMainWindow):
     def refresh_catalog(self) -> None:
         if self.fetch_thread is not None and self.fetch_thread.isRunning():
             return
-        self._debug_log("GUI button click: Refresh list.")
-        self._append_log("Refreshing VPN Gate server list.")
+        self._debug_log(self.tr("GUI button click: Refresh list."))
+        self._append_log(self.tr("Refreshing VPN Gate server list."))
         self.refresh_button.setEnabled(False)
-        self.refresh_button.setText("Refreshing…")
-        self.catalog_status.setText("Fetching the VPN Gate server catalog…")
+        self.refresh_button.setText(self.tr("Refreshing…"))
+        self.catalog_status.setText(self.tr("Fetching the VPN Gate server catalog…"))
         self.fetch_thread = CatalogFetchThread(self.catalog_url, self)
         self.fetch_thread.succeeded.connect(self._on_catalog_loaded)
         self.fetch_thread.failed.connect(self._on_catalog_failed)
@@ -1109,7 +1126,7 @@ class ServerBrowser(QMainWindow):
 
     def _on_fetch_finished(self) -> None:
         self.refresh_button.setEnabled(True)
-        self.refresh_button.setText("Refresh list")
+        self.refresh_button.setText(self.tr("Refresh list"))
         thread = self.fetch_thread
         self.fetch_thread = None
         if thread is not None:
@@ -1117,8 +1134,7 @@ class ServerBrowser(QMainWindow):
 
     def _on_sort_changed(self, _index: int, descending: bool) -> None:
         self._debug_log(
-            f"GUI changed server sort order to {self.sort_combo.currentData()} "
-            f"({'descending' if descending else 'ascending'})."
+            self.tr('GUI changed server sort order to {0} ({1}).'.format(self.sort_combo.currentData(), 'descending' if descending else 'ascending'))
         )
         self.settings_store.set_value("view/sort_order", self.sort_combo.currentData())
         self.settings_store.set_value("view/sort_descending", descending)
@@ -1126,12 +1142,12 @@ class ServerBrowser(QMainWindow):
         self._populate_trees()
 
     def _on_search_changed(self, *_args: object) -> None:
-        self._debug_log(f"GUI search filter changed to {self.search_box.text()!r}.")
+        self._debug_log(self.tr('GUI search filter changed to {0!r}.'.format(self.search_box.text())))
         self._populate_trees()
         self._schedule_ui_save()
 
     def _on_tab_changed(self, *_args: object) -> None:
-        self._debug_log(f"GUI selected server browser tab: {self.tabs.tabText(self.tabs.currentIndex())}.")
+        self._debug_log(self.tr('GUI selected server browser tab: {0}.'.format(self.tabs.tabText(self.tabs.currentIndex()))))
         self._update_details()
         self._schedule_ui_save()
 
@@ -1143,33 +1159,33 @@ class ServerBrowser(QMainWindow):
             self._write_cache()
             self._save_favorites()
         except OSError as error:
-            self.catalog_status.setText(f"List loaded, but local cache could not be saved: {error}")
+            self.catalog_status.setText(self.tr('List loaded, but local cache could not be saved: {0}'.format(error)))
         self._populate_trees()
         self._restore_saved_selection()
         self._update_catalog_status()
-        self._append_log(f"Server list refreshed: {len(servers):,} servers received.")
+        self._append_log(self.tr('Server list refreshed: {0:,} servers received.'.format(len(servers))))
         if "lookup failed" in port_summary.casefold():
             self._append_log(port_summary, "WARN")
         else:
             self._append_log(port_summary)
-        self._debug_log(f"VPN Gate metadata enrichment result: {port_summary}")
+        self._debug_log(self.tr('VPN Gate metadata enrichment result: {0}'.format(port_summary)))
 
     def _on_catalog_failed(self, message: str) -> None:
-        self._append_log(f"Server list refresh failed: {message}", "ERROR")
+        self._append_log(self.tr('Server list refresh failed: {0}'.format(message)), "ERROR")
         last_update = format_timestamp(self.fetched_at)
         if self.servers:
             self.catalog_status.setText(
-                f"Refresh failed; showing the last saved list from {last_update}. {message}"
+                self.tr('Refresh failed; showing the last saved list from {0}. {1}'.format(last_update, message))
             )
         else:
-            self.catalog_status.setText(f"Could not load the server list. {message}")
+            self.catalog_status.setText(self.tr('Could not load the server list. {0}'.format(message)))
 
     def _update_catalog_status(self) -> None:
         if not self.servers:
-            self.catalog_status.setText("No saved server list. Choose Refresh list to fetch VPN Gate's catalog.")
+            self.catalog_status.setText(self.tr("No saved server list. Choose Refresh list to fetch VPN Gate's catalog."))
             return
         self.catalog_status.setText(
-            f"{len(self.servers):,} servers in the last valid catalog · updated {format_timestamp(self.fetched_at)}"
+            self.tr('{0:,} servers in the last valid catalog · updated {1}'.format(len(self.servers), format_timestamp(self.fetched_at)))
         )
 
     def _refresh_favorite_snapshots(self) -> None:
@@ -1276,12 +1292,12 @@ class ServerBrowser(QMainWindow):
         self.connect_button.setEnabled(True)
         self.disconnect_button.setEnabled(self.connection_state.connected)
         self.favorite_button.setText(
-            "Remove from favorites" if is_favorite else "Add to favorites"
+            self.tr("Remove from favorites") if is_favorite else self.tr("Add to favorites")
         )
 
     def _clear_server_details(self, prompt: str) -> None:
         for value in self.detail_values.values():
-            value.setText("—")
+            value.setText(self.tr("—"))
         self.detail_values["server"].setText(prompt)
         self.details_panel.set_favorite_note("", False)
         self.details_panel.set_favorite_label("", False)
@@ -1299,7 +1315,7 @@ class ServerBrowser(QMainWindow):
         if server is None or not self.favorites.contains(server.key):
             return
         self._pending_favorite_labels[server.key] = label
-        self.details_panel.label_editor.setToolTip("Saving label…")
+        self.details_panel.label_editor.setToolTip(self.tr("Saving label…"))
         self._favorite_note_save_timer.start(450)
 
     def _flush_pending_favorite_edits(self) -> None:
@@ -1315,18 +1331,18 @@ class ServerBrowser(QMainWindow):
         try:
             self.favorites.save()
         except OSError as error:
-            self._append_log(f"Could not save favorite label or note: {error}", "ERROR")
+            self._append_log(self.tr('Could not save favorite label or note: {0}'.format(error)), "ERROR")
             if notes:
                 self.details_panel.set_note_status(f"Could not save note: {error}")
             if labels:
-                self.details_panel.label_editor.setToolTip(f"Could not save label: {error}")
+                self.details_panel.label_editor.setToolTip(self.tr('Could not save label: {0}'.format(error)))
             return
         self._pending_favorite_notes.clear()
         self._pending_favorite_labels.clear()
         if notes:
             self.details_panel.set_note_status("Note saved.")
         if labels:
-            self.details_panel.label_editor.setToolTip("Label saved.")
+            self.details_panel.label_editor.setToolTip(self.tr("Label saved."))
         if notes or labels:
             for index in range(self.favorite_tree.topLevelItemCount()):
                 country_item = self.favorite_tree.topLevelItem(index)
@@ -1341,16 +1357,16 @@ class ServerBrowser(QMainWindow):
         server = self._selected_server()
         if server is None:
             return
-        self._debug_log(f"GUI button click: Toggle favorite for {server.hostname} ({server.ip}).")
+        self._debug_log(self.tr('GUI button click: Toggle favorite for {0} ({1}).'.format(server.hostname, server.ip)))
         is_favorite = self.favorites.toggle(server)
         if not is_favorite:
-            self._append_log(f"Removed {server.hostname} from favorites.")
+            self._append_log(self.tr('Removed {0} from favorites.'.format(server.hostname)))
         else:
-            self._append_log(f"Added {server.hostname} to favorites.")
+            self._append_log(self.tr('Added {0} to favorites.'.format(server.hostname)))
         try:
             self._save_favorites()
         except OSError as error:
-            QMessageBox.warning(self, "Could not save favorites", str(error))
+            QMessageBox.warning(self, self.tr("Could not save favorites"), str(error))
         self._populate_trees()
 
     def closeEvent(self, event: object) -> None:
@@ -1359,15 +1375,15 @@ class ServerBrowser(QMainWindow):
             if not self._close_after_fetch:
                 self._close_after_fetch = True
                 self.setEnabled(False)
-                self.catalog_status.setText("Finishing the server-list refresh before closing…")
+                self.catalog_status.setText(self.tr("Finishing the server-list refresh before closing…"))
                 self.fetch_thread.finished.connect(self.close)
             return
         if not self.sentry_controller.wait_for_action(timeout_ms=3000):
             event.ignore()
             QMessageBox.information(
                 self,
-                "Sentry action still running",
-                "Wait for the current Sentry action to finish before closing the GUI.",
+                self.tr("Sentry action still running"),
+                self.tr("Wait for the current Sentry action to finish before closing the GUI."),
             )
             return
         self.sentry_controller.stop_heartbeat()
@@ -1380,6 +1396,7 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setOrganizationName(APP_ORGANIZATION)
     app.setApplicationName(APP_NAME)
+    app._softether_translator = install_translator(app, settings_path())
     app.setWindowIcon(QIcon(str(Path(__file__).parent / "assets" / "softether-gui-icon.png")))
     instance_guard = SingleInstanceGuard(APP_NAME)
     try:

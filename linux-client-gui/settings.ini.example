@@ -10,6 +10,10 @@ selected_tab=0
 [logging]
 debug_enabled=false
 
+[ui]
+; system, en, fr, or ja. Restart the GUI after changing the language.
+language=system
+
 ; Optional. By default, cache and favorites use the per-user app data directory.
 ; If set, this may be an absolute path or a path relative to settings.ini.
 ; [paths]

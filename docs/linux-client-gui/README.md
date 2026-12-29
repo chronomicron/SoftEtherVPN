@@ -68,6 +68,16 @@ The local API should be small, versioned, authenticated/authorized, and strictly
 
 The safety dashboard's SoftEther Client card contains Start and Stop controls. These manage the `vpnclient` background service. The separate Connect and Disconnect actions manage a remote VPN account. Stopping the client service warns that any active VPN connection will drop.
 
+The Linux GUI preview uses Qt Linguist catalogs for app-authored interface
+text. Its Language menu offers system language, English, French, and Japanese,
+with the selected language stored in the per-user INI and applied on the next
+launch. The current Japanese catalog covers all extracted interface strings.
+French is a partial first pass and unfinished entries use the English source
+text. Server-provided values and raw protocol output remain as received. The
+catalog workflow is documented in
+[`linux-client-gui/translations/README.md`](../../linux-client-gui/translations/README.md).
+Translated quick-reference guides are a later roadmap item.
+
 The client daemon and remote VPN sessions are separate layers. Start is idempotent and reports an already-running daemon rather than stopping it or killing processes. The prototype manages one app-owned VPN Gate account, disconnecting and reusing that account when the selected server changes. It leaves unrelated SoftEther profiles and VPN Server or VPN Bridge services alone.
 
 The primary **Connect** action uses the selected VPN Gate server with simple defaults: its SoftEther TCP port from the server page, virtual hub `VPNGATE`, username `vpn`, and anonymous authentication. If the page lookup is unavailable, the client tries common SoftEther ports. A first-use dialog shows the relay's certificate fingerprint and asks whether to trust and pin it; a later certificate change requires a new explicit decision. This is trust-on-first-use because neither catalog source publishes certificate fingerprints, and the relay operator must be assumed able to observe traffic. A separate **Custom Connect…** action should let users override the port and supply custom hub, username, and authentication details for servers that need them. Custom passwords must not be written to the ordinary INI settings file; keep them session-only until an OS credential store is integrated. The connection flow reports progress and distinguishes a stopped client service from an unreachable server, with direct actions to start the service or refresh the catalog.

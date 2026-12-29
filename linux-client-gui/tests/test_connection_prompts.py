@@ -8,7 +8,7 @@ from widgets.connection_prompts import ConnectionPrompts
 class ConnectionPromptTests(unittest.TestCase):
     def test_action_in_progress_uses_a_distinct_information_dialog(self):
         with patch("widgets.connection_prompts.QMessageBox.information") as information:
-            ConnectionPrompts(object()).show_action_in_progress("Wait for the current action.")
+            ConnectionPrompts(None).show_action_in_progress("Wait for the current action.")
 
         information.assert_called_once_with(
             ANY,
@@ -25,7 +25,7 @@ class ConnectionPromptTests(unittest.TestCase):
         dialog.clickedButton.return_value = trust_button
 
         with patch("widgets.connection_prompts.QMessageBox", return_value=dialog):
-            accepted, fingerprint, port = ConnectionPrompts(object()).review_certificate(
+            accepted, fingerprint, port = ConnectionPrompts(None).review_certificate(
                 server,
                 {
                     "code": "server_certificate_confirmation_required",
@@ -47,7 +47,7 @@ class ConnectionPromptTests(unittest.TestCase):
         dialog.clickedButton.return_value = object()
 
         with patch("widgets.connection_prompts.QMessageBox", return_value=dialog):
-            accepted, _, _ = ConnectionPrompts(object()).review_certificate(
+            accepted, _, _ = ConnectionPrompts(None).review_certificate(
                 server,
                 {
                     "code": "server_certificate_confirmation_required",
