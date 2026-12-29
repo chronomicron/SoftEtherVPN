@@ -1249,3 +1249,25 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
   connect to the running Stable client, so it was not used to change account
   settings. The temporary UDP fallback test is saved as
   `linux-client-gui/test_firewall_udp_fallback.sh`.
+
+## 2026-12-29 — Validate direct IPv4 underlay failover in the client VM
+
+- Added a separate VirtualBox NAT network `SoftEtherFailover` on
+  `10.0.4.0/24` as client adapter 3. The initial E1000 adapter boot attempt
+  showed guest RCU stalls. With the adapter disabled, Linux booted normally.
+  Re-enabling it with the VirtIO model booted normally and exposed `enp0s9`.
+  This sequence does not establish that E1000 caused the earlier stall.
+- VirtualBox initially offered `10.0.4.3`, which its DNS proxy also claimed.
+  NetworkManager rejected the lease after an address-conflict check. The DHCP
+  pool was moved to start at `10.0.4.10`, the stale lease records were
+  preserved, and the guest received `10.0.4.10/24`.
+- The client VM had default routes through `enp0s8` and `enp0s9`. The
+  rollback-protected `test_underlay_failover.sh` passed all ten checks with
+  the VPN disconnected and the Sentry firewall table absent. It confirmed
+  backup-gateway reachability, numeric-IP HTTPS via `enp0s9` before and during
+  primary-link loss, and restoration of the preferred primary route afterward.
+- This test validates NetworkManager and VirtualBox direct IPv4 underlay
+  failover. It does not test an active SoftEther VPN session, VPN reconnect,
+  or Sentry firewall behavior on the backup interface. The VM diagnostic and
+  failover scripts are `linux-client-gui/test_underlay_adapter.sh` and
+  `linux-client-gui/test_underlay_failover.sh`.

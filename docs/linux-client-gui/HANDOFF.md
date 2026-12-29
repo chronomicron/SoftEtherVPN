@@ -1,6 +1,6 @@
 # Linux GUI development handoff
 
-Updated: 2026-12-28
+Updated: 2026-12-29
 
 This is a short current-status handoff. The root [Agent Guide](../../AGENTS.md)
 remains the standing rules and file map; the [fix log](FIX_LOG.md) is the
@@ -26,9 +26,19 @@ chronological record.
   reboot. GUI **Stop** removed the VPN adapter and owned routes, returning the
   VM to NAT routing. There is no kill switch, so this cleanup permits ordinary
   internet access again.
-- The lab refresh of the VPN Gate list timed out once and succeeded on retry.
-  Further checks should focus on tunnel-loss, DHCP lifecycle/recovery, DNS and
-  route failure handling, and firewall/IPv6 design in the disposable VM.
+- **Direct underlay failover (2026-12-29):** the client VM has a second
+  VirtualBox NAT network on adapter 3 using VirtIO. Its `enp0s9` interface
+  received `10.0.4.10/24`. A ten-check rollback-protected test passed with the
+  VPN disconnected and Sentry firewall inactive. It confirmed direct HTTPS
+  egress through `enp0s9` before and while `enp0s8` was down, then restored
+  the preferred primary route. This does not test VPN reconnect or Sentry
+  firewall failover. The E1000 model's first boot showed RCU stalls; the cause
+  remains unconfirmed. Diagnostic scripts are
+  `linux-client-gui/test_underlay_adapter.sh` and
+  `linux-client-gui/test_underlay_failover.sh`.
+- The live DHCP renewal test completed with the Sentry firewall active. A
+  renewal event was observed while the VPN route, DNS, and firewall remained
+  active. T2/rebind and lease-expiry behavior remain outstanding.
 - The **VM Lab Debug** menu was installed and tested through the client VM.
   Sentry connected the pre-created `lab-ipv6` profile at `192.168.77.1:443`
   on hub `IPV6LAB` and adapter `lab6`. The first update omitted the paired
@@ -223,13 +233,15 @@ chronological record.
    script now allows that Stop path. A normal GUI Disconnect test also passed
    with the firewall active. Address, Sentry routes, and VPN DNS were removed,
    underlay egress stayed blocked, and direct numeric-IP egress resumed after
-   Release. Next test tunnel loss and DHCP renewal/rebind behavior.
+   Release. The live DHCP renewal test later observed a T1 renewal with
+   protection intact. T2/rebind, lease expiry, and active-VPN underlay failover
+   remain outstanding.
 2. Revisit UDP narrowing after identifying a supported way to constrain the
    negotiated acceleration endpoint or disable acceleration. Until then,
    document that any UDP port to the selected relay is allowed.
-3. Test underlay changes and capture packets outside the client VM, including
-   IPv6 with a working lab route. Keep this separate from production IPv6
-   address/route management.
+3. Test VPN reconnection and Sentry firewall behavior after failover to the
+   backup NAT adapter. Keep that separate from production IPv6 address/route
+   management and the already-passed direct-routing test.
 4. Exclude VM Lab Debug and route/DNS test switches from packaged builds,
    review firewall preflight portability, and stabilize any reproducibly flaky
    asynchronous tests. Return to the GUI layout visual check when convenient.
@@ -246,8 +258,9 @@ disappeared, `ip -4 route show proto 200` was empty, and public traffic selected
 retained. Source status now verifies journaled routes and marks routing unknown
 when they are absent or cannot be inspected. The client-VM retest showed this
 warning, confirmed the firewall remained active, then used Stop and Release to
-restore normal networking. The rollback timer was stopped. The next lifecycle
-area is DHCP renewal and rebind.
+restore normal networking. The rollback timer was stopped. A later live DHCP
+renewal test confirmed one T1 renewal while the VPN and Sentry firewall
+remained active. T2/rebind and lease-expiry behavior are still outstanding.
 
 ## Development commands
 
