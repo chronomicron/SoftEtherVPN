@@ -1190,3 +1190,16 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
   cleanup, and GUI Release removed the firewall table. The rollback timer was
   stopped. This validates the tunnel-loss status correction and firewall
   retention through the observed Stop/Release path.
+
+## 2026-12-29 — Verify DHCP renewal with the firewall active
+
+- The client VM completed the DHCP renewal test with a one-hour VPN Gate
+  lease. The test observed renewal at approximately T1, after about 30
+  minutes, and confirmed that DHCP, IPv4 routes, per-link DNS, and the Sentry
+  firewall all remained active.
+- The test harness now polls every 30 seconds, inhibits guest sleep while it
+  runs, and stores its report under the user's state directory rather than
+  `/tmp`. The VM run completed without a Sentry timeout in the accompanying
+  GUI log.
+- Short-lease NAK/rebind coverage and host-side packet-capture inspection are
+  still pending.
