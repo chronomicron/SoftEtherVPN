@@ -198,11 +198,12 @@ User configuration and data should remain separate from the installed program fi
 Windows and macOS installers are later phases. A future Windows target discussed was Windows 11 and Windows 10 22H2, with a bundled Python/Qt runtime and a native service/driver setup step. Each platform will require its own privileged Sentry/firewall implementation and installer even if the GUI is shared.
 
 A separate future workstream may explore SoftEther VPN Server administration.
-The initial concept is a localhost-only web UI on each headless server, reached
-through an SSH tunnel, with one active server shown at a time. It should show
-the verified host identity next to an editable location or role label and
-clear stale information when switching hosts. Start by observing real server
-workflows in the two-VM lab described in the [roadmap](ROADMAP.md).
+The current concept is a localhost web UI on the administrator's workstation,
+backed by a local companion that uses OpenSSH and `ssh-agent` to reach saved
+remote server profiles through SSH tunnels. It should show the verified host
+identity next to an editable location or role label and clear stale information
+when switching hosts. See the [server web UI design
+README](../linux-server-gui/README.md) and the [roadmap](ROADMAP.md).
 
 ## Open decisions
 

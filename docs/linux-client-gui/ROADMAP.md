@@ -220,9 +220,11 @@ retained for the later release phase.
 
 ## Future exploration: SoftEther VPN Server management UI
 
-This is a separate future workstream from the Linux VPN Client GUI. A two-VM
-lab is now running and has validated basic SoftEther server setup, a client
-connection, SecureNAT, and VM service persistence. The lab has not yet
+This is a separate future workstream from the Linux VPN Client GUI. The
+exploratory architecture, user flow, security boundaries, and open questions
+are recorded in the [server web UI design README](../linux-server-gui/README.md).
+A two-VM lab is now running and has validated basic SoftEther server setup, a
+client connection, SecureNAT, and VM service persistence. The lab has not yet
 established routine administration workflows or a product UI scope. Review any
 existing server-management UI and observe normal operation before choosing
 features.
@@ -236,12 +238,13 @@ a reboot. Keep snapshots before further experiments. Later, more server VMs
 can help explore switching between hosts. This lab does not establish
 compatibility with every public server or deployment.
 
-The possible administration model is a browser-based UI bound to localhost on
-each headless server. An administrator reaches the selected host through an
-SSH tunnel, so the management page is not exposed as a public web service. The
-first concept is one active server at a time: connect to one host, display its
-status and sessions, then close that SSH session and connect to another host.
-The page must clear stale data and prominently identify the active endpoint.
+The proposed first model is a browser UI bound to localhost on the
+administrator's workstation, backed by a small local companion that uses
+OpenSSH and `ssh-agent` to connect to a selected server through an SSH tunnel.
+This supports several saved server profiles with one active server at a time,
+without sending private keys through the browser or exposing a management
+page publicly. The UI must clear stale data and prominently identify the
+verified active endpoint.
 
 Show the host address or connection-profile endpoint beside an editable
 administrator label, such as a city, site, or server role. The label is a
@@ -251,9 +254,10 @@ connected users, and deliberately terminating a selected session. Choose the
 actual first scope after the lab walkthrough.
 
 Security requirements for any later implementation include SSH host-key
-verification, a least-privileged management identity, narrow authorized
-operations, clear per-host action confirmation, and an audit trail. Keep the
-client and server management interfaces and credentials as separate concerns.
+verification, separate SSH and SoftEther management authorization, a
+least-privileged management identity, narrow authorized operations, clear
+per-host action confirmation, and an audit trail. Keep the client and server
+management interfaces and credentials as separate concerns.
 
 ## Release gates
 
