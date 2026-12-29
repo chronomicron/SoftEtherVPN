@@ -213,6 +213,7 @@ retained for the later release phase.
 
 ## Later work
 
+- Add a guided connection prompt when the user selects **Connect** while Sentry is stopped or unavailable. Explain that Sentry is needed, offer **Continue** to start it and resume the queued connection after a healthy status check, and allow **Cancel**. If startup fails or authorization is declined, keep the connection idle and explain the failure. Distinguish a stopped service from an unavailable or unhealthy Sentry so the prompt does not promise that starting it will solve every problem.
 - Create concise GUI user guides or quick-reference sheets in supported languages. Keep those documents separate from the Qt interface catalogs, and add each language as a reviewed guide rather than treating UI translation as documentation translation.
 - Add custom server profiles, custom ports/hubs/usernames, and password authentication.
 - Store passwords through the Linux desktop Secret Service (such as GNOME Keyring or KWallet), never the ordinary INI file.
