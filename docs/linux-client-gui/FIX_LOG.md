@@ -1271,3 +1271,17 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
   or Sentry firewall behavior on the backup interface. The VM diagnostic and
   failover scripts are `linux-client-gui/test_underlay_adapter.sh` and
   `linux-client-gui/test_underlay_failover.sh`.
+
+## 2026-12-29 — Validate VPN connection over the backup underlay
+
+- `test_vpn_backup_underlay.sh` passed all ten checks in the disposable client
+  VM. With Sentry running, the SoftEther Client service available, the VPN
+  profile disconnected, and the Sentry firewall table absent, the test took
+  primary `enp0s8` down and paused for a GUI-managed VPN Gate connection.
+- The relay route used backup `enp0s9`, the public route and HTTPS probe used
+  `vpn_vpngate`, and restoring primary `enp0s8` left the VPN session and tunnel
+  route active. The test's five-minute rollback timer was no longer needed
+  after the successful primary restoration.
+- This validates a VPN session over the backup IPv4 underlay with Sentry's
+  firewall inactive. Firewall behavior on the backup link and recovery after
+  losing both underlays remain untested.

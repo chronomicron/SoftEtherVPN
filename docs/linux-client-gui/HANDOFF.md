@@ -36,6 +36,12 @@ chronological record.
   remains unconfirmed. Diagnostic scripts are
   `linux-client-gui/test_underlay_adapter.sh` and
   `linux-client-gui/test_underlay_failover.sh`.
+- **VPN over backup underlay (2026-12-29):** `test_vpn_backup_underlay.sh`
+  passed all ten checks. With Sentry available, VPN disconnected, and the
+  firewall table absent, it connected VPN Gate after taking primary `enp0s8`
+  down. The relay route used backup `enp0s9`, public HTTPS used
+  `vpn_vpngate`, and restoring `enp0s8` left the VPN session and tunnel route
+  active. Firewall behavior on the backup link is still untested.
 - The live DHCP renewal test completed with the Sentry firewall active. A
   renewal event was observed while the VPN route, DNS, and firewall remained
   active. T2/rebind and lease-expiry behavior remain outstanding.
@@ -234,14 +240,14 @@ chronological record.
    with the firewall active. Address, Sentry routes, and VPN DNS were removed,
    underlay egress stayed blocked, and direct numeric-IP egress resumed after
    Release. The live DHCP renewal test later observed a T1 renewal with
-   protection intact. T2/rebind, lease expiry, and active-VPN underlay failover
-   remain outstanding.
+   protection intact. T2/rebind and lease expiry remain outstanding.
 2. Revisit UDP narrowing after identifying a supported way to constrain the
    negotiated acceleration endpoint or disable acceleration. Until then,
    document that any UDP port to the selected relay is allowed.
-3. Test VPN reconnection and Sentry firewall behavior after failover to the
-   backup NAT adapter. Keep that separate from production IPv6 address/route
-   management and the already-passed direct-routing test.
+3. Test Sentry firewall behavior over the backup NAT adapter, then test VPN
+   recovery after loss of both underlays. The VPN-over-backup session and
+   primary restoration passed with the firewall inactive. Keep this separate
+   from production IPv6 address/route management.
 4. Exclude VM Lab Debug and route/DNS test switches from packaged builds,
    review firewall preflight portability, and stabilize any reproducibly flaky
    asynchronous tests. Return to the GUI layout visual check when convenient.
