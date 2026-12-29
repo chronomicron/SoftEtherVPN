@@ -1225,6 +1225,9 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
   returned `219.100.37.240`. A request explicitly bound to `enp0s8` timed out,
   confirming direct underlay egress was blocked while the Sentry table was
   active.
+- A follow-up snapshot showed the exact Sentry table active, the public route
+  via `10.240.254.254` on `vpn_vpngate`, and VPN-link DNS. The public-IP request
+  again returned `219.100.37.240`, while an `enp0s8`-bound request timed out.
 - An earlier packet capture showed a TCP reset arriving from the relay during
   a failed probe. The successful firewall-off and firewall-on checks suggest
   that event was intermittent. They do not establish its cause.
