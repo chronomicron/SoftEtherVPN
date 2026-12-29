@@ -1231,3 +1231,9 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
 - An earlier packet capture showed a TCP reset arriving from the relay during
   a failed probe. The successful firewall-off and firewall-on checks suggest
   that event was intermittent. They do not establish its cause.
+- A later VirtualBox NAT-interface capture ran during sustained client traffic
+  with the firewall active. It contained 19,118 UDP packets matching the relay,
+  including traffic in both directions between `10.0.3.15:34915` and
+  `219.100.37.118:40001`. The internal-network NIC capture was empty. The
+  relay UDP destination differed from the earlier observed `40003`, so the
+  single observed UDP port must not be hard-coded into policy.
