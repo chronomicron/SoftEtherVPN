@@ -1214,3 +1214,17 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
   was already disconnected, and Sentry restored the journaled routes and DNS.
 - Final status was VPN disconnected, DHCP idle, routes restored, DNS restored,
   and firewall still active. This validates the guarded-state UI cleanup path.
+
+## 2026-12-29 — Verify relay stability and connected firewall traffic
+
+- After clearing the guard and reconnecting to `219.100.37.118:443`, the
+  client remained connected and VPN-link DNS resolved successfully during a
+  roughly four-minute check with the Sentry firewall released.
+- With the firewall enabled, 20 VPN-session and DNS checks over five minutes
+  all passed. The public-IP request succeeded through `vpn_vpngate` and
+  returned `219.100.37.240`. A request explicitly bound to `enp0s8` timed out,
+  confirming direct underlay egress was blocked while the Sentry table was
+  active.
+- An earlier packet capture showed a TCP reset arriving from the relay during
+  a failed probe. The successful firewall-off and firewall-on checks suggest
+  that event was intermittent. They do not establish its cause.
