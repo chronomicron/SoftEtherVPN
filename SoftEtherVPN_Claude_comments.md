@@ -1554,3 +1554,76 @@ Method: fetched `67c372f` (8 commits, 56 files, +4,634/-273). I ran the suite: *
 7. **Coexistence:** move from "refuse if any table exists" to detecting and describing existing managers (UFW, firewalld, Docker, libvirt) and proving, in the lab with each enabled, that their tables are unchanged and the lock still holds.
 8. **Own server and authentication** (custom profile, credentials in the Secret Service, proper certificate verification), since the lab already provides a server you control.
 9. **Refactor `monitor.py`**, gate or extract lab code, then **packaging** (unit, group, uninstall that removes only Sentry-owned tables, routes and DNS state) and an **independent review** before any "protected" wording.
+
+---
+
+# Mid-point review of commits `fce654a` … `d5639b9` (2026-12-28): firewall hardening, recovery, tunnel-loss status
+
+Method: fetched `d5639b9` (9 commits, 28 files, +1,345/-103), ran the suite (**380 pass, 1 fails in my sandbox, same as before**; `ruff` clean; `mypy` clean on 28 files). Read the updated `firewall_policy.py`, the `firewall_manager.py`, `system_service.py`, `network_session.py`, `dhcp_address.py`, `route_manager.py`, `network_configurator.py` and `monitor.py` diffs, the full set of new FIX_LOG entries, and looked up the UDP acceleration option in the SoftEther source. I did not read the three new shell test scripts line by line and ran nothing live; the live results are the ones in your FIX_LOG.
+
+## Verdict
+
+**Good midway state: most of my firewall-policy findings are fixed, several by real live tests, and the docs are accurate about what is still unverified.** One new risk in the apply path and one explanation for the UDP problem are below.
+
+## Recommendations from my last review: status
+
+| My finding | Status |
+|---|---|
+| Tunnel accepted all inbound | **Fixed.** Input on the tunnel is now `ct state established,related` plus IPv6 neighbor solicitation/advertisement only (not router advertisement, which is correct). Loaded live through the GUI. |
+| No `forward` chain | **Fixed**, with `policy drop`, and tested by a two-namespace script: the routed flow passed before Enable, was blocked while active, and passed again after Release. The UI text now warns it can interrupt containers, VMs and sharing. |
+| `ct state invalid drop` | **Done** at the top of input, output and forward. |
+| "Active" only checked table and marker | **Fixed.** A canonical fingerprint of the live rules is stored in the journal (journal version 2, legacy v1 still readable). A modified rule (you added a harmless loopback accept) turned status to Unknown while Release stayed available. |
+| Unfinished `applying` journal unrecoverable | **Fixed.** Startup reconcile promotes an exactly matching owned table to active and otherwise leaves state untouched; Release is available for unknown states and clears a stale journal. Crash-before and crash-after-apply are tested with simulated crashes. |
+| Disconnect/Stop with the firewall active | **Verified live and deliberate:** the table stays, direct traffic times out, and GUI Release restores connectivity. |
+| Route "guard" might not hold | **Answered empirically, and the answer matters:** after an external disconnect, `ip -4 route show proto 200` returned nothing and `ip route get 1.1.1.1` chose the underlay, so the `/1` routes **do not survive tunnel loss**. Only the firewall blocked the traffic. You changed the status logic to verify journaled routes are actually present and to say "direct traffic may use the underlay unless the Sentry firewall is active". Correct and important. |
+| Stuck DNS/DHCP journal when the adapter vanishes | **Fixed.** The first restart test exposed a startup loop (address recovery treated the expected missing-device response as fatal and the socket never came back); recovery now clears the journaled address when `ip` confirms the adapter is gone. A good example of the lab paying for itself. |
+| Underlay interface frozen at apply time | **Open.** |
+| Relay UDP allowed on every port | **Open, investigated** (see UDP finding below). |
+| Preflight fails when `ufw`/`iptables-save` is not installed | **Open.** |
+| Lab code in the production daemon; `monitor.py` size; ground-truth NIC capture | **Open.** |
+
+Also good: Disconnect treating SoftEther error 37 (already disconnected) as a successful, idempotent disconnect when Sentry's own cleanup succeeds; idempotent repeated Stop cleanup; journal version bump with a legacy path; docs updated alongside each step.
+
+## New findings
+
+1. **A failed post-apply verification leaves the machine blocked.** In `apply_connected_policy()`, if `ownership_verify_failed` or the new `rules_verify_failed` is raised after the table loaded, nothing removes the table: it stays active with an `applying` journal and a default-drop policy. You already hit this: your first VM enable "correctly refused to report Active" because nft prints `icmpv6 type` rules without the redundant `meta l4proto ipv6-icmp`, and the normalizer had to be taught that. Another nft version may print some other construct differently, and then Enable will block the user's network and report failure. Recommended:
+   - On verification failure, delete the table Sentry just created (it holds the unique marker, so the removal is safe), clear the journal, and report the error.
+   - Make the check version-robust: compare structure from `nft --json list table` (chains, hook, priority, policy, rule count, expressions) instead of the pretty-printed text, or add that as the primary check and keep the text fingerprint as a secondary signal.
+   - Test the normalizer against the `nft` versions on your target distributions (Mint 21 and 22, Debian 12, and a current Fedora if you ever support it) using saved `nft list table` outputs as fixtures.
+2. **After an `nft` upgrade the journaled fingerprint can mismatch** the new rendering, turning a correct table into "Unknown". It fails safe (Release stays available), but document it, or store a structural digest that survives pretty-printer changes.
+3. **A flushed table is a silent unprotected window.** If another tool runs `nft flush ruleset` or deletes the table, status becomes Unknown and offers Release, but nothing re-applies the policy or tells the user loudly. The journal stores a digest only, not the policy parameters, so Sentry cannot re-render the rules. Store the validated parameters (underlay, tunnel, relay, port) in the journal, add a `repair`/re-apply path that runs the same checks as Enable, push an event to the GUI when protection disappears, and test with `nft flush ruleset` in the lab.
+4. **After tunnel loss nothing reconnects.** The lock stays, which is the intent, but the user is blocked until they act. The reconnect-with-backoff watcher from the roadmap is now the missing half of the loss story; its relay rule is already in the policy.
+5. **DHCP renewal while locked is untested.** The DHCP client uses `AF_PACKET`, which should bypass netfilter, but that is an inference. Test it with a short server lease (below).
+6. **The relay UDP rule remains broad.** The test showed the acceleration flow between a local ephemeral UDP port and a relay UDP port (`40003` in that session, not a constant). `ip daddr <relay> udp` with no port is the correct conservative rule while acceleration is on.
+
+## The UDP acceleration option: the installed client is probably older than your source tree
+
+Your log says `AccountDetailSet /DISABLEUDP:yes` was rejected and the installed `vpncmd` help does not list it. In **this repository's source** (`src/Cedar/Command.c`, last changed 2026-02-21) the `AccountDetailSet` command defines a `DISABLEUDP` parameter and applies it to `ClientOption->NoUdpAcceleration`. The installed client in your VMs and host reports "Version 4.44 Build 9807, compiled 2025/04/16", so it is most likely built from older code than your tree. I have not built or run it, so treat this as a strong lead, not a confirmed fix.
+
+Suggested check: build `vpnclient` and `vpncmd` from your own checkout, install them in a VM, run the `AccountDetailSet` help, and try `/DISABLEUDP:yes`. If it works, disable acceleration for the app-managed profile, verify with `AccountStatusGet` and a capture that no UDP flows remain, then remove the UDP rule from the policy so the only outbound hole is TCP to the relay. This also fits the packaging plan, where you would ship the SoftEther client built from the same source anyway, and it removes the version skew between what you review and what runs.
+
+## Smaller observations
+
+- The new ingress rule accepts neighbor solicitation and advertisement on the tunnel; routers advertisements are not accepted, which is right.
+- `_recover_firewall_table()` prints problems to stderr only; the GUI status carries the user-facing message, which is fine, but also log it to the journal at a distinct level so it shows in `journalctl -u softether-sentry`.
+- `test_single_instance.py::test_second_instance_requests_activation_from_primary` still fails in my sandbox for the same reason (a single `processEvents()` is not guaranteed to deliver the activation); wait for the signal instead.
+- The three new shell scripts (`test_firewall_forwarding.sh`, `test_firewall_restart.sh`, `test_firewall_stop.sh`) follow the same guarded pattern with rollback timers; keep them in one `vm-lab/` or `scripts/` directory rather than the application directory.
+
+## Using the lab to close the open items
+
+You now have a lab that can answer three questions quickly:
+
+1. **Short lease on the server.** Lower the DHCP lease time of the lab hub's SecureNAT (check the server `DhcpSet` help for the exact option) to something like 60 to 120 seconds. Then watch real T1 renewal, T2 rebind, a NAK path, and renewal **while the firewall is active** without waiting 30 minutes. This closes the long-standing "timed renewal and rebind unverified" item and finding 5 above.
+2. **Ground-truth capture.** Record the client NIC (`VBoxManage modifyvm <vm> --nictrace1 on --nictracefile1 <file>.pcap`; verify option names on your version) and assert from the pcap that, with the firewall active and the tunnel killed, only relay-bound traffic and DHCP appear. Today every check is from inside the client.
+3. **Interference tests:** `nft flush ruleset` and `systemctl restart nftables` with the table active (finding 3), UFW enabled, Docker installed, an Ethernet-to-second-NIC change (underlay frozen), and an IPv6 echo through the lab's IPv6 path with the firewall on and off.
+
+## Recommended next steps (in order)
+
+1. Make the apply path fail safe (delete your own table on verification failure) and add structural verification plus multi-version `nft` fixtures (finding 1).
+2. Store policy parameters in the journal and add a repair/re-apply action and a loss event (finding 3).
+3. Run the short-lease and interference tests in the lab, with NIC capture, and record them in FIX_LOG.
+4. Build the client from your tree; test `/DISABLEUDP:yes`; if it works, drop the UDP rule.
+5. Handle underlay changes (regenerate the table atomically, or match the relay without naming the underlay interface).
+6. Reconnect with backoff after tunnel loss, then **lock-before-connect** using a relay set so a new relay can be added explicitly.
+7. Fix the preflight's missing-binary handling, gate or extract the lab code, split `monitor.py`.
+8. After that: own-server profile and credentials, always-on/boot lockdown, coexistence with UFW/firewalld/Docker, packaging, and an independent security review.
