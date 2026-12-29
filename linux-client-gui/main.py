@@ -558,15 +558,25 @@ class ServerBrowser(QMainWindow):
 
         previous_active_server_ip = self.connection_state.active_server_ip
         reported_server_ip = str(status.get("vpn_server_ip", "")).strip() or None
+        network_guarded = any(
+            str(status.get(key, "")) == "guarded"
+            for key in ("dhcp_status", "route_status", "dns_status")
+        )
         client_changed, vpn_changed = self.connection_state.observe(
-            client_state, vpn_state, reported_server_ip
+            client_state,
+            vpn_state,
+            reported_server_ip,
+            network_guarded=network_guarded,
         )
         self._update_tray_status(status)
         if previous_active_server_ip != self.connection_state.active_server_ip:
             self._populate_trees()
         self._sync_connection_phase("Sentry heartbeat")
         if not self.connection_state.connection_action_pending:
-            self.disconnect_button.setEnabled(self.connection_state.connected)
+            self.disconnect_button.setEnabled(self.connection_state.disconnect_available)
+            self.disconnect_button.setText(
+                "Clear Guard" if self.connection_state.network_guarded else "Disconnect"
+            )
 
         if client_changed:
             self._append_log(f"Sentry detected SoftEther VPN Client service {client_state}.")
@@ -794,9 +804,12 @@ class ServerBrowser(QMainWindow):
         )
 
     def _disconnect_vpngate(self) -> None:
-        if not self.connection_state.connected or self.sentry_controller.busy:
+        if not self.connection_state.disconnect_available or self.sentry_controller.busy:
             return
-        self._debug_log("GUI button click: Disconnect app-managed VPN Gate profile.")
+        if self.connection_state.network_guarded:
+            self._debug_log("GUI button click: Clear the retained VPN route/DNS guard.")
+        else:
+            self._debug_log("GUI button click: Disconnect app-managed VPN Gate profile.")
         self.connection_state.begin("disconnect_vpngate")
         self._sync_connection_phase("disconnect request")
         self.connect_button.setEnabled(False)
@@ -923,8 +936,10 @@ class ServerBrowser(QMainWindow):
         server = self._selected_server()
         self.connect_button.setEnabled(server is not None and bool(server.ip))
         self.connect_button.setText("Connect")
-        self.disconnect_button.setEnabled(self.connection_state.connected)
-        self.disconnect_button.setText("Disconnect")
+        self.disconnect_button.setEnabled(self.connection_state.disconnect_available)
+        self.disconnect_button.setText(
+            "Clear Guard" if self.connection_state.network_guarded else "Disconnect"
+        )
 
     def _on_service_action_result(self, result: dict[str, object]) -> None:
         self._debug_log(f"GUI <- Sentry service action result: {result!r}")

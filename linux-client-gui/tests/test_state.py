@@ -89,6 +89,22 @@ class ConnectionStateMachineTests(unittest.TestCase):
         self.assertFalse(state.connected)
         self.assertEqual(state.phase, ConnectionPhase.IDLE)
 
+    def test_guarded_network_state_allows_explicit_disconnect_cleanup(self):
+        state = ConnectionStateMachine()
+        state.observe("running", "disconnected", network_guarded=True)
+
+        self.assertFalse(state.connected)
+        self.assertTrue(state.disconnect_available)
+        self.assertEqual(state.phase, ConnectionPhase.IDLE)
+
+        state.begin("disconnect_vpngate")
+        self.assertEqual(state.phase, ConnectionPhase.DISCONNECTING)
+        state.complete_disconnect()
+
+        self.assertFalse(state.network_guarded)
+        self.assertFalse(state.disconnect_available)
+        self.assertEqual(state.phase, ConnectionPhase.IDLE)
+
     def test_rejects_unknown_operations(self):
         with self.assertRaisesRegex(ValueError, "Unsupported connection operation"):
             ConnectionStateMachine().begin("run_arbitrary_command")

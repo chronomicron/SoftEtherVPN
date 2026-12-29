@@ -53,7 +53,13 @@ class ConnectionStateMachine:
             ConnectionPhase.CONNECTING,
             ConnectionPhase.DISCONNECTING,
         },
-        ConnectionAction.DISCONNECT_VPNGATE: {ConnectionPhase.CONNECTED_UNVERIFIED},
+        ConnectionAction.DISCONNECT_VPNGATE: {
+            ConnectionPhase.UNKNOWN,
+            ConnectionPhase.SERVICE_STOPPED,
+            ConnectionPhase.IDLE,
+            ConnectionPhase.CONNECTING,
+            ConnectionPhase.CONNECTED_UNVERIFIED,
+        },
     }
 
     def __init__(self) -> None:
@@ -64,6 +70,7 @@ class ConnectionStateMachine:
         self.queued_server: Server | None = None
         self.client_status = "unknown"
         self.vpn_status = "unknown"
+        self.network_guarded = False
 
     @property
     def connected(self) -> bool:
@@ -76,6 +83,11 @@ class ConnectionStateMachine:
             ConnectionAction.DISCONNECT_VPNGATE,
         }
 
+    @property
+    def disconnect_available(self) -> bool:
+        """Whether Sentry has a live session or guarded network state to clean up."""
+        return self.connected or self.network_guarded
+
     def begin(self, action: ConnectionAction | str, server: Server | None = None) -> None:
         try:
             operation = ConnectionAction(action)
@@ -87,6 +99,10 @@ class ConnectionStateMachine:
             raise RuntimeError(
                 f"Cannot begin {operation.value} while in phase {self.phase.name}."
             )
+        if operation is ConnectionAction.DISCONNECT_VPNGATE and not self.disconnect_available:
+            raise RuntimeError(
+                "Cannot begin disconnect_vpngate when no VPN session or guarded network state exists."
+            )
         self.pending_action = operation
         self.pending_server = server if operation is ConnectionAction.CONNECT_VPNGATE else None
         phase = self._OPERATION_PHASES[operation]
@@ -97,12 +113,14 @@ class ConnectionStateMachine:
         client_status: str,
         vpn_status: str,
         vpn_server_ip: str | None = None,
+        network_guarded: bool = False,
     ) -> tuple[bool, bool]:
         """Apply a heartbeat and return service/VPN status-change flags."""
         client_changed = client_status in {"running", "stopped"} and client_status != self.client_status
         vpn_changed = vpn_status in {"connected", "connecting", "disconnected"} and vpn_status != self.vpn_status
         self.client_status = client_status
         self.vpn_status = vpn_status
+        self.network_guarded = network_guarded
         self.active_server_ip = vpn_server_ip if vpn_status == "connected" else None
         if self.pending_action is None:
             self._reconcile()
@@ -115,12 +133,14 @@ class ConnectionStateMachine:
 
     def complete_connect(self, server: Server | None = None) -> None:
         self.vpn_status = "connected"
+        self.network_guarded = False
         if server is not None and server.ip:
             self.active_server_ip = server.ip
         self.finish()
 
     def complete_disconnect(self) -> None:
         self.vpn_status = "disconnected"
+        self.network_guarded = False
         self.active_server_ip = None
         self.finish()
 
@@ -133,6 +153,7 @@ class ConnectionStateMachine:
     def complete_service_stop(self) -> None:
         self.client_status = "stopped"
         self.vpn_status = "disconnected"
+        self.network_guarded = False
         self.active_server_ip = None
         self.finish()
 
