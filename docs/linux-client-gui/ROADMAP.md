@@ -71,13 +71,11 @@ The installed Sentry privilege and lifecycle design is documented in [SENTRY_DES
    `1.1.1.1:443` packets. A prior run failed the delayed route-restoration
    check, so deterministic behavior across repeated runs remains a follow-up
    reliability item.
-3. **Add guarded-state reconnect and validate the recovery prompt.** The new
-   VM script pauses for manual Disconnect/Clear Guard and Connect while the
-   firewall remains active. After proving that recovery path, implement the
-   user's Reconnect choice as a guided flow. Test route/DNS recovery and
-   explicit Release. Dismissing the warning must leave the firewall active.
-   Do not claim reconnect succeeded before Sentry verifies the session and
-   network state.
+3. **Manual guarded-state recovery validated; guided recovery prompt remains.**
+   In the final VM test, Disconnect/Clear Guard followed by Connect restored
+   the VPN over backup while the firewall remained active. The future UI prompt
+   should offer that recovery path, verify the session and network state before
+   reporting success, and leave protection active if dismissed.
 4. **Stabilize the single-instance test.** Replace the one-shot
    `processEvents()` assertion in `test_single_instance` with a bounded wait
    for the activation signal. Repeat it in the configured CI/offscreen
@@ -164,11 +162,11 @@ next. Do not test the experimental firewall on the daily-use host.
    cannot be verified. The client-VM retest showed the updated tunnel-loss
    warning, kept the firewall active, then restored networking after Stop and
    Release.
-5. **Test underlay changes and packet visibility.** The current firewall
-   relay exception is confirmed to bind to the selected interface. The
-   interface-independent candidate and its capture-based acceptance test are
-   tracked above. Keep VirtualBox captures scoped to each scenario, including
-   IPv6 only when the lab underlay can actually route it.
+5. **Done for the current underlay test.** The interface-independent relay
+   exception passed the live backup reconnect test, and client-NIC capture
+   showed relay traffic on both NAT underlays with no direct probe packets.
+   Keep future captures scoped to each scenario, including IPv6 only when the
+   lab underlay can actually route it.
 6. **Prepare for product boundaries.** Keep VM Lab Debug and route/DNS test
    switches out of packaged builds. Make firewall preflight behavior clear
    when optional inspection tools are absent. The single-instance test fix is
