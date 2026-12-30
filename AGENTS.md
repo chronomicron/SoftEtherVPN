@@ -4,7 +4,7 @@
 
 This checkout is the upstream SoftEtherVPN repository with a Linux GUI prototype developed locally in `linux-client-gui/`. Treat the prototype as a companion application that uses the existing SoftEther VPN Client service; do not rewrite the VPN engine as part of GUI work.
 
-The GUI is Linux-first and currently exploratory. Managed Sentry owns IPv4 route and DNS setup, reports status for its own nftables table, and now exposes opt-in connected-state firewall apply/release actions. Boot-time lockdown, forwarded-traffic filtering, and IPv6 tunneling are not implemented. Keep UI states honest: a SoftEther session or an applied route is not proof of public egress through the tunnel, and an inactive Sentry table does not establish that all other firewall rules are absent.
+The GUI is Linux-first and currently exploratory. Managed Sentry owns IPv4 route and DNS setup, reports status for its own nftables table, and exposes opt-in connected-state firewall apply/release actions. When active, the policy drops forwarded traffic. Boot-time lockdown and IPv6 tunneling are not implemented. Keep UI states honest: a SoftEther session or an applied route is not proof of public egress through the tunnel, and an inactive Sentry table does not establish that all other firewall rules are absent.
 
 ## Start here
 
@@ -38,11 +38,13 @@ The GUI is Linux-first and currently exploratory. Managed Sentry owns IPv4 route
 - `linux-client-gui/sentry/dns_manager.py` — journaled per-link DNS/domain/default-route settings through systemd-resolved.
 - `linux-client-gui/sentry/firewall_policy.py` — pure nftables rule builder for the connected-state policy; it does not execute commands.
 - `linux-client-gui/sentry/firewall_preflight.py` — read-only development preflight that refuses known nftables, UFW, firewalld, or iptables state and inspection failures; it does not establish compatibility with every firewall integration.
-- `linux-client-gui/sentry/firewall_manager.py` — nftables table/journal lifecycle with preflight, syntax validation, ownership checks, release, and active/inactive/unknown status; fixed apply/release requests are wired through managed Sentry. The GUI action path still needs VM validation and this is not boot lockdown.
+- `linux-client-gui/sentry/firewall_manager.py` — nftables table/journal lifecycle with preflight, syntax validation, ownership checks, release, and active/inactive/unknown status; fixed apply/release requests are wired through managed Sentry and have client-VM validation. This is not boot lockdown.
 - `linux-client-gui/sentry/manual_firewall_preflight.py` — read-only CLI for exercising the known firewall-state preflight in a development VM; it never applies rules.
 - `linux-client-gui/sentry/manual_firewall_check.py` — read-only CLI that combines the known-firewall preflight with `nft --check` for a generated connected-state policy; it never applies rules.
 - `linux-client-gui/test_firewall_and_disconnect.sh` — interactive client-VM diagnostic that checks connected state, captures disconnect cleanup, reconnects, applies the connected-state test table under a five-minute rollback, tests egress, then disconnects while the table remains active. It is not a boot-lockdown test.
 - `linux-client-gui/test_firewall_rollback.sh` — interactive client-VM test that arms a five-minute systemd rollback before applying the connected-state table, waits without manual deletion, and verifies VPN egress afterward.
+- `linux-client-gui/test_firewall_coexistence_preflight.sh` — client-VM test that uses an empty temporary nftables table to confirm managed Enable refuses an unvalidated coexistence baseline.
+- `linux-client-gui/test_firewall_lab_server.sh` — client-VM test of a temporary connected-lockdown policy against the isolated lab relay at `192.168.77.1:443`; it is separate from the GUI-managed Sentry table.
 - `linux-client-gui/sentry/manual_firewall_policy.py` — development CLI that renders the policy for `nft --check`; it never applies rules.
 - `linux-client-gui/sentry/network_configurator.py` — ordered route/DNS apply and restore composition, with guard retention after failures.
 - `linux-client-gui/sentry/manual_dhcp_transport_probe.py` — opt-in development probe with offer-only, full acquire/release, one immediate renewal, and journaled address apply/release modes on one named VPN adapter; it does not change the default route or DNS.
@@ -124,7 +126,7 @@ Prefer existing SoftEther components and documented management APIs. Sentry must
 
 - VPN Gate catalog presence does not establish endpoint availability or connection success.
 - Public VPN relays are untrusted. Keep SoftEther encryption and server certificate verification enabled; describe first-use pinning as trust-on-first-use.
-- The app connects only the app-managed anonymous VPN Gate profile. The normal per-user preview does not route traffic or manage firewall rules. Describe firewall protection only when managed Sentry reports its owned table active. Never imply boot-time lockdown, IPv6 tunnel routing, or forwarded-traffic filtering.
+- The app connects the app-managed anonymous VPN Gate profile and exposes a separate fixed VM Lab Debug profile for development. The normal per-user preview does not route traffic or manage firewall rules. Describe firewall protection only when managed Sentry reports its owned table active. Never imply boot-time lockdown or IPv6 tunnel routing. The active connected-state policy blocks forwarded traffic.
 - Never flush or disable an existing firewall when working on the future Sentry lockdown design. Detect supported managers and fail clearly if safe coexistence cannot be established.
 - Keep settings, favorites and their notes, cache, and logs per-user; do not put runtime data in the install/source directory.
 

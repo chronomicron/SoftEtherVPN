@@ -1,6 +1,6 @@
 # Linux GUI development handoff
 
-Updated: 2026-12-29
+Updated: 2026-12-30
 
 This is a short current-status handoff. The root [Agent Guide](../../AGENTS.md)
 remains the standing rules and file map; the [fix log](FIX_LOG.md) is the
@@ -20,6 +20,21 @@ chronological record.
   labels, connection/service controls, DHCPv4, IPv4 routes, and per-link DNS.
   The GUI remains unprivileged. The installed service is manually installed
   for development; there is no distributable package yet.
+- **Recent firewall validation (2026-12-30):** the separate lab-server probe
+  passed with `lab-ipv6` connected. Its temporary policy allowed the lab relay,
+  preserved the SoftEther session, and blocked direct NAT-bound IPv4 HTTPS.
+  Host captures of all three client NICs had no packets to `1.1.1.1:443`.
+  Separately, with the real GUI-managed firewall active, external VPN Gate
+  disconnect left the Sentry table in place, direct `enp0s8` HTTPS timed out,
+  and the NAT capture had no packets to `1.1.1.1:443`. GUI Release succeeded
+  and the client rollback timer was stopped. These observations cover one
+  IPv4 target and one test window, not all egress or IPv6 behavior.
+- **VM boot caveat:** both Linux Mint guests showed RCU stall warnings while
+  booting kernel `7.0.0-56-generic`, alongside systemd service timeouts. The
+  server root filesystem needed one manual fsck repair and then mounted
+  read/write without current I/O errors. Its previous journal shows a
+  shutdown request but not completion. Cause of the stalls and filesystem
+  inconsistency is unknown. Capture tests ran only after both guests booted.
 - **Host validation:** managed Sentry acquired a VPN Gate lease, installed
   Sentry-owned IPv4 routes and VPN-link DNS, routed public traffic through the
   tunnel, and produced public egress `219.100.37.239`. The user confirmed
@@ -49,10 +64,10 @@ chronological record.
   firewall table absent, it connected VPN Gate after taking primary `enp0s8`
   down. The relay route used backup `enp0s9`, public HTTPS used
   `vpn_vpngate`, and restoring `enp0s8` left the VPN session and tunnel route
-  active. Firewall behavior on the backup link is still untested.
-- The live DHCP renewal test completed with the Sentry firewall active. A
-  renewal event was observed while the VPN route, DNS, and firewall remained
-  active. T2/rebind and lease-expiry behavior remain outstanding.
+  active with the Sentry firewall inactive. The later firewall-on backup test is recorded below and in the roadmap.
+- The live DHCP renewal test completed with the Sentry firewall active. A T1
+  renewal was observed while the VPN route, DNS, and firewall remained active.
+  T2/rebind and lease-expiry behavior remain outstanding.
 - The **VM Lab Debug** menu was installed and tested through the client VM.
   Sentry connected the pre-created `lab-ipv6` profile at `192.168.77.1:443`
   on hub `IPV6LAB` and adapter `lab6`. The first update omitted the paired
@@ -96,8 +111,9 @@ chronological record.
   `enp0s8` timed out as expected. The table was deleted and the timer stopped.
   Before this run, the VM had no nftables tables and UFW was inactive. The
   policy still lacks catalog bootstrap rules and is not a boot-lockdown
-  implementation. Coexistence with active firewall managers and crash/restart
-  behavior remain untested. In a later temporary run,
+  implementation. Active firewall-manager coexistence remains untested. Later
+  client-VM checks confirmed Sentry crash/restart recovery. In a later
+  temporary run,
   disconnect restored NAT routing and cleared VPN DNS while the firewall
   blocked public egress. The first snapshot still showed the tunnel IPv4
   address, though a later snapshot showed it gone after the rollback timer
@@ -169,8 +185,10 @@ chronological record.
   table was absent afterward. This is one VM test on an initially
   empty/inactive firewall baseline. The post-disconnect request timed out
   during DNS resolution, so a direct numeric-IP probe after disconnect remains
-  useful. Automatic timer expiry, IPv6 behavior, boot lockdown, crash/reboot,
-  and coexistence remain untested.
+  useful. Later checks confirmed fail-closed refusal around an unrelated empty
+  nftables table and captured one IPv4 destination during external tunnel
+  loss. Automatic timer expiry, active firewall-manager coexistence, broad
+  IPv6 behavior, and boot lockdown remain unverified or unimplemented.
 - The first manual safety-card enable/release test succeeded, then the user
   saw `QThread: Destroyed while thread '' is still running` and the GUI
   aborted. Sentry's later status was inactive and the nftables table was
@@ -194,31 +212,32 @@ chronological record.
 - A connected SoftEther session does not mean that the VPN adapter is fully
   configured, system routes or DNS use the tunnel, or traffic egress is
   protected.
-- Immediate renewal REQUEST/ACK, DHCPRELEASE, and journaled address cleanup
-  have succeeded live on two relays. Timed T1/T2 behavior, rebind, unclean
-  Sentry exit/lease expiry, and full target-distribution sandbox behavior
-  remain unverified. One live managed-service run acquired/applied a DHCP
-  address under the current unit.
+- Immediate renewal REQUEST/ACK and DHCPRELEASE have succeeded live on two
+  relays. A timed T1 renewal preserved the active route, DNS, and firewall in
+  the client VM. T2/rebind, lease expiry, unclean Sentry exit, and full
+  target-distribution sandbox behavior remain unverified. One live
+  managed-service run acquired and applied a DHCP address under the current
+  unit.
 - Route/DNS selection and public IPv4 egress were live-checked on one host.
   A user-run DNS query used `vpn_vpngate`, but DNS leak behavior and Sentry's
   independent query/egress verification remain unverified. Cleanup under
-  failure injection and IPv6 routing/blocking remain unverified. A
-  connected-state firewall policy was manually tested in the client VM,
-  including disconnect while active, but startup lockdown, active
-  firewall-manager coexistence, and firewall behavior on crash or restart
-  remain unimplemented or unverified. Keep
-  the status text explicit about
-  these limits. On the tested host, `ip -6 route` had only link-local routes
-  and a public IPv6 route lookup returned unreachable. That is a host-specific
-  observation, not IPv6 tunnel or leak protection.
+  broader failure injection and IPv6 routing/blocking remain unverified. The
+  client VM has tested connected-state firewall disconnect, Stop, Sentry
+  restart, external tunnel loss, and one capture-based IPv4 check. Startup
+  lockdown, active firewall-manager coexistence, broad IPv6 leak behavior,
+  and other failure modes remain unimplemented or unverified. Keep status text
+  explicit about these limits. On the tested host, `ip -6 route` had only
+  link-local routes and a public IPv6 route lookup returned unreachable. That
+  is a host-specific observation, not IPv6 tunnel or leak protection.
 - The first connected-firewall hardening change is tested in the client VM.
   Tunnel input now allows established/related traffic and IPv6 neighbor
   discovery, with invalid conntrack packets dropped. VPN traffic, VPN-link
   DNS, and public egress worked. With the table active, disconnect/reconnect
   to relay `219.100.37.118` acquired a new `10.240.222.78/16` lease and
-  restored routes and DNS. Release removed the table. DHCP renewal while the
-  firewall is active and inbound traffic remain to be tested. The broad relay
-  UDP acceleration allowance is unchanged.
+  restored routes and DNS. Release removed the table. One timed T1 DHCP renewal
+  while the firewall was active preserved route/DNS/firewall status. T2/rebind,
+  lease expiry, and inbound traffic remain to be tested. The broad relay UDP
+  acceleration allowance is unchanged.
 - On 2026-12-28, the user captured the full live nftables ruleset while the
   VPN and Sentry firewall were active. It contained only the owned Sentry
   table, with the expected drop-by-default chains and current rules. The
@@ -232,49 +251,39 @@ chronological record.
 
 ## Next work
 
-1. The client-VM namespace test passed: its routed flow worked before Enable,
-   stopped while the Sentry table was active, and worked again after Release.
-   Disconnect with the table active also kept direct traffic blocked until
-   Release. `test_firewall_stop.sh` also passed. After GUI Stop, the table
-   stayed active and direct numeric-IP egress remained blocked. Release removed
-   the table and direct egress resumed. Source tests simulate crashes before
-   and after nft apply. The VM Sentry crash/restart test passed after
-   installing updated `dhcp_address.py`, `network_session.py`, `monitor.py`,
-   and `system_service.py`. The table survived the crash and underlay egress
-   stayed blocked. The SoftEther Client service was stopped after restart, so
-   the user used Stop instead of the unavailable Disconnect action. Sentry
-   restored route/DNS state, and Release restored direct egress. The test
-   script now allows that Stop path. A normal GUI Disconnect test also passed
-   with the firewall active. Address, Sentry routes, and VPN DNS were removed,
-   underlay egress stayed blocked, and direct numeric-IP egress resumed after
-   Release. The live DHCP renewal test later observed a T1 renewal with
-   protection intact. T2/rebind and lease expiry remain outstanding.
-2. Revisit UDP narrowing after identifying a supported way to constrain the
-   negotiated acceleration endpoint or disable acceleration. Until then,
-   document that any UDP port to the selected relay is allowed.
-3. Test Sentry firewall behavior over the backup NAT adapter, then test VPN
-   recovery after loss of both underlays. The VPN-over-backup session and
-   primary restoration passed with the firewall inactive. Keep this separate
-   from production IPv6 address/route management.
-4. Exclude VM Lab Debug and route/DNS test switches from packaged builds,
-   review firewall preflight portability, and stabilize any reproducibly flaky
-   asynchronous tests. Return to the GUI layout visual check when convenient.
-6. Package only after the firewall and route/DNS lifecycle behavior has a
-   tested failure and recovery story. Keep future server-management UI
-   exploration separate.
+1. **DHCP T2/rebind and lease expiry:** T1 renewal passed with VPN route, DNS,
+   and firewall active. The current live script exits at the first renewal,
+   so extend it or add a focused phase before another long wait. Keep a
+   persistent report and sleep inhibition. Investigate the VM RCU stalls
+   before relying on a 50-to-60-minute guest run.
+2. **Firewall coexistence and IPv6 coverage:** preflight refusal passed with an
+   unrelated empty nftables table. Active UFW/firewalld, Docker-created rules,
+   and an underlay with working public IPv6 remain untested. Do not disable or
+   flush an existing firewall to run these tests.
+3. **Underlay failover:** VPN-over-backup passed with the Sentry firewall
+   inactive. With the firewall active, backup-link direct traffic stayed
+   blocked but the VPN session was lost because the relay exception remained
+   bound to the original interface. Automatic VPN reconnect and firewall
+   policy updates for a changed underlay remain unimplemented.
+4. **Release preparation:** exclude VM Lab Debug and test-only route/DNS
+   switches from packaged builds, review preflight portability, check the GUI
+   layout, and package only after lifecycle failure/recovery behavior is
+   sufficiently validated. Keep the server-management UI as future work.
+5. **UDP narrowing remains deferred:** the installed Stable `vpncmd` does not
+   expose a supported `DISABLEUDP` setting, and observed relay acceleration
+   ports varied by session. Keep the relay-scoped UDP allowance until a
+   supported endpoint-control mechanism is identified.
 
-## Current tunnel-loss test finding
+## Current firewall tunnel-loss result
 
-An external `AccountDisconnect` test in the client VM confirmed that the
-connected firewall blocked direct underlay egress. The VPN adapter address
-disappeared, `ip -4 route show proto 200` was empty, and public traffic selected
-`enp0s8`, while Sentry still described its journaled route/DNS guard as
-retained. Source status now verifies journaled routes and marks routing unknown
-when they are absent or cannot be inspected. The client-VM retest showed this
-warning, confirmed the firewall remained active, then used Stop and Release to
-restore normal networking. The rollback timer was stopped. A later live DHCP
-renewal test confirmed one T1 renewal while the VPN and Sentry firewall
-remained active. T2/rebind and lease-expiry behavior are still outstanding.
+On 2026-12-30, VPN Gate relay `219.100.37.118` was connected and the
+GUI-managed Sentry firewall was Active. A five-minute rollback was armed, then
+the profile was disconnected externally with `AccountDisconnect`. The Sentry
+table remained present and a direct `curl` bound to `enp0s8` timed out. The
+host NAT NIC capture had no packet matching `1.1.1.1:443`. GUI Release
+completed, and the rollback timer was stopped from the client VM. This checks
+the observed IPv4 request only. It does not prove general leak resistance or
+IPv6 protection.
 
 ## Development commands
 

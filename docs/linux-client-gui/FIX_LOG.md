@@ -1341,3 +1341,49 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
 - VirtualBox PCAP timestamps rendered near 1969 rather than the host's current
   date, so they cannot be aligned directly with GUI log timestamps. Capture
   files are in the host's ignored `~/softether-vm-captures/` directory.
+
+## 2026-12-30 — Confirm firewall preflight refuses an existing nftables table
+
+- Added `test_firewall_coexistence_preflight.sh`. It requires an active VPN,
+  DHCP, IPv4 routes, and VPN DNS with the Sentry firewall inactive. A
+  five-minute rollback removes only its own empty `inet
+  softether_preflight_probe` table.
+- In the client VM, GUI Enable was refused with “Existing nftables tables
+  were found; coexistence is not validated.” Sentry stayed inactive and the
+  unrelated empty table remained present until the test removed it. The
+  rollback timer was stopped after successful cleanup.
+- This validates fail-closed refusal for an unrelated nftables table. It does
+  not validate coexistence with active UFW or firewalld, or IPv6 behavior on
+  an underlay that has working public IPv6.
+
+## 2026-12-30 — Validate lab relay policy and capture firewall tunnel loss
+
+- Added `test_firewall_lab_server.sh` for the isolated two-VM network. It
+  requires the pre-created `lab-ipv6` profile, the client address
+  `192.168.77.2/24`, a server at `192.168.77.1:443`, and a clean firewall
+  baseline. Its five-minute timer removes only
+  `inet softether_lab_firewall_probe`. The passing run allowed a new relay TCP
+  connection, kept the lab session established, and blocked direct
+  numeric-IP HTTPS on the NAT underlay. The test removed its temporary table.
+- The first attempt stopped because `lab-ipv6` was not connected. Another
+  invocation from the home directory could not import `sentry` and stopped in
+  preflight before applying rules. The successful run was started from the
+  client project directory. Both lab scripts now change to their own project
+  directory before importing `sentry`, so invocation location will not affect
+  module lookup.
+- A host capture of all three client NICs during the successful lab test
+  contained no packets matching `1.1.1.1:443`. This is packet visibility for
+  the temporary lab policy and does not validate the GUI-managed firewall.
+- In a separate test, the GUI-managed Sentry firewall was enabled with
+  VPN Gate connected to `219.100.37.118`. After external `AccountDisconnect`,
+  the table remained present and direct HTTPS bound to `enp0s8` timed out.
+  The captured NAT NIC had no packets matching `1.1.1.1:443`. GUI Release
+  succeeded, and the client-side five-minute rollback timer was stopped.
+  A host-shell attempt to stop that guest timer failed because its shell did
+  not have the guest's `rollback_unit` variable; it did not affect the guest
+  timer. The capture verifies only this IPv4 request and test window.
+- During the same lab period, both guests emitted RCU stall warnings while
+  booting kernel `7.0.0-56-generic`. The server's `/dev/sda3` root filesystem
+  needed one manual fsck repair. It subsequently booted read/write, with
+  adequate free space and no current I/O errors. Its previous journal records
+  a power-off request but not completion. The cause remains unknown.

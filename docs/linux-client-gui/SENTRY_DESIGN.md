@@ -272,11 +272,13 @@ connected-state apply and explicit cleanup have been checked in the client VM.
    route/DNS journals, and route lookups before applying a root-owned nftables
    table. The existing preflight refuses known conflicting firewall state.
    The GUI can request Enable or Release, and the initial action path passed a
-   client-VM test. Broader failure and coexistence behavior remains to be
-   validated. IPv6 is not tunnel-routed, although direct local egress is
-   dropped while this policy is active. Egress is not independently verified
-   by Sentry, forwarded traffic is not filtered, and no boot-time policy is
-   installed. Do not describe this increment as boot lockdown.
+   client-VM tests, including fail-closed refusal when an unrelated empty
+   nftables table exists and a tunnel-loss capture for one IPv4 destination.
+   Coexistence with active firewall managers and broader failure behavior
+   remain to be validated. IPv6 is not tunnel-routed, although direct local
+   egress is dropped while this policy is active. Egress is not independently
+   verified by Sentry, forwarded traffic is dropped, and no boot-time policy
+   is installed. Do not describe this increment as boot lockdown.
 5. Future boot lockdown remains a separate opt-in whole-computer mode
    named **Lock internet until VPN**, off by default. It affects every local
    user and service. Its firewall policy must load before normal interface
