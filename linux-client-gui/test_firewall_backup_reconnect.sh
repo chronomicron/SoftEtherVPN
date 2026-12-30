@@ -11,6 +11,8 @@ readonly BACKUP_IF="${3:-enp0s9}"
 readonly BACKUP_GW="${4:-10.0.4.1}"
 readonly PROFILE="${5:-SoftEtherGUI}"
 readonly VPNCMD="/usr/local/vpnclient/vpncmd"
+readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+readonly PYTHON="$SCRIPT_DIR/.venv/bin/python"
 readonly UNIT="softether-fw-backup-reconnect-$(date +%s)-$$"
 readonly LINK_TIMER="${UNIT}-link.timer"
 readonly FIREWALL_TIMER="${UNIT}-firewall.timer"
@@ -26,6 +28,36 @@ fail() {
 
 vpn_status() {
     timeout 6s "$VPNCMD" localhost /CLIENT /CMD AccountStatusGet "$PROFILE" 2>&1 || true
+}
+
+print_diagnostics() {
+    printf '\nReconnect failure snapshot at %s\n' "$(date '+%F %T %Z')"
+    printf '\nSoftEther profile status:\n'
+    vpn_status | grep -E 'Session Status|Server Name|Port Number|Error occurred|Connection to the server failed' || true
+    printf '\nSentry-owned routes:\n'
+    ip -4 route show proto 200 || true
+    printf '\nRelay route lookup:\n'
+    ip -4 route get "$relay_ip" 2>&1 || true
+    printf '\nPublic route lookup:\n'
+    ip -4 route get 1.1.1.1 2>&1 || true
+    if [[ -x "$PYTHON" ]]; then
+        printf '\nSentry status:\n'
+        "$PYTHON" - <<'PY' || true
+from sentry.client import exchange
+from sentry.protocol import SYSTEM_SOCKET_PATH
+
+try:
+    status = exchange(SYSTEM_SOCKET_PATH, "get_status", timeout=8)
+except Exception as exc:
+    print(f"status request failed: {exc}")
+else:
+    for key in (
+        "vpn_connection", "vpn_detail", "dhcp_status", "dhcp_detail",
+        "route_status", "dns_status", "firewall_status", "firewall_detail",
+    ):
+        print(f"{key}: {status.get(key)}")
+PY
+    fi
 }
 
 cleanup() {
@@ -133,22 +165,29 @@ fi
 
 connected_after="$(vpn_status)"
 if ! grep -q 'Connection Completed (Session Established)' <<<"$connected_after"; then
+    print_diagnostics
     fail 'VPN profile is not connected after the GUI reconnect attempt.'
 fi
 if ! ip -4 route get "$relay_ip" | grep -q "dev $BACKUP_IF"; then
+    print_diagnostics
     fail 'Relay route after reconnect does not use the backup interface.'
 fi
-if ! ip -4 route get 1.1.1.1 | grep -q 'dev vpn_vpngate'; then
+public_after="$(ip -4 route get 1.1.1.1 2>&1 || true)"
+if ! grep -q 'dev vpn_vpngate' <<<"$public_after"; then
+    print_diagnostics
     fail 'Public route after reconnect does not use vpn_vpngate.'
 fi
 if ! curl -4 --connect-timeout 3 --max-time 12 -sS -o /dev/null https://api.ipify.org; then
+    print_diagnostics
     fail 'Public VPN HTTPS failed after reconnect.'
 fi
 if curl -4 --interface "$BACKUP_IF" -k --connect-timeout 3 --max-time 5 \
     -sS -o /dev/null https://1.1.1.1; then
+    print_diagnostics
     fail 'Direct backup HTTPS succeeded after reconnect while the firewall was active.'
 fi
 if ! nft list table inet softether_sentry >/dev/null 2>&1; then
+    print_diagnostics
     fail 'Sentry firewall table is absent after reconnect.'
 fi
 printf 'PASS fresh VPN connection uses backup; tunneled HTTPS works and direct backup HTTPS stays blocked.\n'
