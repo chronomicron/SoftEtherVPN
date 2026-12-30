@@ -40,6 +40,10 @@ print_diagnostics() {
     ip -4 route get "$relay_ip" 2>&1 || true
     printf '\nPublic route lookup:\n'
     ip -4 route get 1.1.1.1 2>&1 || true
+    printf '\nVPN DNS probe:\n'
+    resolvectl query api.ipify.org 2>&1 || true
+    printf '\nSentry firewall table check:\n'
+    nft list table inet softether_sentry 2>&1 || true
     if [[ -x "$PYTHON" ]]; then
         printf '\nSentry status:\n'
         "$PYTHON" - <<'PY' || true
@@ -92,6 +96,8 @@ if [[ "$EUID" -ne 0 ]]; then
     printf 'Run this script with sudo in the disposable client VM.\n' >&2
     exit 2
 fi
+printf 'Preflight only until all checks pass. The test will not change links or arm timers unless the VPN, firewall, route, and HTTPS baseline are healthy.\n'
+printf 'If the VPN drops while the firewall is active, do not try another Connect while guarded. Use Disconnect/Clear Guard, then Release the firewall before restoring ordinary connectivity.\n\n'
 if ! systemctl is-active --quiet softether-sentry.service; then
     fail 'Sentry service is not active.'
 fi
@@ -116,6 +122,7 @@ if ! ip -4 route get 1.1.1.1 | grep -q 'dev vpn_vpngate'; then
     fail 'The public IPv4 route is not using vpn_vpngate.'
 fi
 if ! curl -4 --connect-timeout 3 --max-time 12 -sS -o /dev/null https://api.ipify.org; then
+    print_diagnostics
     fail 'Baseline VPN HTTPS probe failed.'
 fi
 
