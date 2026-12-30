@@ -229,8 +229,17 @@ if ! timeout 45s nmcli connection up "$PRIMARY_CONN" >/dev/null; then
     fail 'Could not restore the primary connection; link rollback remains armed.'
 fi
 primary_down=0
-ip -4 route flush cache >/dev/null 2>&1 || true
-if ! ip -4 route get "$relay_ip" | grep -q "dev $PRIMARY_IF"; then
+route_returned=0
+for _ in {1..20}; do
+    ip -4 route flush cache >/dev/null 2>&1 || true
+    if ip -4 route get "$relay_ip" 2>/dev/null | grep -q "dev $PRIMARY_IF"; then
+        route_returned=1
+        break
+    fi
+    sleep 1
+done
+if (( ! route_returned )); then
+    print_diagnostics
     fail 'Relay route did not return to the primary interface after cleanup.'
 fi
 printf 'PASS VPN cleanup completed and primary route is restored.\n'
