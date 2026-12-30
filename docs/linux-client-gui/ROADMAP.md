@@ -67,12 +67,13 @@ The installed Sentry privilege and lifecycle design is documented in [SENTRY_DES
    backup-link test showed that the Sentry table stayed active and blocked
    direct backup egress, but the VPN session dropped when primary `enp0s8`
    went down. The relay allow rules still name the originally selected
-   interface. Review the candidate change that matches the selected relay
-   address and port independently of the underlay, then test it in the client
-   VM with a rollback timer and host capture. Verify relay routing and VPN
-   egress on backup, blocked direct egress, and behavior after restoring
-   primary. Keep DHCP exceptions scoped to the intended underlay. Record any
-   separate NetworkManager route-preference/cache issue independently.
+   interface. An interface-independent relay rule and unit regression are now
+   on the validation branch. The full local suite, Ruff, and mypy pass. The
+   VM test remains pending. Use a rollback timer and host capture. Verify
+   relay routing and VPN egress on backup, blocked direct egress, and behavior
+   after restoring primary. Keep DHCP exceptions scoped to the intended
+   underlay. Record any separate NetworkManager route-preference/cache issue
+   independently.
 3. **Add guarded-state reconnect and validate the recovery prompt.** After a
    confirmed tunnel loss with the firewall active, test the user's Reconnect
    choice, route/DNS recovery, and explicit Release. Dismissing the warning

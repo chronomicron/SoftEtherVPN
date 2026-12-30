@@ -9,6 +9,9 @@ PYTHON="$SCRIPT_DIR/.venv/bin/python"
 RULES_FILE="$(mktemp /tmp/softether-relay-scope.XXXXXX.nft)"
 trap 'rm -f "$RULES_FILE"' EXIT
 
+# Resolve the local sentry package regardless of the caller's working directory.
+cd -- "$SCRIPT_DIR"
+
 if [[ -z "$UNDERLAY" || -z "$RELAY_IP" ]] || ! [[ "$RELAY_PORT" =~ ^[0-9]{1,5}$ ]] || (( RELAY_PORT < 1 || RELAY_PORT > 65535 )); then
     printf 'Usage: %s <current-underlay-interface> <connected-relay-ip> [relay-tcp-port]\n' "$0" >&2
     exit 2
