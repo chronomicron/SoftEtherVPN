@@ -7,7 +7,7 @@ The installed Sentry privilege and lifecycle design is documented in [SENTRY_DES
 ## Current baseline
 
 - **Done:** PySide6 interface with persistent safety dashboard, country/server browser, search, sorting, saved favorites with latest-catalog and active-connection markers, per-favorite location labels and notes, server details, terminal-style activity log, and a custom RJ45-plug application/window icon.
-- **Done (first translation pass):** Qt Linguist `.ts` catalogs cover app-owned visible controls, dialogs, and GUI-generated activity messages in Japanese and French. The Language menu offers system language, English, French, and Japanese, and saves the choice in the per-user INI. Japanese is complete for the extracted strings; French currently has partial translations and falls back to English for unfinished entries. Raw server/protocol output and inserted diagnostic details remain in their original language. See [`translations/README.md`](../../linux-client-gui/translations/README.md) for contributor workflow.
+- **Done (translation infrastructure):** Qt Linguist `.ts` catalogs, the Language menu, and per-user INI persistence support system language, English, French, and Japanese. Japanese is complete for extracted source strings; French is partial and falls back to English for unfinished entries. A source review found calls in `main.py` that format strings before passing them to `tr()`, which prevents those app-authored messages from matching the catalogs at runtime. Fix these calls and add a translation smoke test before treating coverage as complete. Preserve raw server/protocol output and inserted diagnostic details in their original language. See [`translations/README.md`](../../linux-client-gui/translations/README.md) for contributor workflow.
 - **Done:** per-user INI settings, catalog cache, favorites, and log under XDG config/data paths.
 - **Done:** VPN Gate CSV catalog refresh, plus HTML-page enrichment for SoftEther TCP port metadata.
 - **Done:** per-user Sentry monitor and versioned local socket protocol with heartbeat/status reporting.
@@ -52,6 +52,53 @@ The installed Sentry privilege and lifecycle design is documented in [SENTRY_DES
 - **Done (WP2 log rotation):** the GUI-launched Sentry monitor rotates `sentry-process.log` at 1 MiB and keeps one backup, bounding the per-user process output to about 2 MiB.
 - **Still outstanding:** route/DNS cleanup under failure injection, independent Sentry DNS and egress verification, IPv6 behavior, firewall lockdown, a distributable managed-Sentry package, and kill-switch behavior. Basic route selection, VPN-link DNS, public IPv4 egress, and orderly cleanup have now been observed on the host and in the client VM. Target-system sandbox and broader lifecycle validation remain.
 - **Done (design):** [Sentry installed-service design](SENTRY_DESIGN.md), including the one-time installation authorization goal and the unresolved SoftEther management-password boundary. The service has manual development installs on the host and in the client VM; no distributable package exists.
+
+## Upcoming fixes and validation from the latest review
+
+1. **Repair translation lookup order.** Change app-authored calls from
+   `tr(template.format(...))` to `tr(template).format(...)`. Translate choice
+   words such as On/Off and start/stop separately when they appear in
+   user-facing strings. Add an AST regression check that rejects `.format()`
+   calls and f-strings passed directly to `tr()`, plus an offscreen test
+   proving a Japanese catalog changes a GUI-generated activity or status line.
+   Keep raw daemon/server details in
+   their original language when they are diagnostic data.
+2. **Allow the selected VPN relay across underlays.** The firewall-on
+   backup-link test showed that the Sentry table stayed active and blocked
+   direct backup egress, but the VPN session dropped when primary `enp0s8`
+   went down. The relay allow rules still name the originally selected
+   interface. Review the candidate change that matches the selected relay
+   address and port independently of the underlay, then test it in the client
+   VM with a rollback timer and host capture. Verify relay routing and VPN
+   egress on backup, blocked direct egress, and behavior after restoring
+   primary. Keep DHCP exceptions scoped to the intended underlay. Record any
+   separate NetworkManager route-preference/cache issue independently.
+3. **Add guarded-state reconnect and validate the recovery prompt.** After a
+   confirmed tunnel loss with the firewall active, test the user's Reconnect
+   choice, route/DNS recovery, and explicit Release. Dismissing the warning
+   must leave the firewall active. Do not claim reconnect succeeded before
+   Sentry verifies the session and network state.
+4. **Stabilize the single-instance test.** Replace the one-shot
+   `processEvents()` assertion in `test_single_instance` with a bounded wait
+   for the activation signal. Repeat it in the configured CI/offscreen
+   environment.
+5. **Choose and document the SoftEther client pair before packaging.** The
+   installed Stable 4.44 client did not expose `DISABLEUDP` in
+   `AccountDetailSet`, and a separately built Developer 5.02 `vpncmd` could
+   not manage that Stable client. Select and test matching `vpnclient` and
+   `vpncmd` builds together, including VPN Gate connection and certificate
+   behavior plus any supported UDP-acceleration setting. Keep the
+   relay-scoped UDP allowance unless a supported control is demonstrated.
+6. **Finish the protection test matrix.** Run DHCP T2/rebind and lease expiry
+   with persistent reports and sleep inhibition. Test active UFW/firewalld
+   and Docker-created rules without disabling or flushing existing policy.
+   Test direct IPv6 behavior on a lab underlay with working public IPv6. Add
+   content-based start/end markers to captures because VirtualBox timestamps
+   have appeared near the Unix epoch. State exactly which interfaces,
+   destinations, and time windows each capture covers.
+7. **Prepare test tooling for release.** Group or index client-VM test scripts
+   with prerequisites, rollback behavior, expected observations, and report
+   locations. Keep lab-only and test-only controls out of release builds.
 
 ## Next: harden the connected-state firewall one change at a time
 
@@ -117,15 +164,15 @@ next. Do not test the experimental firewall on the daily-use host.
    cannot be verified. The client-VM retest showed the updated tunnel-loss
    warning, kept the firewall active, then restored networking after Stop and
    Release.
-5. **Test underlay changes and packet visibility.** Verify behavior when the
-   host switches physical interfaces. The current rules bind to the interface
-   selected at apply time and should fail closed if it disappears. Use
-   VirtualBox NIC capture where available to check packets from outside the
-   client, including IPv6 with a working lab default route.
+5. **Test underlay changes and packet visibility.** The current firewall
+   relay exception is confirmed to bind to the selected interface. The
+   interface-independent candidate and its capture-based acceptance test are
+   tracked above. Keep VirtualBox captures scoped to each scenario, including
+   IPv6 only when the lab underlay can actually route it.
 6. **Prepare for product boundaries.** Keep VM Lab Debug and route/DNS test
    switches out of packaged builds. Make firewall preflight behavior clear
-   when optional inspection tools are absent. Stabilize the asynchronous
-   single-instance test if its occasional failure is reproducible.
+   when optional inspection tools are absent. The single-instance test fix is
+   tracked above.
 7. **Refactor after policy behavior settles.** Split firewall control and
    fixed lab actions from the growing monitor module, with protocol and
    lifecycle tests for each. Packaging and lock-before-connect work follow
@@ -225,6 +272,9 @@ retained for the later release phase.
 - Create concise GUI user guides or quick-reference sheets in supported languages. Keep those documents separate from the Qt interface catalogs, and add each language as a reviewed guide rather than treating UI translation as documentation translation.
 - Add custom server profiles, custom ports/hubs/usernames, and password authentication.
 - Store passwords through the Linux desktop Secret Service (such as GNOME Keyring or KWallet), never the ordinary INI file.
+- Add a connection detail view for fields supported by the selected SoftEther client pair, such as connected relay, session duration, traffic counters, tunnel address/gateway, DNS, and negotiated transport details. Keep route selection, DNS state, and actual public egress as separate claims.
+- Improve tray and recovery feedback with state-aware text/icons and desktop notifications. Add practical Connect/Disconnect or Release actions only with the same Sentry state checks as the main window.
+- Add onboarding and prerequisite checks, a settings dialog for supported preferences, and a redacted diagnostics export. Review accessible names, keyboard navigation, scalable text, and high-contrast behavior. Gate VM Lab Debug and other developer controls out of release builds.
 - Consider Windows and macOS only after the Linux design and service boundary are stable; each platform needs its own Sentry, firewall integration, and installer.
 
 ## Future exploration: SoftEther VPN Server management UI
