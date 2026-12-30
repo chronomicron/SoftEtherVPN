@@ -21,8 +21,26 @@ primary_down=0
 link_timer_armed=0
 firewall_timer_armed=0
 
+action_prompt() {
+    local message="$1"
+    if [[ -t 2 && -z "${NO_COLOR:-}" ]]; then
+        printf '\033[1;33m%s\033[0m' "$message"
+    else
+        printf '%s' "$message"
+    fi
+}
+
+problem() {
+    local message="$1"
+    if [[ -t 2 && -z "${NO_COLOR:-}" ]]; then
+        printf '\033[1;31m%s\033[0m\n' "$message" >&2
+    else
+        printf '%s\n' "$message" >&2
+    fi
+}
+
 fail() {
-    printf 'FAIL %s\n' "$*" >&2
+    problem "FAIL $*"
     exit 1
 }
 
@@ -70,7 +88,7 @@ cleanup() {
         if timeout 45s nmcli connection up "$PRIMARY_CONN" >/dev/null 2>&1; then
             primary_down=0
         else
-            printf 'WARN: primary restore failed. The link rollback timer remains armed.\n' >&2
+        problem 'WARN: primary restore failed. The link rollback timer remains armed.'
         fi
     fi
     if (( ! primary_down && link_timer_armed )); then
@@ -84,8 +102,8 @@ cleanup() {
         systemctl stop "$FIREWALL_TIMER" >/dev/null 2>&1 || true
         firewall_timer_armed=0
     else
-        printf 'WARN: Sentry firewall remains active. Release it in the GUI.\n' >&2
-        printf 'WARN: Firewall rollback remains armed as %s\n' "$FIREWALL_TIMER" >&2
+        problem 'WARN: Sentry firewall remains active. Release it in the GUI.'
+        problem "WARN: Firewall rollback remains armed as $FIREWALL_TIMER"
     fi
 }
 
@@ -96,8 +114,8 @@ if [[ "$EUID" -ne 0 ]]; then
     printf 'Run this script with sudo in the disposable client VM.\n' >&2
     exit 2
 fi
-printf 'Preflight only until all checks pass. The test will not change links or arm timers unless the VPN, firewall, route, and HTTPS baseline are healthy.\n'
-printf 'If the VPN drops while the firewall is active, do not try another Connect while guarded. Use Disconnect/Clear Guard, then Release the firewall before restoring ordinary connectivity.\n\n'
+printf '%s\n' "$(action_prompt 'Preflight only until all checks pass. The test will not change links or arm timers unless the VPN, firewall, route, and HTTPS baseline are healthy.')"
+printf '%s\n\n' "$(action_prompt 'If the VPN drops while the firewall is active, do not try another Connect while guarded. Use Disconnect/Clear Guard, then Release the firewall before restoring ordinary connectivity.')"
 if ! systemctl is-active --quiet softether-sentry.service; then
     fail 'Sentry service is not active.'
 fi
@@ -121,7 +139,7 @@ fi
 if ! ip -4 route get 1.1.1.1 | grep -q 'dev vpn_vpngate'; then
     fail 'The public IPv4 route is not using vpn_vpngate.'
 fi
-if ! curl -4 --connect-timeout 3 --max-time 12 -sS -o /dev/null https://api.ipify.org; then
+if ! curl -4 --connect-timeout 3 --max-time 12 -sS -o /dev/null https://api.ipify.org 2>/dev/null; then
     print_diagnostics
     fail 'Baseline VPN HTTPS probe failed.'
 fi
@@ -131,7 +149,7 @@ printf 'Relay %s; primary %s (%s); backup %s via %s\n' \
     "$relay_ip" "$PRIMARY_CONN" "$PRIMARY_IF" "$BACKUP_IF" "$BACKUP_GW"
 printf 'This tests a new VPN connection over backup after the existing session drops.\n'
 printf 'A five-minute timer restores the primary and another removes only the Sentry table.\n'
-read -r -p 'Press Enter to arm rollback timers and take the primary down, or Ctrl+C to cancel. '
+read -r -p "$(action_prompt 'Press Enter to arm rollback timers and take the primary down, or Ctrl+C to cancel. ')"
 
 systemd-run --quiet --unit="${UNIT}-link" --on-active=5m \
     /usr/bin/nmcli connection up "$PRIMARY_CONN" || fail 'Could not arm primary-link rollback.'
@@ -153,7 +171,7 @@ if ! nft list table inet softether_sentry >/dev/null 2>&1; then
     fail 'Sentry firewall table disappeared during primary loss.'
 fi
 if curl -4 --interface "$BACKUP_IF" -k --connect-timeout 3 --max-time 5 \
-    -sS -o /dev/null https://1.1.1.1; then
+    -sS -o /dev/null https://1.1.1.1 2>/dev/null; then
     fail 'Direct HTTPS through the backup underlay succeeded while locked.'
 fi
 printf 'PASS relay route uses %s, firewall remains active, and direct backup HTTPS is blocked.\n' "$BACKUP_IF"
@@ -163,10 +181,10 @@ if grep -q 'Connection Completed (Session Established)' <<<"$(vpn_status)"; then
 else
     printf 'INFO Existing VPN session dropped as expected when its underlay address changed.\n'
 fi
-printf '\nIn the GUI, use Disconnect/Clear Guard to clean stale route/DNS state while\n'
-printf 'leaving the firewall active. Then Connect the same VPN Gate relay again.\n'
-printf 'Wait for Connected and active DHCP/routes/DNS, then return here.\n'
-if ! read -r -t 210 -p 'Press Enter after reconnect succeeds, or wait for rollback: '; then
+printf '\n%s\n' "$(action_prompt 'In the GUI, use Disconnect/Clear Guard to clean stale route/DNS state while')"
+printf '%s\n' "$(action_prompt 'leaving the firewall active. Then Connect the same VPN Gate relay again.')"
+printf '%s\n' "$(action_prompt 'Wait for Connected and active DHCP/routes/DNS, then return here.')"
+if ! read -r -t 210 -p "$(action_prompt 'Press Enter after reconnect succeeds, or wait for rollback: ')"; then
     fail 'Reconnect confirmation timed out; rollback remains armed.'
 fi
 
@@ -189,7 +207,7 @@ if ! curl -4 --connect-timeout 3 --max-time 12 -sS -o /dev/null https://api.ipif
     fail 'Public VPN HTTPS failed after reconnect.'
 fi
 if curl -4 --interface "$BACKUP_IF" -k --connect-timeout 3 --max-time 5 \
-    -sS -o /dev/null https://1.1.1.1; then
+    -sS -o /dev/null https://1.1.1.1 2>/dev/null; then
     print_diagnostics
     fail 'Direct backup HTTPS succeeded after reconnect while the firewall was active.'
 fi
@@ -199,8 +217,8 @@ if ! nft list table inet softether_sentry >/dev/null 2>&1; then
 fi
 printf 'PASS fresh VPN connection uses backup; tunneled HTTPS works and direct backup HTTPS stays blocked.\n'
 
-printf '\nIn the GUI, Disconnect the VPN and wait for DHCP/routes/DNS to report idle/restored.\n'
-if ! read -r -t 120 -p 'Press Enter after cleanup completes, or wait for rollback: '; then
+printf '\n%s\n' "$(action_prompt 'In the GUI, Disconnect the VPN and wait for DHCP/routes/DNS to report idle/restored.')"
+if ! read -r -t 120 -p "$(action_prompt 'Press Enter after cleanup completes, or wait for rollback: ')"; then
     fail 'Network cleanup confirmation timed out; rollback remains armed.'
 fi
 if grep -q 'Connection Completed (Session Established)' <<<"$(vpn_status)"; then
@@ -217,8 +235,8 @@ if ! ip -4 route get "$relay_ip" | grep -q "dev $PRIMARY_IF"; then
 fi
 printf 'PASS VPN cleanup completed and primary route is restored.\n'
 
-printf 'In the GUI, click Release and wait for firewall Inactive.\n'
-if ! read -r -t 90 -p 'Press Enter after Release completes, or wait for rollback: '; then
+printf '%s\n' "$(action_prompt 'In the GUI, click Release and wait for firewall Inactive.')"
+if ! read -r -t 90 -p "$(action_prompt 'Press Enter after Release completes, or wait for rollback: ')"; then
     fail 'Firewall release confirmation timed out; rollback remains armed.'
 fi
 if nft list table inet softether_sentry >/dev/null 2>&1; then
