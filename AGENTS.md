@@ -45,6 +45,7 @@ The GUI is Linux-first and currently exploratory. Managed Sentry owns IPv4 route
 - `linux-client-gui/test_firewall_rollback.sh` — interactive client-VM test that arms a five-minute systemd rollback before applying the connected-state table, waits without manual deletion, and verifies VPN egress afterward.
 - `linux-client-gui/test_firewall_coexistence_preflight.sh` — client-VM test that uses an empty temporary nftables table to confirm managed Enable refuses an unvalidated coexistence baseline.
 - `linux-client-gui/test_firewall_lab_server.sh` — client-VM test of a temporary connected-lockdown policy against the isolated lab relay at `192.168.77.1:443`; it is separate from the GUI-managed Sentry table.
+- `linux-client-gui/test_firewall_backup_reconnect.sh` — rollback-protected client-VM test that drops the primary underlay, checks direct-traffic blocking, pauses for GUI cleanup and reconnection over the backup, then verifies tunnel egress and releases the firewall.
 - `linux-client-gui/sentry/manual_firewall_policy.py` — development CLI that renders the policy for `nft --check`; it never applies rules.
 - `linux-client-gui/sentry/network_configurator.py` — ordered route/DNS apply and restore composition, with guard retention after failures.
 - `linux-client-gui/sentry/manual_dhcp_transport_probe.py` — opt-in development probe with offer-only, full acquire/release, one immediate renewal, and journaled address apply/release modes on one named VPN adapter; it does not change the default route or DNS.

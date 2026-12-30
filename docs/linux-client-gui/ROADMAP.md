@@ -68,17 +68,18 @@ The installed Sentry privilege and lifecycle design is documented in [SENTRY_DES
    direct backup egress, but the VPN session dropped when primary `enp0s8`
    went down. The relay allow rules still name the originally selected
    interface. An interface-independent relay rule and unit regression are now
-   on the validation branch. The full local suite, Ruff, and mypy pass. The
-   VM test remains pending. Use a rollback timer and host capture. Verify
-   relay routing and VPN egress on backup, blocked direct egress, and behavior
-   after restoring primary. Keep DHCP exceptions scoped to the intended
-   underlay. Record any separate NetworkManager route-preference/cache issue
-   independently.
-3. **Add guarded-state reconnect and validate the recovery prompt.** After a
-   confirmed tunnel loss with the firewall active, test the user's Reconnect
-   choice, route/DNS recovery, and explicit Release. Dismissing the warning
-   must leave the firewall active. Do not claim reconnect succeeded before
-   Sentry verifies the session and network state.
+   on the validation branch. The full local suite, Ruff, and mypy pass. Use
+   `test_firewall_backup_reconnect.sh` with its rollback timers and host NIC
+   capture to test a fresh GUI reconnect over backup after the old TCP session
+   drops. Keep DHCP exceptions scoped to the intended underlay. Record any
+   separate NetworkManager route-preference/cache issue independently.
+3. **Add guarded-state reconnect and validate the recovery prompt.** The new
+   VM script pauses for manual Disconnect/Clear Guard and Connect while the
+   firewall remains active. After proving that recovery path, implement the
+   user's Reconnect choice as a guided flow. Test route/DNS recovery and
+   explicit Release. Dismissing the warning must leave the firewall active.
+   Do not claim reconnect succeeded before Sentry verifies the session and
+   network state.
 4. **Stabilize the single-instance test.** Replace the one-shot
    `processEvents()` assertion in `test_single_instance` with a bounded wait
    for the activation signal. Repeat it in the configured CI/offscreen
