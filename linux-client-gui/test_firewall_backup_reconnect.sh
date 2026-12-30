@@ -39,6 +39,10 @@ problem() {
     fi
 }
 
+capture_finished() {
+    printf '\n%s\n' "$(action_prompt 'Client test ended. It is now okay to stop the host NIC capture.')"
+}
+
 fail() {
     problem "FAIL $*"
     exit 1
@@ -96,6 +100,7 @@ cleanup() {
         link_timer_armed=0
     fi
     if (( ! firewall_timer_armed )); then
+        capture_finished
         return
     fi
     if ! nft list table inet softether_sentry >/dev/null 2>&1; then
@@ -105,6 +110,7 @@ cleanup() {
         problem 'WARN: Sentry firewall remains active. Release it in the GUI.'
         problem "WARN: Firewall rollback remains armed as $FIREWALL_TIMER"
     fi
+    capture_finished
 }
 
 trap cleanup EXIT
