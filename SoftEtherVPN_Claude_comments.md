@@ -1627,3 +1627,88 @@ You now have a lab that can answer three questions quickly:
 6. Reconnect with backoff after tunnel loss, then **lock-before-connect** using a relay set so a new relay can be added explicitly.
 7. Fix the preflight's missing-binary handling, gate or extract the lab code, split `monitor.py`.
 8. After that: own-server profile and credentials, always-on/boot lockdown, coexistence with UFW/firewalld/Docker, packaging, and an independent security review.
+
+---
+
+# Review of branch `codex/firewall-renewal-and-capture` (`e72bd77` … `539678f`, 2026-12-28 to 12-30) and GUI feature gaps
+
+Note on where the work is: nothing new was pushed to `codex/linux-client-gui` (still `d5639b9`). The new work, **26 commits (49 files, +5,908/-482)**, is on a **new branch, `codex/firewall-renewal-and-capture`**, and is not merged into the GUI branch. Method: fetched `539678f`, ran the suite (**390 pass, 1 fails in my sandbox: the same `test_single_instance` timing test as before**; `ruff` clean; `mypy` clean on 28 files); read the full FIX_LOG additions, the `firewall_manager.py`, `monitor.py` and `state.py` diffs, the translation code, the tray and widget code, and the ROADMAP/HANDOFF plans. I did not read the ten new VM shell scripts line by line, the `.ts` catalogs in detail, or the server-UI design beyond its architecture section. Live results are from your FIX_LOG.
+
+## Verdict
+
+**Excellent progress, no blocking errors.** The lab is now producing exactly the kind of evidence the project needed: timed DHCP renewal under the firewall, NIC-level captures from outside the client, failover behavior, and honest records of what is still unproven. One systemic bug in the new translation work needs fixing early (below).
+
+## What was done (verified against the diff and log)
+
+- **Firewall repair and recovery:** journal version 3 stores the validated policy parameters (underlay, tunnel, relay, port). A fixed `repair_firewall` action re-applies *only* the saved policy, and only when the live VPN path matches it, the table is absent, preflight passes, and the saved fingerprint still equals the current template's. This is the repair path I asked for. A loss/recovery of the table is now logged.
+- **Failed verification is retained, deliberately.** I had recommended deleting the table when post-apply verification fails. You chose the opposite: keep the table and the `applying` journal, report Unknown, and keep Release available. On reflection your choice is defensible: the table was loaded from Sentry's own template and still allows the tunnel and relay, so retaining it fails closed without cutting an established VPN, and the user is told how to release it. I withdraw that recommendation, with one caveat: make sure the GUI message says plainly "the firewall is on but could not be verified" so users are not left guessing.
+- **Clear Guard (GUI):** the Actions panel can run the idempotent cleanup for a guarded VPN state after an unexpected loss; `state.py` now allows Disconnect from any state with `network_guarded`. Validated in the VM.
+- **Evidence from the lab:**
+  - **DHCP renewal at T1 under the active firewall** (about 30 minutes, with DHCP, routes, DNS and firewall all still active). This closes the longest-standing "timed renewal unverified" item for T1. T2/rebind and expiry remain open.
+  - **Stability check:** 20 VPN and DNS checks over five minutes with the firewall on; public IP via the tunnel; an `enp0s8`-bound request blocked.
+  - **NIC captures** (VirtualBox, all client NICs): during firewall-on tunnel loss the NAT NIC carried 71 IPv4 packets, all to or from the relay (42 TCP, 29 UDP), the internal NIC only ARP, the backup NIC nothing. A second capture and a lab-server run found no packets to the test destination. This is the outside observer I recommended.
+  - **UDP:** observed relay UDP ports `40003` and `40001` in different sessions, so the port must not be hard-coded; a rollback-protected test that dropped relay UDP ended the session, so acceleration is required in that session; the installed Stable 4.44 `AccountDetailSet` does not offer `DISABLEUDP`, and a Developer Edition 5.02 `vpncmd` built from the tree could not talk to the Stable client. The relay-scoped UDP rule stays. (More on the version question below.)
+  - **Underlay failover:** with a second NAT network, direct IPv4 failover works, a VPN connection over the backup underlay works with the firewall off, and **with the firewall on the VPN is lost and not recoverable over the backup NIC** because the relay rule names the original interface. This confirms my "frozen underlay" finding and shows exactly where reconnect and policy regeneration are needed.
+  - **Coexistence preflight:** an empty unrelated nftables table makes Enable refuse (fail closed), as designed.
+- **Docs:** FIX_LOG, ROADMAP, HANDOFF, SENTRY_DESIGN and READMEs all updated; guided prompts for Sentry startup, closing with an active firewall, and VPN loss are written up as planned work; a separate `docs/linux-server-gui/README.md` records a future server web-management design.
+- **Translations:** Qt Linguist catalogs (French partial: 180 entries unfinished; Japanese complete), a Language menu, `run_gui.sh` compiling catalogs, and a contributor README. Good structure.
+
+## Bugs and issues
+
+1. **Systemic translation bug: strings are formatted before they are translated.** About fifty calls in `main.py` have the form `self.tr('Sentry: {0}'.format(message))` (for example lines 214, 509, 534, 604, 606, 621, 715, 771, 805, 1033, 1048, 1166, 1188, 1363). Qt looks up the translation of the *already-formatted* string, which never exists in a catalog, so these messages (tray tooltip, most activity-log lines, status labels) **stay in English even in the Japanese UI**, while the catalog appears to contain them. The correct form is `self.tr('Sentry: {0}').format(message)` (as `connection_prompts.py` and `formatters.py` already do). Your smoke test covered widgets and formatters, so it could not see this. Also, words injected through `.format('start' if is_start else 'stop')` or `'On'/'Off'` are not translatable at all; make them separate `tr()` calls. Add a test that parses the source with `ast` and fails on any `tr(` whose argument is a `.format(...)` call or an f-string, and add one that sets a language and asserts a translated activity-log line.
+2. **Firewall relay rule still names the underlay interface** (finding confirmed in the lab). Until it is fixed, a network change under an active firewall silently ends the VPN. Match the relay by address and port without naming the underlay (and, if you want to keep an interface match for DHCP, treat DHCP separately), then add reconnect with backoff.
+3. **No reconnect after tunnel loss.** After loss the machine stays blocked (intended) and the GUI shows Guard/Clear Guard, but there is no automatic or one-click reconnect. This is the next functional gap and is already in your planned prompts.
+4. **Branch hygiene.** Two long-lived `codex/*` branches now diverge, and `master` is still upstream's. Merge or fast-forward the feature branch into the GUI branch (or open a PR) before more work lands, and consider a short-lived-branch convention.
+5. **Flaky test** (`test_single_instance`): still racy (single `processEvents()`); wait on the signal with a timeout.
+6. **Version question that affects packaging:** the lab shows two incompatible client lines in play: the installed **Stable 4.44** client (no `DISABLEUDP`) and the **Developer Edition 5.02** from your tree (has the option, cannot manage the Stable client). Decide which SoftEther client you will ship. If Developer Edition: build **both** `vpnclient` and `vpncmd` from the tree, then test it against real VPN Gate relays (which run older servers) and check `AccountDetailSet /DISABLEUDP:yes`; DE also provides standard TLS verification against the system CA store, which is useful for your own server. If Stable: keep the relay UDP rule and drop the expectation of disabling it. Record a small compatibility matrix.
+7. **Lab hygiene:** both guests logged RCU stalls under the new kernel and the server needed a manual fsck after an incomplete shutdown. Keep reverting from snapshots rather than repairing guests, shut down cleanly before every capture, and avoid the E1000 NIC model for the new adapter (you already moved to VirtIO). Do not treat the stalls as evidence about Sentry.
+8. **Capture timestamps** from VirtualBox traces are near 1969, so they cannot be aligned with GUI logs. Add a marker packet (for example a one-off `ping`/`nc` to a distinctive lab address at the start and end of each scenario) so you can find the window by content, not time.
+9. **`vm-lab` and `test_*.sh` files:** ten scripts now sit in `linux-client-gui/`. Move them under `vm-lab/` (or `scripts/vm/`) with a README that states each script's preconditions, rollback behavior and which finding it supports.
+10. **Remaining items from earlier reviews that are still open:** preflight missing-binary handling, lab code inside the production daemon, `monitor.py` at 1,823 lines, structural (JSON) rule verification, T2/rebind and expiry tests, ground-truth capture for the *GUI-managed* flows beyond IPv4 numeric requests, IPv6 echo through the lab with the firewall on, UFW/Docker/`nft flush ruleset` interference.
+
+## Missing GUI features
+
+What exists today: country/server browser with search and ascending/descending sort, favorites with editable labels/notes, a details form, Connect/Disconnect/Clear Guard, a safety dashboard (Sentry, SoftEther client Start/Stop, VPN/DHCP/route/DNS status, firewall Enable/Release/Repair), an activity log with a Debug toggle, a tray icon with a one-line status, single-instance guard, trust-on-first-use certificate prompts, service-stopped and favorite-not-listed prompts, a Language menu, and a VM Lab Debug menu.
+
+What the design goals or normal VPN-client expectations call for and the GUI does not yet have:
+
+**Connection and daily use**
+1. **A connection detail view:** connected relay, time connected, bytes in/out, tunnel address and gateway, DNS in use, negotiated cipher and whether UDP acceleration is active (the data is available from `AccountStatusGet`).
+2. **Reconnect and quick connect:** a Reconnect button, "connect to last server", "connect to a favorite", and a one-click "best Japan server" for your original radio use case.
+3. **Auto-reconnect and a VPN-lost prompt** (planned in the roadmap): Reconnect or Release, shown once per loss event.
+4. **Desktop notifications:** nothing calls `QSystemTrayIcon.showMessage`, so a lost tunnel is only visible if the window is open. The design requires a clear notification when the tunnel is lost.
+5. **Tray that reflects state and can act:** the icon is static and the menu only shows status text, Show and Quit. Add state icons (Protected/Blocked/Unprotected by shape and text, not color alone) and tray actions: Connect/Disconnect, Release firewall.
+6. **Verification tools in the UI:** a "Check my IP / run leak test" button (egress IP, DNS resolver in use, IPv6 status, MTU result). The code verifies route lookups only; no actual egress verification exists, and the UI cannot yet say "routing verified".
+
+**Safety and firewall UX**
+7. **The planned guided prompts:** start Sentry when it is stopped; closing the window while the firewall is active (leave active / release and close / cancel); VPN loss while locked.
+8. **Firewall options and explanation:** a settings area for local-network exception, physical DHCP, and (later) always-on and lock-before-connect, plus a plain-language "what is blocked right now" summary instead of status strings alone.
+9. **Clear distinction in the dashboard between three states:** Unprotected, Connected-routing-verified-no-firewall, and Blocked-by-firewall, as the design document specifies.
+
+**Servers and profiles**
+10. **Endpoint reachability checks** (the green/gray/red favorite states in the design): the gray state currently means only "not in the catalog"; there is no real probe.
+11. **Custom profiles and Custom Connect:** own server, port, hub, authentication types, with credentials in the Secret Service. Today only VPN Gate anonymous connections and the fixed lab profile exist.
+12. **Certificate management:** view, compare and forget pinned fingerprints; today they live in the INI file and are invisible.
+13. **History:** recently used servers and last-connected times; failed-server marking so a dead relay is not retried blindly.
+14. **Operator/logging warning:** show the public-relay trust warning persistently on the connect action, not only in the first-use dialog.
+
+**Settings, help and supportability**
+15. **A Settings dialog:** catalog URL, refresh on start, route/DNS management switches, DNS source, notification and tray behavior, start at login, minimize to tray; today these are INI-file edits or environment variables.
+16. **Diagnostics:** export a redacted support bundle (status, journals' summaries, recent log, versions), copy-to-clipboard, log search/level filter.
+17. **First-run/onboarding and prerequisites check:** is Sentry installed and running, is the user in the control group, is the SoftEther client present and which build, are `nft` and `systemd-resolved` available; with a clear fix path for each.
+18. **About/version/help:** application and Sentry version, protocol version, links to the guides (translated quick-reference guides are in the roadmap).
+19. **Hide developer features in release builds:** the VM Lab Debug menu and Debug controls should be gated.
+
+**Accessibility and polish**
+20. **Accessibility is not implemented in code:** I found no accessible names or descriptions, mnemonics, keyboard shortcuts or tab-order handling, while the design lists keyboard operation, screen readers and scalable text as requirements. Add accessible names to the dashboard cards and buttons, shortcuts for Refresh/Connect/Disconnect/Release, a keyboard walkthrough test, and verify with a screen reader and a larger font size. The hard-coded dark palette and `pt` sizes in style sheets deserve a high-contrast/large-text check.
+21. **Complete the translation pass** (French is 180 entries short) after fixing the `tr()` formatting bug, and decide how raw SoftEther and Sentry messages are presented to non-English users.
+
+## Recommended next steps (in order)
+
+1. Fix the `tr()` formatting bug and add the AST lint and a language test (small, high value).
+2. Merge the feature branch into the GUI branch; move the shell scripts into `vm-lab/` with a README.
+3. Make the relay rule interface-independent, add reconnect with backoff, and implement the three planned prompts together with tray notifications (they are one feature: telling the user what happened).
+4. Decide the SoftEther client line to ship and write the compatibility matrix; test `/DISABLEUDP:yes` with a DE-built pair.
+5. Complete the remaining lab items: T2/rebind and expiry with a short lab lease, IPv6 echo with the firewall on, `nft flush ruleset` with the repair path, UFW/Docker interference.
+6. Add the connection detail view and the egress/leak check, then the Settings dialog and diagnostics export.
+7. Start lock-before-connect with a relay set, then custom profiles and credentials, certificate management, onboarding, accessibility work, and packaging with an independent review.
