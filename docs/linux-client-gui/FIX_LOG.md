@@ -1323,3 +1323,21 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
 - The user explicitly released the firewall. `nft list tables` showed no
   remaining Sentry table, and direct HTTPS bound to the primary adapter
   succeeded. VPN reconnection after failover remains unimplemented.
+
+## 2026-12-29 — Capture traffic after external VPN disconnect under lockdown
+
+- Captured all configured VirtualBox client NICs while the client VM was
+  running with the VPN Gate connection and Sentry firewall active, then
+  disconnected the profile through `vpncmd` and tested direct HTTPS bound to
+  `enp0s8`.
+- The guest retained the Sentry table. `ip -4 route get 1.1.1.1` selected the
+  underlay after the VPN routes disappeared, while the underlay-bound HTTPS
+  request timed out.
+- The NAT NIC PCAP contained 71 IPv4 packets, all to or from relay
+  `219.100.37.118`: 42 TCP and 29 UDP. There were no other IPv4 or DHCP
+  packets. The internal NIC capture showed ARP only, and the backup
+  NAT-network NIC had no traffic. This is one short capture around one
+  external disconnect, not a proof for every firewall state.
+- VirtualBox PCAP timestamps rendered near 1969 rather than the host's current
+  date, so they cannot be aligned directly with GUI log timestamps. Capture
+  files are in the host's ignored `~/softether-vm-captures/` directory.
