@@ -71,7 +71,9 @@ The safety dashboard's SoftEther Client card contains Start and Stop controls. T
 The Linux GUI preview uses Qt Linguist catalogs for app-authored interface
 text. Its Language menu offers system language, English, French, and Japanese,
 with the selected language stored in the per-user INI and applied on the next
-launch. The current Japanese catalog covers all extracted interface strings.
+launch. After a selection, the GUI offers **Restart now** or **Cancel**.
+Restart now closes and relaunches the GUI without stopping SoftEther Client or
+Sentry. The current Japanese catalog covers all extracted interface strings.
 French is a partial first pass and unfinished entries use the English source
 text. Server-provided values and raw protocol output remain as received. The
 catalog workflow is documented in

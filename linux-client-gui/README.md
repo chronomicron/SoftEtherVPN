@@ -39,7 +39,9 @@ come forward instead of opening another window and tray icon.
 
 The top **Language** menu selects the system language, English, French, or
 Japanese. The selection is saved in the per-user `settings.ini` file and takes
-effect after restarting the GUI. Editable Qt Linguist catalogs and translator
+effect after restarting the GUI. After changing it, choose **Restart now** to
+close and relaunch the GUI, or **Cancel** to apply the choice on a later
+restart. Editable Qt Linguist catalogs and translator
 instructions are in [`translations/`](translations/). `run_gui.sh` refreshes
 the `.ts` catalogs and compiles available translations before launch.
 

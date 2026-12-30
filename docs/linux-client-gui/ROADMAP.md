@@ -7,7 +7,7 @@ The installed Sentry privilege and lifecycle design is documented in [SENTRY_DES
 ## Current baseline
 
 - **Done:** PySide6 interface with persistent safety dashboard, country/server browser, search, sorting, saved favorites with latest-catalog and active-connection markers, per-favorite location labels and notes, server details, terminal-style activity log, and a custom RJ45-plug application/window icon.
-- **Done (translation infrastructure):** Qt Linguist `.ts` catalogs, the Language menu, and per-user INI persistence support system language, English, French, and Japanese. Japanese is complete for extracted source strings; French is partial and falls back to English for unfinished entries. A source review found calls in `main.py` that format strings before passing them to `tr()`, which prevents those app-authored messages from matching the catalogs at runtime. Fix these calls and add a translation smoke test before treating coverage as complete. Preserve raw server/protocol output and inserted diagnostic details in their original language. See [`translations/README.md`](../../linux-client-gui/translations/README.md) for contributor workflow.
+- **Done (translation infrastructure):** Qt Linguist `.ts` catalogs, the Language menu, and per-user INI persistence support system language, English, French, and Japanese. Japanese is complete for extracted source strings; French is partial and falls back to English for unfinished entries. App-authored messages translate templates before formatting, GUI-generated status labels are localized, and internal state comparisons use untranslated identifiers. The language prompt offers **Restart now** or **Cancel**. Restart now relaunches only the GUI. An AST regression test checks translation call order and a runtime test verifies a Japanese status message. Raw server/protocol output and inserted diagnostic details remain in their original language. See [`translations/README.md`](../../linux-client-gui/translations/README.md) for contributor workflow.
 - **Done:** per-user INI settings, catalog cache, favorites, and log under XDG config/data paths.
 - **Done:** VPN Gate CSV catalog refresh, plus HTML-page enrichment for SoftEther TCP port metadata.
 - **Done:** per-user Sentry monitor and versioned local socket protocol with heartbeat/status reporting.
@@ -56,14 +56,12 @@ The installed Sentry privilege and lifecycle design is documented in [SENTRY_DES
 
 ## Upcoming fixes and validation from the latest review
 
-1. **Repair translation lookup order.** Change app-authored calls from
-   `tr(template.format(...))` to `tr(template).format(...)`. Translate choice
-   words such as On/Off and start/stop separately when they appear in
-   user-facing strings. Add an AST regression check that rejects `.format()`
-   calls and f-strings passed directly to `tr()`, plus an offscreen test
-   proving a Japanese catalog changes a GUI-generated activity or status line.
-   Keep raw daemon/server details in
-   their original language when they are diagnostic data.
+1. **Done: repair translation lookup order and add restart choice.** App-owned
+   templates are translated before formatting, display-state labels are
+   translated separately, and translated strings do not participate in state
+   comparisons. The language prompt offers **Restart now** or **Cancel**.
+   AST and Japanese runtime-catalog tests cover the translation path. Raw
+   daemon/server details remain in their original language.
 2. **Done for the current validation round.** The final live reconnect test
    passed backup VPN reconnection, tunneled HTTPS, direct-backup blocking,
    primary-route restoration, firewall Release, and rollback-timer cleanup.

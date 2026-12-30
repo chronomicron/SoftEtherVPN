@@ -1,5 +1,21 @@
 # Linux Client GUI Fix Log
 
+## 2026-12-30 — Fix translated messages and add restart choice
+
+- Corrected app-authored messages that were formatted before Qt translation,
+  localized inserted status and action labels, and kept state comparisons on
+  stable untranslated values.
+- Added an AST regression check and a Japanese runtime-catalog test for a
+  GUI-generated status message.
+- Language changes now offer **Restart now** and **Cancel**. Restart now
+  closes and relaunches the GUI after releasing its single-instance lock. It
+  does not stop SoftEther Client or Sentry. The selection remains saved if the
+  user chooses Cancel.
+- Updated translation and user documentation. Validation passed with 391
+  pytest tests, 2 skips, 4 subtests, Ruff, mypy, and rebuilt French and
+  Japanese catalogs. Japanese has no unfinished catalog entries. French
+  remains a partial translation with English fallback.
+
 ## 2026-12-29 — Add Qt Linguist catalogs and persistent language selection
 
 - Added editable French and Japanese `.ts` catalogs and a build script that

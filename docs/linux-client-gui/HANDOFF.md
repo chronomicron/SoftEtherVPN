@@ -10,7 +10,9 @@ chronological record.
 
 - **Localization update:** the GUI now has Qt Linguist catalogs and a Language
   menu for system language, English, French, and Japanese. The selected value
-  persists in the per-user INI and is applied after restart. Japanese covers
+  persists in the per-user INI. The GUI offers **Restart now** or **Cancel**
+  after a language change. Restart now relaunches the GUI without stopping
+  SoftEther Client or Sentry. Japanese covers
   all extracted app-owned strings; French is partial and falls back to English
   for unfinished entries. The catalog contributor workflow is documented in
   [`translations/README.md`](../../linux-client-gui/translations/README.md).
