@@ -1304,3 +1304,22 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
 - This validates a VPN session over the backup IPv4 underlay with Sentry's
   firewall inactive. Firewall behavior on the backup link and recovery after
   losing both underlays remain untested.
+
+## 2026-12-29 — Test VPN failover with the Sentry firewall active
+
+- Added `test_firewall_backup_underlay.sh` with independent five-minute
+  rollback timers for restoring the primary NetworkManager connection and
+  removing only the Sentry firewall table. The test was run against a
+  connected VPN Gate session over `enp0s8` with Sentry's firewall active.
+- After `enp0s8` went down, the relay route moved to backup `enp0s9`. The
+  Sentry firewall table remained present, direct HTTPS bound to `enp0s9` was
+  blocked, and the VPN session was lost. Public traffic no longer used
+  `vpn_vpngate`. This confirms that the current interface-specific relay rule
+  does not allow a failover connection over the backup interface.
+- The primary connection returned, but an immediate route lookup still used
+  the backup path. After the user ran `ip -4 route flush cache`, the main
+  routing table showed the primary default route preferred again. The test
+  script now flushes this lookup cache before checking primary restoration.
+- The user explicitly released the firewall. `nft list tables` showed no
+  remaining Sentry table, and direct HTTPS bound to the primary adapter
+  succeeded. VPN reconnection after failover remains unimplemented.
