@@ -1450,5 +1450,8 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
 - Added a bounded `--wait-for-expiry` mode to test local address cleanup after
   injected T1 and T2 timeouts. The probe lets the 300-second server lease age
   out and checks that `DhcpLeaseLifecycle` removes its journaled address. This
-  mode has not yet been run live and does not represent observed wire packet
-  loss or the managed Sentry service loop.
+  mode passed live in the isolated VM lab. At the lease deadline, the probe
+  reported expiry and removed the journaled address. No DHCPRELEASE is sent
+  after expiry; the server lease expired naturally. The DHCP setting was
+  restored to 7200 seconds. The injected timeouts do not represent observed
+  wire packet loss or the managed Sentry service loop.

@@ -131,8 +131,11 @@ Do not use the two-hour default lab lease for this mode. Change only the
 isolated `IPV6LAB` hub's DHCP lease duration to 300 seconds for the test, then
 restore it to 7200 seconds afterward. Keep the lab VPN connected and Sentry's
 firewall inactive. These modes exercise the lifecycle code directly, not
-Sentry's service event loop or firewall. `--wait-for-expiry` has not yet been
-run live.
+Sentry's service event loop or firewall. The 300-second T1, T2/rebind, and
+expiry checks passed live in the lab. T2 intentionally simulated failed T1
+renewals before a real broadcast rebind. Expiry intentionally simulated failed
+renewals and rebind until local address cleanup at the lease deadline. These
+injected timeouts do not represent packet loss observed on the wire.
 
 To also test address application, add `--apply-address`:
 

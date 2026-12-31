@@ -49,10 +49,12 @@ chronological record.
   rebind at T2. The live rebind received an ACK after about 270 seconds, then
   released the lease and removed the journaled address. The server lease is
   restored to 7200 seconds. The remaining protection-matrix work includes
-  a live expiry run using the new bounded `--wait-for-expiry` mode,
-  firewall-manager interactions, and public IPv6-underlay behavior. The expiry
-  mode injects DHCP timeouts in the probe and checks local address cleanup at
-  the 300-second lease deadline; it has not been run live.
+  DHCP lease expiry passed with the bounded `--wait-for-expiry` mode. At the
+  300-second deadline, the lifecycle removed the journaled address. The server
+  lease is restored to 7200 seconds. The remaining protection-matrix work is
+  firewall-manager interactions and public IPv6-underlay behavior. The expiry
+  probe injects DHCP timeouts locally and does not exercise Sentry's service
+  event loop or firewall.
 - **VM boot caveat:** both Linux Mint guests showed RCU stall warnings while
   booting kernel `7.0.0-56-generic`, alongside systemd service timeouts. The
   server root filesystem needed one manual fsck repair and then mounted
