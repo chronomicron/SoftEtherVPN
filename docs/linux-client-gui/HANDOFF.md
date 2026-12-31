@@ -38,23 +38,16 @@ chronological record.
   received the timed T1 renewal ACK. The lease was restored to 7200 seconds.
   This exercised `DhcpLeaseLifecycle` directly on `vpn_lab6`; the lab profile
   does not run the Sentry service event loop, and the firewall was not part of
-  this test. T2/rebind and expiry remain outstanding.
-- **Next live validation:** the final firewall backup-reconnect round passed,
-  and the firewall work has been fast-forwarded into `codex/linux-client-gui`.
-  The remaining protection-matrix work is DHCP T2/rebind and lease expiry,
-  firewall-manager interactions, and direct IPv6 behavior on a lab underlay
-  that has public IPv6. Do not repeat the long public VPN Gate T1 wait. The
-  manual probe now has a bounded `--wait-for-t1` mode. A similarly bounded
-  `--wait-for-t2` mode now simulates failed T1 renewals and sends a real DHCP
-  rebind at T2. The live rebind received an ACK after about 270 seconds, then
-  released the lease and removed the journaled address. The server lease is
-  restored to 7200 seconds. The remaining protection-matrix work includes
-  DHCP lease expiry passed with the bounded `--wait-for-expiry` mode. At the
-  300-second deadline, the lifecycle removed the journaled address. The server
-  lease is restored to 7200 seconds. The remaining protection-matrix work is
-  firewall-manager interactions and public IPv6-underlay behavior. The expiry
-  probe injects DHCP timeouts locally and does not exercise Sentry's service
+  this test. Timed DHCP renewal, T2/rebind, and expiry have since passed in the
+  manual lifecycle probe. Those checks did not exercise the Sentry service
   event loop or firewall.
+- **Recent live validation:** firewall-on backup reconnect, DHCP T1/T2/expiry,
+  and active-UFW refusal have passed. The DHCP server lease is restored to
+  7200 seconds, UFW is disabled, and the Sentry firewall table is absent.
+  Remaining protection-matrix work includes active firewalld, Docker-created
+  firewall rules, and direct IPv6 behavior on an underlay with public IPv6.
+  The backup reconnect passed in the final round, though one earlier run failed
+  the delayed route-restoration check. Repeatability remains a follow-up.
 - **VM boot caveat:** both Linux Mint guests showed RCU stall warnings while
   booting kernel `7.0.0-56-generic`, alongside systemd service timeouts. The
   server root filesystem needed one manual fsck repair and then mounted
@@ -277,20 +270,16 @@ chronological record.
 
 ## Next work
 
-1. **DHCP T2/rebind and lease expiry:** T1 renewal passed with VPN route, DNS,
-   and firewall active. The current live script exits at the first renewal,
-   so extend it or add a focused phase before another long wait. Keep a
-   persistent report and sleep inhibition. Investigate the VM RCU stalls
-   before relying on a 50-to-60-minute guest run.
-2. **Firewall coexistence and IPv6 coverage:** preflight refusal passed with an
-   unrelated empty nftables table. Active UFW/firewalld, Docker-created rules,
-   and an underlay with working public IPv6 remain untested. Do not disable or
-   flush an existing firewall to run these tests.
-3. **Underlay failover:** VPN-over-backup passed with the Sentry firewall
-   inactive. With the firewall active, backup-link direct traffic stayed
-   blocked but the VPN session was lost because the relay exception remained
-   bound to the original interface. Automatic VPN reconnect and firewall
-   policy updates for a changed underlay remain unimplemented.
+1. **Remaining protection coverage:** test active firewalld and Docker-created
+   rules without disabling or flushing existing policy. Test direct IPv6 on a
+   lab underlay with working public IPv6. Active UFW refusal has passed with a
+   rollback timer, and DHCP T1/T2/expiry have passed in the manual lifecycle
+   probe. Installed-service lifecycle behavior remains unverified.
+2. **Underlay failover:** VPN-over-backup passed with and without the Sentry
+   firewall. During the final firewall-on run, the original session dropped,
+   direct backup traffic stayed blocked, a fresh VPN connected over backup,
+   and cleanup restored the primary route before Release. One earlier run
+   missed the delayed route-restoration check, so repeatability remains open.
 4. **Release preparation:** exclude VM Lab Debug and test-only route/DNS
    switches from packaged builds, review preflight portability, check the GUI
    layout, and package only after lifecycle failure/recovery behavior is

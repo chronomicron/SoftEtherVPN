@@ -1455,3 +1455,14 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
   after expiry; the server lease expired naturally. The DHCP setting was
   restored to 7200 seconds. The injected timeouts do not represent observed
   wire packet loss or the managed Sentry service loop.
+
+## 2026-12-30 — Validate active UFW refusal in the client VM
+
+- With VPN Gate connected, DHCP/routes/DNS active, and the Sentry firewall
+  released, the user armed a five-minute rollback that would disable UFW,
+  enabled UFW, then clicked Sentry Enable in the GUI.
+- Sentry refused with `Existing nftables tables were found; coexistence is
+  not validated.` The Sentry table remained absent. The user disabled UFW and
+  stopped the rollback timer. This validates fail-closed handling of the
+  active UFW ruleset without replacing or flushing it.
+- Firewalld, Docker-created rules, and public IPv6 behavior remain untested.
