@@ -87,16 +87,16 @@ The installed Sentry privilege and lifecycle design is documented in [SENTRY_DES
 6. **Finish the protection test matrix.** DHCP T1, T2/rebind, and local lease
    expiry passed using the bounded manual lifecycle probe. Active UFW refusal
    passed with rollback. Firewalld and Docker were inactive in the client VM.
-   Their active-manager tests need a suitable disposable environment. The VM
-   had an IPv6 default route, but a no-firewall `curl -6` baseline to
-   `api64.ipify.org:443` failed, so public IPv6 blocking remains untested.
-   Repeat that test only on an underlay with working public IPv6. Add
-   content-based start/end markers to captures because VirtualBox timestamps
-   have appeared near the Unix epoch. State exactly which interfaces,
-   destinations, and time windows each capture covers.
-7. **Prepare test tooling for release.** Group or index client-VM test scripts
-   with prerequisites, rollback behavior, expected observations, and report
-   locations. Keep lab-only and test-only controls out of release builds.
+   Their active-manager checks need a disposable environment with existing
+   policy, which must be left untouched. The VM had an IPv6 default route, but
+   the no-firewall public IPv6 HTTPS baseline failed, so IPv6 blocking remains
+   untested. Repeat only on an underlay with working public IPv6. The complete
+   current inventory, pass/fail scope, safe stopping conditions, and remaining
+   live checks are in [FIREWALL_TEST_PLAN.md](FIREWALL_TEST_PLAN.md).
+7. **Prepare test tooling for release.** The firewall test plan now indexes
+   prerequisites, rollback behavior, expected observations, and remaining
+   environment needs. Keep lab-only and test-only controls out of release
+   builds.
 
 ## Next: harden the connected-state firewall one change at a time
 
@@ -113,7 +113,8 @@ next. Do not test the experimental firewall on the daily-use host.
    routing and DNS. Release removed the table. The built-in DHCP client uses
    `AF_PACKET`; the successful reconnect is the live check that acquisition
    still works with this rule set. A later timed T1 renewal also passed with
-   the table active. T2/rebind and expiry remain outstanding.
+   the table active. Manual T2/rebind and lease-expiry probes have since
+   passed, though they do not exercise the installed Sentry event loop.
 2. **Defer relay UDP narrowing.** Client-VM captures observed UDP acceleration
    to relay ports `40003` and `40001` across separate sessions, so a single
    observed port cannot be hard-coded. In a rollback-protected test, dropping

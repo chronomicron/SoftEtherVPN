@@ -43,13 +43,18 @@ chronological record.
   event loop or firewall.
 - **Recent live validation:** firewall-on backup reconnect, DHCP T1/T2/expiry,
   and active-UFW refusal have passed. The DHCP server lease is restored to
-  7200 seconds, UFW is disabled, and the Sentry firewall table is absent.
-  Firewalld and Docker services are inactive in the client VM. It has an IPv6
-  default route, but a no-firewall IPv6 HTTPS probe failed, so there is no
-  public IPv6 baseline to test against Sentry. Those checks require a suitable
-  disposable environment.
+  7200 seconds. The subsequent read-only inventory found UFW active and
+  enabled, the Sentry table absent, and the VPN disconnected. Leave that UFW
+  state untouched. Firewalld and Docker services are inactive in the client VM.
+  It has an IPv6 default route, but its no-firewall HTTPS probe failed, so
+  there is no public IPv6 baseline to test against Sentry. Those checks need a
+  suitable disposable environment.
   The backup reconnect passed in the final round, though one earlier run failed
   the delayed route-restoration check. Repeatability remains a follow-up.
+  The current remaining firewall cases and exact prerequisites are indexed in
+  [`FIREWALL_TEST_PLAN.md`](FIREWALL_TEST_PLAN.md). The next useful action is
+  a suitable environment for active firewalld/Docker or public IPv6 checks,
+  not another full backup-reconnect run.
 - **VM boot caveat:** both Linux Mint guests showed RCU stall warnings while
   booting kernel `7.0.0-56-generic`, alongside systemd service timeouts. The
   server root filesystem needed one manual fsck repair and then mounted
@@ -235,8 +240,9 @@ chronological record.
   protected.
 - Immediate renewal REQUEST/ACK and DHCPRELEASE have succeeded live on two
   relays. A timed T1 renewal preserved the active route, DNS, and firewall in
-  the client VM. T2/rebind, lease expiry, unclean Sentry exit, and full
-  target-distribution sandbox behavior remain unverified. One live
+  the client VM. Manual T2/rebind and local lease-expiry probes passed in the
+  isolated lab. Unclean Sentry exit and full target-distribution sandbox
+  behavior remain unverified. One live
   managed-service run acquired and applied a DHCP address under the current
   unit.
 - Route/DNS selection and public IPv4 egress were live-checked on one host.
@@ -256,8 +262,9 @@ chronological record.
   DNS, and public egress worked. With the table active, disconnect/reconnect
   to relay `219.100.37.118` acquired a new `10.240.222.78/16` lease and
   restored routes and DNS. Release removed the table. One timed T1 DHCP renewal
-  while the firewall was active preserved route/DNS/firewall status. T2/rebind,
-  lease expiry, and inbound traffic remain to be tested. The broad relay UDP
+  while the firewall was active preserved route/DNS/firewall status. Manual
+  T2/rebind and expiry probes have since passed, but did not exercise the
+  installed Sentry event loop with the firewall active. The broad relay UDP
   acceleration allowance is unchanged.
 - On 2026-12-28, the user captured the full live nftables ruleset while the
   VPN and Sentry firewall were active. It contained only the owned Sentry
@@ -272,11 +279,11 @@ chronological record.
 
 ## Next work
 
-1. **Remaining protection coverage:** test active firewalld and Docker-created
-   rules without disabling or flushing existing policy. Test direct IPv6 on a
-   lab underlay with working public IPv6. Active UFW refusal has passed with a
-   rollback timer, and DHCP T1/T2/expiry have passed in the manual lifecycle
-   probe. Installed-service lifecycle behavior remains unverified.
+1. **Remaining protection coverage:** follow
+   [`FIREWALL_TEST_PLAN.md`](FIREWALL_TEST_PLAN.md). Active firewalld and
+   Docker-created policy need a disposable environment, and IPv6 blocking needs
+   working public IPv6 before enabling the firewall. Leave existing policy
+   untouched. Installed-service DHCP lifecycle behavior remains unverified.
 2. **Underlay failover:** VPN-over-backup passed with and without the Sentry
    firewall. During the final firewall-on run, the original session dropped,
    direct backup traffic stayed blocked, a fresh VPN connected over backup,
