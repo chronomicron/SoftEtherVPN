@@ -74,10 +74,9 @@ The installed Sentry privilege and lifecycle design is documented in [SENTRY_DES
    the VPN over backup while the firewall remained active. The future UI prompt
    should offer that recovery path, verify the session and network state before
    reporting success, and leave protection active if dismissed.
-4. **Stabilize the single-instance test.** Replace the one-shot
-   `processEvents()` assertion in `test_single_instance` with a bounded wait
-   for the activation signal. Repeat it in the configured CI/offscreen
-   environment.
+4. **Done: stabilize the single-instance test.** The test waits up to one
+   second for the primary instance's activation signal instead of pumping the
+   event loop once and assuming the socket event has arrived.
 5. **Choose and document the SoftEther client pair before packaging.** The
    installed Stable 4.44 client did not expose `DISABLEUDP` in
    `AccountDetailSet`, and a separately built Developer 5.02 `vpncmd` could
@@ -167,8 +166,7 @@ next. Do not test the experimental firewall on the daily-use host.
    lab underlay can actually route it.
 6. **Prepare for product boundaries.** Keep VM Lab Debug and route/DNS test
    switches out of packaged builds. Make firewall preflight behavior clear
-   when optional inspection tools are absent. The single-instance test fix is
-   tracked above.
+   when optional inspection tools are absent.
 7. **Refactor after policy behavior settles.** Split firewall control and
    fixed lab actions from the growing monitor module, with protocol and
    lifecycle tests for each. Packaging and lock-before-connect work follow

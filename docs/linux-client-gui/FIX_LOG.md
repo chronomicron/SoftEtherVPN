@@ -16,6 +16,14 @@
   Japanese catalogs. Japanese has no unfinished catalog entries. French
   remains a partial translation with English fallback.
 
+## 2026-12-30 — Make the single-instance activation test deterministic
+
+- Replaced the one-shot Qt event processing assertion with a bounded
+  `QSignalSpy` wait for the activation message. This allows the local socket
+  delivery to complete before checking the signal count.
+- Validation is included in the GUI test suite; restricted environments may
+  still skip local-socket tests when socket binding is unavailable.
+
 ## 2026-12-29 — Add Qt Linguist catalogs and persistent language selection
 
 - Added editable French and Japanese `.ts` catalogs and a build script that

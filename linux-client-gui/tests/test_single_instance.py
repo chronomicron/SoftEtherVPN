@@ -2,17 +2,18 @@ from __future__ import annotations
 
 import pytest
 from PySide6.QtCore import QCoreApplication
+from PySide6.QtTest import QSignalSpy
 
 from single_instance import SingleInstanceGuard
 
 
 def test_second_instance_requests_activation_from_primary(tmp_path):
     app = QCoreApplication.instance() or QCoreApplication([])
+    assert app is not None
     application_name = "SoftEtherGuiTest"
     primary = SingleInstanceGuard(application_name, tmp_path)
     secondary = SingleInstanceGuard(application_name, tmp_path)
-    activations = []
-    primary.activate_requested.connect(lambda: activations.append(True))
+    activation_spy = QSignalSpy(primary.activate_requested)
 
     try:
         try:
@@ -22,8 +23,9 @@ def test_second_instance_requests_activation_from_primary(tmp_path):
                 pytest.skip("This sandbox does not permit local GUI activation sockets.")
             raise
         assert secondary.start() is False
-        app.processEvents()
-        assert activations == [True]
+        if activation_spy.count() == 0:
+            assert activation_spy.wait(1000), "Primary GUI did not receive activation request."
+        assert activation_spy.count() == 1
     finally:
         secondary.close()
         primary.close()
