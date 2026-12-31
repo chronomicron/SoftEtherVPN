@@ -178,6 +178,127 @@ def test_renew_once_mode_renews_before_releasing(monkeypatch, capsys):
     assert "DHCPRELEASE sent successfully" in output
 
 
+@pytest.mark.parametrize(
+    ("expected_event", "wait_seconds", "event_label"),
+    [
+        (probe.LifecycleEvent.RENEWED, 150, "T1 renewal"),
+        (probe.LifecycleEvent.REBOUND, 262, "T2 rebind"),
+        (probe.LifecycleEvent.EXPIRED, 300, "lease expiry"),
+    ],
+)
+def test_timed_lifecycle_mode_waits_for_target_and_stops(
+    monkeypatch, capsys, expected_event, wait_seconds, event_label
+):
+    events = []
+    grant = SimpleNamespace(
+        lease=SimpleNamespace(
+            address=ipaddress.IPv4Interface("192.168.30.10/24"),
+            lifetime_seconds=300,
+        )
+    )
+
+    class StubClient:
+        def inspect_offer(self, relay):
+            events.append(("offer", relay))
+            return grant
+
+    class StubLifecycle:
+        def __init__(self, _client, _manager, interface, relay):
+            events.append(("init", interface, relay))
+            self.active_grant = grant
+
+        def start(self):
+            events.append("start")
+            return SimpleNamespace(detail="Lease acquired for 300 seconds.")
+
+        def seconds_until_action(self):
+            return 0
+
+        def poll(self):
+            events.append("poll")
+            if expected_event is probe.LifecycleEvent.EXPIRED:
+                self.active_grant = None
+            return SimpleNamespace(event=expected_event, detail=f"Lease {event_label}.")
+
+        def stop(self):
+            events.append("stop")
+            self.active_grant = None
+            return True
+
+    monkeypatch.setattr(probe, "DhcpLeaseLifecycle", StubLifecycle)
+    probe._wait_for_lifecycle_event(
+        StubClient(),
+        "vpn_lab6",
+        "192.168.77.1",
+        object(),
+        maximum_lifetime=600,
+        expected_event=expected_event,
+    )
+
+    output = capsys.readouterr().out
+    expected_events = [
+        ("offer", "192.168.77.1"),
+        ("init", "vpn_lab6", "192.168.77.1"),
+        "start",
+        "poll",
+    ]
+    if expected_event is not probe.LifecycleEvent.EXPIRED:
+        expected_events.append("stop")
+    assert events == expected_events
+    assert f"Waiting for {event_label}, about {wait_seconds} seconds" in output
+    if expected_event is probe.LifecycleEvent.EXPIRED:
+        assert "PASS lease expired and journaled address was removed" in output
+    else:
+        assert f"PASS {event_label} ACK received" in output
+        assert "PASS DHCP lease released and journaled address removed" in output
+
+
+def test_timed_t1_mode_refuses_long_offer_before_acquiring():
+    grant = SimpleNamespace(lease=SimpleNamespace(lifetime_seconds=7200))
+
+    class StubClient:
+        def inspect_offer(self, _relay):
+            return grant
+
+    with pytest.raises(probe.DhcpClientError, match="Refusing to wait"):
+        probe._wait_for_lifecycle_event(
+            StubClient(),
+            "vpn_lab6",
+            "192.168.77.1",
+            object(),
+            maximum_lifetime=600,
+            expected_event=probe.LifecycleEvent.RENEWED,
+        )
+
+
+def test_force_rebind_client_times_out_t1_and_delegates_real_rebind():
+    events = []
+
+    class StubClient:
+        def rebind(self, grant, relay):
+            events.append(("rebind", grant, relay))
+            return grant
+
+    wrapped = probe._ForceRebindClient(StubClient())
+    grant = object()
+    with pytest.raises(probe.DhcpClientError, match="Intentional test timeout"):
+        wrapped.renew(grant, "192.168.77.1")
+    assert wrapped.rebind(grant, "192.168.77.1") is grant
+    assert events == [("rebind", grant, "192.168.77.1")]
+
+
+def test_force_expiry_client_times_out_renewal_and_rebind():
+    class StubClient:
+        pass
+
+    wrapped = probe._ForceExpiryClient(StubClient())
+    grant = object()
+    with pytest.raises(probe.DhcpClientError, match="until lease expiry"):
+        wrapped.renew(grant, "192.168.77.1")
+    with pytest.raises(probe.DhcpClientError, match="until lease expiry"):
+        wrapped.rebind(grant, "192.168.77.1")
+
+
 def test_apply_address_mode_applies_and_removes_only_after_full_exchange(monkeypatch, capsys, tmp_path):
     events = []
     grant = SimpleNamespace(

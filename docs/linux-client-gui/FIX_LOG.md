@@ -1418,3 +1418,37 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
   needed one manual fsck repair. It subsequently booted read/write, with
   adequate free space and no current I/O errors. Its previous journal records
   a power-off request but not completion. The cause remains unknown.
+
+## 2026-12-30 — Add bounded live DHCP T1 probe for the isolated lab
+
+- Added `--wait-for-t1` to the existing manual DHCP transport probe. It first
+  checks the offered lease duration and refuses a lease longer than 600 seconds
+  by default. It then uses `DhcpLeaseLifecycle` to apply the validated address,
+  wait for T1, verify renewal, and release the lease and exact address journal.
+  It does not configure routes or DNS and does not run through the Sentry
+  service event loop or firewall.
+- In the two-VM lab, SecureNAT had to be enabled on `IPV6LAB`; its DHCP pool
+  offered `192.168.30.10/24` with server ID `192.168.30.1`. The first renewal
+  probe without applying the address timed out. Repeating with
+  `--apply-address` confirmed acquire, address application, immediate renewal,
+  DHCPRELEASE, and address removal.
+- The isolated hub lease was temporarily changed from 7200 to 300 seconds.
+  The new timed probe observed T1 at about 150 seconds and received a renewal
+  ACK for `192.168.30.10/24`. The lease setting was restored to 7200 seconds.
+  This verifies the lifecycle code's timed T1 behavior against the lab DHCP
+  server. T2/rebind, expiry, managed Sentry service-loop behavior, and firewall
+  interaction remain unverified.
+- Verification after the probe change: 398 tests passed, 2 skipped, and 4
+  subtests passed. Ruff, mypy, and `git diff --check` passed.
+- Added and live-ran a bounded `--wait-for-t2` mode in that same probe. It
+  intentionally returns timeouts for T1 renewal attempts, then performs a real
+  broadcast DHCP rebind at T2 and verifies the ACK. With the 300-second lab
+  lease, the first rebind attempt occurred around 270 seconds. It released the
+  lease and removed the journaled address; the lab DHCP lease was restored to
+  7200 seconds. This exercises the lifecycle code directly rather than the
+  Sentry service event loop; injected T1 timeouts are not wire packet loss.
+- Added a bounded `--wait-for-expiry` mode to test local address cleanup after
+  injected T1 and T2 timeouts. The probe lets the 300-second server lease age
+  out and checks that `DhcpLeaseLifecycle` removes its journaled address. This
+  mode has not yet been run live and does not represent observed wire packet
+  loss or the managed Sentry service loop.

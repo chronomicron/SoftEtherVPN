@@ -31,12 +31,28 @@ chronological record.
   and the NAT capture had no packets to `1.1.1.1:443`. GUI Release succeeded
   and the client rollback timer was stopped. These observations cover one
   IPv4 target and one test window, not all egress or IPv6 behavior.
+- **DHCP lab T1 validation (2026-12-30):** enabled SecureNAT on the isolated
+  `IPV6LAB` hub and confirmed a live lease acquire, address apply, immediate
+  renewal, release, and cleanup. With the isolated hub lease temporarily set
+  to 300 seconds, the manual lifecycle probe waited about 150 seconds and
+  received the timed T1 renewal ACK. The lease was restored to 7200 seconds.
+  This exercised `DhcpLeaseLifecycle` directly on `vpn_lab6`; the lab profile
+  does not run the Sentry service event loop, and the firewall was not part of
+  this test. T2/rebind and expiry remain outstanding.
 - **Next live validation:** the final firewall backup-reconnect round passed,
   and the firewall work has been fast-forwarded into `codex/linux-client-gui`.
   The remaining protection-matrix work is DHCP T2/rebind and lease expiry,
   firewall-manager interactions, and direct IPv6 behavior on a lab underlay
-  that has public IPv6. Do not repeat the long public VPN Gate T1 wait for T2
-  or expiry. Use a controlled lease and a bounded, rollback-protected lab test.
+  that has public IPv6. Do not repeat the long public VPN Gate T1 wait. The
+  manual probe now has a bounded `--wait-for-t1` mode. A similarly bounded
+  `--wait-for-t2` mode now simulates failed T1 renewals and sends a real DHCP
+  rebind at T2. The live rebind received an ACK after about 270 seconds, then
+  released the lease and removed the journaled address. The server lease is
+  restored to 7200 seconds. The remaining protection-matrix work includes
+  a live expiry run using the new bounded `--wait-for-expiry` mode,
+  firewall-manager interactions, and public IPv6-underlay behavior. The expiry
+  mode injects DHCP timeouts in the probe and checks local address cleanup at
+  the 300-second lease deadline; it has not been run live.
 - **VM boot caveat:** both Linux Mint guests showed RCU stall warnings while
   booting kernel `7.0.0-56-generic`, alongside systemd service timeouts. The
   server root filesystem needed one manual fsck repair and then mounted

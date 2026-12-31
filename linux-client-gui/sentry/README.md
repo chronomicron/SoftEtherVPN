@@ -86,6 +86,54 @@ sudo .venv/bin/python -m sentry.manual_dhcp_transport_probe \
   --acquire-release --renew-once
 ```
 
+For a bounded live T1 check on a controlled lab hub, use
+`--wait-for-t1 --apply-address` with a lease of 600 seconds or less. The probe
+checks an offer first and refuses a longer lease before applying an address.
+It then uses `DhcpLeaseLifecycle` to acquire and apply the lease, waits for the
+real T1 deadline, verifies a renewal ACK, and releases the lease and exact
+journaled address. It does not configure routes or DNS. This exercises the
+lease lifecycle code directly, not Sentry's service event loop or the firewall.
+On a 300-second lab lease, T1 is about 150 seconds.
+
+```bash
+sudo .venv/bin/python -m sentry.manual_dhcp_transport_probe \
+  --interface vpn_lab6 --relay 192.168.77.1 \
+  --acquire-release --apply-address --wait-for-t1
+```
+
+To exercise T2, use `--wait-for-t2` with the same short lab lease. This mode
+deliberately simulates timed-out T1 renewals inside the probe, then sends a
+real broadcast DHCP rebind at T2 and checks the ACK. On a 300-second lease,
+the lifecycle reaches T2 at about 262 seconds and may retry until about 270
+seconds before the next scheduled attempt. It then releases the lease and
+removes the exact journaled address. The simulated T1 timeouts do not represent
+packet loss on the wire.
+
+```bash
+sudo .venv/bin/python -m sentry.manual_dhcp_transport_probe \
+  --interface vpn_lab6 --relay 192.168.77.1 \
+  --acquire-release --apply-address --wait-for-t2
+```
+
+For local expiry cleanup, `--wait-for-expiry` intentionally withholds renewal
+and rebind results in the probe until the short lease expires. The lifecycle
+must remove its journaled adapter address at expiry. The server lease also
+expires naturally; the test does not send DHCPRELEASE after expiry. On a
+300-second lease, this takes about five minutes.
+
+```bash
+sudo .venv/bin/python -m sentry.manual_dhcp_transport_probe \
+  --interface vpn_lab6 --relay 192.168.77.1 \
+  --acquire-release --apply-address --wait-for-expiry
+```
+
+Do not use the two-hour default lab lease for this mode. Change only the
+isolated `IPV6LAB` hub's DHCP lease duration to 300 seconds for the test, then
+restore it to 7200 seconds afterward. Keep the lab VPN connected and Sentry's
+firewall inactive. These modes exercise the lifecycle code directly, not
+Sentry's service event loop or firewall. `--wait-for-expiry` has not yet been
+run live.
+
 To also test address application, add `--apply-address`:
 
 ```bash
