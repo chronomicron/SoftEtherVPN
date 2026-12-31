@@ -32,6 +32,12 @@ def _run_checked(
 ) -> subprocess.CompletedProcess[str]:
     try:
         result = runner(argv)
+    except FileNotFoundError as exc:
+        command = argv[0] if argv else "required inspection command"
+        raise FirewallPreflightError(
+            f"Could not inspect {label}: required tool {command!r} is not installed; "
+            "firewall activation was refused."
+        ) from exc
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise FirewallPreflightError(f"Could not inspect {label}: {exc}") from exc
     if not isinstance(result.returncode, int) or not isinstance(result.stdout, str):

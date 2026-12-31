@@ -24,6 +24,13 @@
 - Validation is included in the GUI test suite; restricted environments may
   still skip local-socket tests when socket binding is unavailable.
 
+## 2026-12-30 — Explain missing firewall preflight tools
+
+- If a required inspection command such as `nft`, `ufw`, `systemctl`, or an
+  iptables save tool is missing, preflight now names the unavailable tool and
+  clearly says firewall activation was refused. It still fails closed.
+- Added coverage for each required inspection command when absent.
+
 ## 2026-12-29 — Add Qt Linguist catalogs and persistent language selection
 
 - Added editable French and Japanese `.ts` catalogs and a build script that

@@ -164,9 +164,10 @@ next. Do not test the experimental firewall on the daily-use host.
    showed relay traffic on both NAT underlays with no direct probe packets.
    Keep future captures scoped to each scenario, including IPv6 only when the
    lab underlay can actually route it.
-6. **Prepare for product boundaries.** Keep VM Lab Debug and route/DNS test
-   switches out of packaged builds. Make firewall preflight behavior clear
-   when optional inspection tools are absent.
+6. **Partially done: prepare for product boundaries.** Missing firewall
+   inspection executables now produce an explicit fail-closed message, with
+   tests for each required command. Keep VM Lab Debug and route/DNS test
+   switches out of packaged builds.
 7. **Refactor after policy behavior settles.** Split firewall control and
    fixed lab actions from the growing monitor module, with protocol and
    lifecycle tests for each. Packaging and lock-before-connect work follow

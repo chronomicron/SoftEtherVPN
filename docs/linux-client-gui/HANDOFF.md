@@ -31,6 +31,12 @@ chronological record.
   and the NAT capture had no packets to `1.1.1.1:443`. GUI Release succeeded
   and the client rollback timer was stopped. These observations cover one
   IPv4 target and one test window, not all egress or IPv6 behavior.
+- **Next live validation:** the final firewall backup-reconnect round passed,
+  and the firewall work has been fast-forwarded into `codex/linux-client-gui`.
+  The remaining protection-matrix work is DHCP T2/rebind and lease expiry,
+  firewall-manager interactions, and direct IPv6 behavior on a lab underlay
+  that has public IPv6. Do not repeat the long public VPN Gate T1 wait for T2
+  or expiry. Use a controlled lease and a bounded, rollback-protected lab test.
 - **VM boot caveat:** both Linux Mint guests showed RCU stall warnings while
   booting kernel `7.0.0-56-generic`, alongside systemd service timeouts. The
   server root filesystem needed one manual fsck repair and then mounted

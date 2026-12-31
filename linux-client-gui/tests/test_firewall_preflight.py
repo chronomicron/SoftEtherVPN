@@ -107,3 +107,29 @@ def test_inspection_command_failure_fails_closed():
 
     with pytest.raises(FirewallPreflightError, match="permission denied"):
         inspect_firewall_state(runner=make_runner(outputs))
+
+
+@pytest.mark.parametrize(
+    ("missing_command", "label"),
+    [
+        (("/usr/sbin/nft", "list", "tables"), "nftables"),
+        (("/usr/sbin/ufw", "status"), "UFW"),
+        (("/usr/bin/systemctl", "show", "--property=LoadState", "--property=ActiveState", "--value", "firewalld.service"), "firewalld"),
+        (("/usr/sbin/iptables-save",), "IPv4 iptables"),
+        (("/usr/sbin/ip6tables-save",), "IPv6 iptables"),
+    ],
+)
+def test_missing_firewall_inspection_tool_fails_closed(missing_command, label):
+    outputs = clean_state()
+
+    def runner(argv):
+        if tuple(argv) == missing_command:
+            raise FileNotFoundError(2, "No such file or directory", argv[0])
+        value = outputs[tuple(argv)]
+        return subprocess.CompletedProcess(argv, 0, value, "")
+
+    with pytest.raises(
+        FirewallPreflightError,
+        match=f"Could not inspect {label}: required tool .* is not installed; firewall activation was refused",
+    ):
+        inspect_firewall_state(runner=runner)
