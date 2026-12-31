@@ -58,6 +58,19 @@ class ConnectionPromptTests(unittest.TestCase):
 
         self.assertFalse(accepted)
 
+    def test_permission_recovery_offers_a_clean_restart_and_group_guidance(self):
+        dialog = MagicMock()
+        restart_button = object()
+        dialog.addButton.side_effect = [restart_button, object()]
+        dialog.clickedButton.return_value = restart_button
+
+        with patch("widgets.connection_prompts.QMessageBox", return_value=dialog):
+            restart = ConnectionPrompts(None).confirm_restart_after_permission_error()
+
+        self.assertTrue(restart)
+        self.assertIn("sign out", dialog.setInformativeText.call_args.args[0].lower())
+        self.assertEqual(dialog.setDefaultButton.call_args.args, (restart_button,))
+
 
 if __name__ == "__main__":
     unittest.main()

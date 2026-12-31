@@ -50,9 +50,10 @@ class ConnectionPrompts(QObject):
             self._parent,
             self.tr("Enable connected-state firewall?"),
             self.tr(
-                "This changes firewall rules for the whole computer and can block traffic for "
-                "every user and service. It is enabled only for the current connected state. "
-                "Boot-time behavior is not managed or verified."
+                "Sentry adds its own firewall table and leaves other firewall tables and rules "
+                "unchanged. Existing rules can still block traffic. Sentry blocks forwarded "
+                "traffic for the whole computer, including virtual machines and containers. "
+                "It is enabled only for the current connected state. Boot-time behavior is not managed."
             ),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
@@ -77,13 +78,40 @@ class ConnectionPrompts(QObject):
             self._parent,
             self.tr("Repair Sentry firewall?"),
             self.tr(
-                "Sentry will reapply its saved connected-state policy only if the active VPN "
-                "path still matches. Other firewall tables are not changed."
+                "Sentry will check for tables carrying its exact SoftEtherVPN-GUI owner label. "
+                "It can remove all orphaned tables with that label, leave unrelated rules untouched, "
+                "and apply a fresh policy after verifying the VPN path. Forwarded traffic can be "
+                "blocked for virtual machines and containers."
             ),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
         )
         return answer == QMessageBox.StandardButton.Yes
+
+    def choose_after_vpn_loss_with_firewall(self) -> str:
+        """Offer recovery or release while defaulting dismissal to protection."""
+        prompt = QMessageBox(self._parent)
+        prompt.setIcon(QMessageBox.Icon.Warning)
+        prompt.setWindowTitle(self.tr("VPN connection lost"))
+        prompt.setText(
+            self.tr(
+                "The VPN disconnected while the Sentry firewall is active. Direct traffic remains blocked, which may explain the loss of network access."
+            )
+        )
+        prompt.setInformativeText(
+            self.tr("Reconnect the VPN, release the Sentry firewall, or keep the firewall active.")
+        )
+        reconnect = prompt.addButton(self.tr("Reconnect VPN"), QMessageBox.ButtonRole.AcceptRole)
+        release = prompt.addButton(self.tr("Release firewall"), QMessageBox.ButtonRole.DestructiveRole)
+        keep = prompt.addButton(self.tr("Keep firewall active"), QMessageBox.ButtonRole.RejectRole)
+        prompt.setDefaultButton(keep)
+        prompt.exec()
+        clicked = prompt.clickedButton()
+        if clicked is reconnect:
+            return "reconnect"
+        if clicked is release:
+            return "release"
+        return "keep"
 
     def review_certificate(
         self, server: Server, result: dict[str, object]
@@ -186,6 +214,26 @@ class ConnectionPrompts(QObject):
             self.tr("VPN connection failed"),
             f"{message}\n\n{details}".strip(),
         )
+
+    def confirm_restart_after_permission_error(self) -> bool:
+        prompt = QMessageBox(self._parent)
+        prompt.setIcon(QMessageBox.Icon.Warning)
+        prompt.setWindowTitle(self.tr("Sentry permission denied"))
+        prompt.setText(
+            self.tr(
+                "The GUI process cannot access Sentry's local control socket. A clean GUI restart can clear a stale GUI instance."
+            )
+        )
+        prompt.setInformativeText(
+            self.tr(
+                "If access is still denied after restarting, sign out of Linux and sign back in so the desktop session reloads the softether-sentry group membership."
+            )
+        )
+        restart = prompt.addButton(self.tr("Restart GUI"), QMessageBox.ButtonRole.AcceptRole)
+        prompt.addButton(self.tr("Keep open"), QMessageBox.ButtonRole.RejectRole)
+        prompt.setDefaultButton(restart)
+        prompt.exec()
+        return prompt.clickedButton() is restart
 
     def show_sentry_unavailable(self, message: str) -> None:
         QMessageBox.warning(self._parent, self.tr("Could not contact Sentry"), message)

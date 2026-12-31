@@ -10,6 +10,19 @@ selected_tab=0
 [logging]
 debug_enabled=false
 
+[firewall]
+; When true, enable Sentry's connected-state firewall after VPN, DHCP, IPv4 routes, and DNS are verified.
+; This does not provide boot-time lockdown or IPv6 VPN routing.
+auto_enable_after_connect=false
+
+[connection]
+; The GUI stores the last connected VPN Gate server here for the Reconnect action.
+last_server_ip=
+last_server_hostname=
+last_server_port=0
+last_server_country=
+last_server_country_code=
+
 [ui]
 ; system, en, fr, or ja. Restart the GUI after changing the language.
 language=system

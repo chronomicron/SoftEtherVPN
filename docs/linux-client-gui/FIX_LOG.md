@@ -1477,3 +1477,49 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
   meaningful IPv6 leak/block comparison. Firewalld and Docker services were
   also inactive. Their coexistence checks need a VM where those managers are
   installed and can be safely enabled for a bounded test.
+# 2026-12-31 — Add additive firewall coexistence and owner-labeled repair
+
+- Changed the Sentry ownership comment to key/value fields identifying the
+  `SoftEtherVPN-GUI` project, the Sentry component, and a random instance ID.
+  Existing journal-backed labels and the earlier Sentry comment remain
+  recognized for compatibility.
+- The firewall preflight no longer rejects unrelated nftables tables or
+  iptables rules. It inspects those layers and leaves them untouched. Active
+  UFW and firewalld remain refused. An existing unjournaled table at the
+  reserved `inet softether_sentry` name is still refused.
+- Repair now supports fresh apply after a preflight failure, restoration of a
+  journaled missing table, and removal of all orphaned `inet` tables carrying
+  the exact project owner label before one verified apply. It does not remove
+  unmarked tables.
+- The confirmation explains that forwarded traffic may be blocked for VMs and
+  containers. Automated firewall, manager, and dashboard checks pass. A live
+  VM coexistence retest remains necessary before claiming compatibility.
+
+## 2026-12-31 — Repair managed Sentry socket group ownership
+
+- The launcher now checks the effective systemd service group and runtime
+  directory group before starting the GUI.
+- If either is wrong, it offers to install a narrowly scoped systemd drop-in
+  setting `Group=softether-sentry`, reload systemd, and restart Sentry. The
+  service then creates the runtime directory and control socket for the group
+  the GUI is authorized to use.
+- Added a unit test for the required group override. This addresses the
+  observed `root:root` runtime directory after the source update. Live
+  confirmation is still pending.
+
+## 2026-12-31 — Remove unsupported Sentry ownership changes
+
+- The service journal identified the real startup failure. The hardened unit
+  does not grant `CAP_CHOWN`, but Sentry startup called `os.chown` on its
+  systemd-managed state directory, causing repeated service failures before
+  socket creation.
+- Removed those calls. Sentry now verifies the runtime directory's group and
+  the socket's owner/group, while systemd creates them with the configured
+  group. The state directory remains systemd-owned.
+- Added a three-start-per-minute systemd limit and made the launcher clear a
+  stale failed-start limit before one authorized restart. The protocol marker
+  advances to 22 so the launcher installs the corrected service code.
+- The next run confirmed the socket directory and socket permissions were
+  correct, but the launcher's first API check raced Sentry's socket creation.
+  The launcher now retries readiness for up to ten seconds before presenting
+  service diagnostics.

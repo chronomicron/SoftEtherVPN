@@ -45,10 +45,10 @@ def test_all_known_firewall_layers_clear_returns_preflight_result():
     result = inspect_firewall_state(runner=runner)
 
     assert result.checks == (
-        "nftables empty",
+        "unrelated nftables tables preserved",
         "UFW inactive",
         "firewalld inactive",
-        "iptables rules empty",
+        "iptables state inspected and preserved",
     )
     assert len(runner.calls) == 5
 
@@ -56,7 +56,6 @@ def test_all_known_firewall_layers_clear_returns_preflight_result():
 @pytest.mark.parametrize(
     ("command", "output", "message"),
     [
-        (("/usr/sbin/nft", "list", "tables"), "table inet filter\n", "nftables tables"),
         (("/usr/sbin/ufw", "status"), "Status: active\n", "UFW is active"),
         (
             (
@@ -73,12 +72,12 @@ def test_all_known_firewall_layers_clear_returns_preflight_result():
         (
             ("/usr/sbin/iptables-save",),
             "*filter\n:INPUT ACCEPT [0:0]\n-A INPUT -j DROP\nCOMMIT\n",
-            "Existing IPv4 iptables firewall rules",
+            "iptables state inspected and preserved",
         ),
         (
             ("/usr/sbin/ip6tables-save",),
             "*filter\n:INPUT DROP [0:0]\nCOMMIT\n",
-            "Existing IPv6 iptables firewall policy",
+            "iptables state inspected and preserved",
         ),
     ],
 )
@@ -87,8 +86,31 @@ def test_existing_firewall_state_refuses_preflight(command, output, message):
     outputs[command] = output
     runner = make_runner(outputs)
 
-    with pytest.raises(FirewallPreflightError, match=message):
-        inspect_firewall_state(runner=runner)
+    if command in {("/usr/sbin/iptables-save",), ("/usr/sbin/ip6tables-save",)}:
+        result = inspect_firewall_state(runner=runner)
+        assert message in result.checks
+    else:
+        with pytest.raises(FirewallPreflightError, match=message):
+            inspect_firewall_state(runner=runner)
+
+
+def test_unrelated_nftables_tables_are_preserved_and_allowed():
+    outputs = clean_state()
+    outputs[("/usr/sbin/nft", "list", "tables")] = (
+        "table ip nat\ntable ip filter\ntable ip6 nat\ntable ip6 filter\n"
+    )
+
+    result = inspect_firewall_state(runner=make_runner(outputs))
+
+    assert "unrelated nftables tables preserved" in result.checks
+
+
+def test_unowned_sentry_table_name_refuses_preflight():
+    outputs = clean_state()
+    outputs[("/usr/sbin/nft", "list", "tables")] = "table inet softether_sentry\n"
+
+    with pytest.raises(FirewallPreflightError, match="without a verified Sentry journal"):
+        inspect_firewall_state(runner=make_runner(outputs))
 
 
 def test_unrecognized_ufw_state_fails_closed():

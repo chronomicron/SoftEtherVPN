@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
+    QCheckBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -23,6 +24,7 @@ class SafetyDashboard(QFrame):
     firewall_enable_requested = Signal()
     firewall_release_requested = Signal()
     firewall_repair_requested = Signal()
+    auto_firewall_toggled = Signal(bool)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -99,7 +101,7 @@ class SafetyDashboard(QFrame):
         self.repair_firewall_button = QPushButton(self.tr("Repair"))
         self.repair_firewall_button.setObjectName("firewallControlButton")
         self.repair_firewall_button.setToolTip(
-            self.tr("Reapply the saved policy only after Sentry verifies the connected VPN path.")
+            self.tr("Reset orphaned SoftEtherVPN-GUI tables or apply/restore the policy after VPN verification.")
         )
         self.repair_firewall_button.setEnabled(False)
         self.enable_firewall_button.clicked.connect(self.firewall_enable_requested)
@@ -109,7 +111,24 @@ class SafetyDashboard(QFrame):
         firewall_actions.addWidget(self.repair_firewall_button)
         firewall_actions.addWidget(self.release_firewall_button)
         firewall_layout.addLayout(firewall_actions)
+        self.auto_firewall_checkbox = QCheckBox(
+            self.tr("Enable firewall automatically after VPN verification")
+        )
+        self.auto_firewall_checkbox.setObjectName("autoFirewallCheckbox")
+        self.auto_firewall_checkbox.setToolTip(
+            self.tr(
+                "When enabled, Sentry applies its connected-state firewall after it verifies VPN, DHCP, routes, and DNS. This does not provide boot-time lockdown."
+            )
+        )
+        self.auto_firewall_checkbox.toggled.connect(self.auto_firewall_toggled)
+        firewall_layout.addWidget(self.auto_firewall_checkbox)
         layout.addLayout(cards)
+
+    def set_auto_firewall_checked(self, checked: bool) -> None:
+        """Set the persisted preference without emitting a user-change signal."""
+        blocker = QSignalBlocker(self.auto_firewall_checkbox)
+        self.auto_firewall_checkbox.setChecked(checked)
+        del blocker
 
     def show_phase(
         self,
@@ -207,9 +226,9 @@ class SafetyDashboard(QFrame):
             else self.tr("Release is available only when Sentry verifies a matching owned firewall table.")
         )
         self.repair_firewall_button.setToolTip(
-            self.tr("Reapply the saved policy after verifying the live VPN path.")
+            self.tr("Reset orphaned SoftEtherVPN-GUI tables or apply/restore the policy after VPN verification.")
             if repair_available
-            else self.tr("Repair is available only when the Sentry table is missing and the VPN path is verified.")
+            else self.tr("Repair is available when the VPN path is verified and the Sentry firewall is inactive, missing, or orphaned.")
         )
 
     @staticmethod

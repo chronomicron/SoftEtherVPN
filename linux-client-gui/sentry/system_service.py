@@ -94,14 +94,16 @@ def _prepare_runtime() -> int:
     info = SOCKET_DIRECTORY.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0:
         raise PermissionError(f"Unsafe Sentry runtime directory: {SOCKET_DIRECTORY}")
-    os.chown(SOCKET_DIRECTORY, 0, group.gr_gid)
+    if info.st_gid != group.gr_gid:
+        raise PermissionError(
+            f"Sentry runtime directory has the wrong control group: {SOCKET_DIRECTORY}"
+        )
     os.chmod(SOCKET_DIRECTORY, 0o750)
 
     STATE_DIRECTORY.mkdir(mode=0o700, parents=True, exist_ok=True)
     info = STATE_DIRECTORY.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0:
         raise PermissionError(f"Unsafe Sentry state directory: {STATE_DIRECTORY}")
-    os.chown(STATE_DIRECTORY, 0, 0)
     os.chmod(STATE_DIRECTORY, 0o700)
     return group.gr_gid
 
@@ -181,7 +183,8 @@ def main() -> int:
         socket_info = SOCKET_PATH.lstat()
         socket_identity = (socket_info.st_dev, socket_info.st_ino)
         _require_recovered_network_session(server)
-        os.chown(SOCKET_PATH, 0, group_gid)
+        if socket_info.st_uid != 0 or socket_info.st_gid != group_gid:
+            raise PermissionError("Sentry control socket was created with the wrong owner or group.")
         os.chmod(SOCKET_PATH, 0o660)
     except (OSError, KeyError, RuntimeError, ValueError) as exc:
         if server is not None:

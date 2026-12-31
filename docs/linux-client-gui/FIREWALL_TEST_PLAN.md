@@ -1,6 +1,6 @@
 # Connected firewall test plan
 
-Updated 2026-12-30
+Updated 2026-12-31
 
 This plan separates completed client-VM checks from tests that need a different
 network or an additional firewall manager. It covers the opt-in connected-state
@@ -26,7 +26,7 @@ This inventory changed no state. Keep the currently active UFW policy untouched.
 | Sentry restart and exact-table recovery | Passed | Client VM |
 | Automatic five-minute rollback | Passed | Temporary client-VM table |
 | Forwarded traffic | Passed | Disposable routed namespaces through client VM |
-| Empty unrelated nftables table refusal | Passed | GUI Enable refused, left probe table untouched |
+| Empty unrelated nftables table coexistence | Source tests updated; live retest pending | Sentry should add/remove only its table while leaving the probe table untouched |
 | Active UFW refusal | Passed | UFW enabled under rollback; GUI Enable refused; UFW then restored to its prior inactive state |
 | Firewall-on VPN backup reconnect | Passed in final run | Backup tunnel egress, direct-backup block, primary-route restore, Release, timer cleanup; one earlier route-restoration attempt failed |
 | Tunnel-loss IPv4 check and capture | Passed for one target/window | Underlay-bound `1.1.1.1:443` timed out and was absent from the captured NIC |
@@ -51,17 +51,16 @@ This reports Sentry/VPN/firewall state, active manager services, nftables
 tables, IPv6 routes, and whether the underlay has a working numeric-IP IPv6
 HTTPS path. It changes no system state.
 
-### 2. Active firewalld and Docker coexistence refusal
+### 2. Active firewalld and Docker manager behavior
 
-The current client VM has neither firewalld nor Docker active. The Sentry
-preflight already rejects unrelated nftables tables, and source tests cover
-known manager states. A live manager test needs a disposable VM with the manager
-already configured. Never disable or flush a pre-existing policy to make this
-test pass. With VPN, DHCP, routes, and DNS active and Sentry firewall inactive,
-confirm that enabling Sentry is refused and that the manager's rules remain
-unchanged. Capture before/after `nft list ruleset`, then report the exact
-manager and VM distro/version. Existing system firewall state should remain in
-place after the check.
+The current client VM has neither firewalld nor Docker active. Active UFW and
+firewalld remain refused because those managers can rewrite rules while Sentry
+runs. Unrelated nftables and iptables rules are treated as additive and must
+remain unchanged. Docker and firewalld behavior needs a live disposable-VM
+check. Never disable or flush a pre-existing policy to make this test pass.
+With VPN, DHCP, routes, and DNS active and Sentry firewall inactive, verify the
+manager's rules stay unchanged after Sentry Enable and Release. Capture before
+and after `nft list ruleset`, then report the manager and VM distro/version.
 
 ### 3. IPv6 direct-egress behavior
 
@@ -93,14 +92,36 @@ underlays are up. The script prints when host capture may stop.
   before trying to connect again.
 - Release the Sentry firewall only through the GUI unless a test script's
   rollback timer is explicitly removing its own table.
+- Repair may remove only `inet` tables carrying the exact
+  `owner=SoftEtherVPN-GUI; component=Sentry; instance=<32 hex digits>` label,
+  plus the recognized legacy Sentry label. Every unrelated table must remain.
 - Record exact script output and GUI activity-log lines. Host captures can
   contain private traffic and should be kept local.
 
 ## Current completion boundary
 
 The original connected-firewall behavior and common recovery scenarios have
-client-VM evidence. The only planned live firewall coverage that cannot be
-completed in the present environment is active firewalld/Docker policy and
-direct public IPv6 behavior. Those require a disposable manager-enabled VM and
-an underlay with working public IPv6. Do not hold ordinary source work or
-documentation cleanup for an environment that is unavailable.
+client-VM evidence. For the current live-test round, active firewalld/Docker
+policy and direct public IPv6 need an environment the current VM does not
+provide. The generic refusal path has already been tested with UFW and an
+unrelated nftables table, so manager-specific checks are optional compatibility
+evidence. Do not disable pre-existing manager policy.
+
+## Broader product validation, not a repeat of this test round
+
+- Test a real DHCP packet-loss sequence and the installed Sentry renewal loop
+  with the firewall active. The manual T2/expiry checks used injected
+  lifecycle timeouts. The fixed `VM Lab Debug` profile skips managed DHCP,
+  routing, DNS, and firewall setup, so it cannot exercise this full path.
+- Exercise `nft flush ruleset` and the GUI Repair/recovery path only in a
+  disposable VM with no unrelated rules. This can remove all rules in that
+  guest's network namespace, so it is not an operation for the current VM.
+- Add JSON-structural live-rule checks and fixtures from target nft versions.
+  The current ownership lookup is JSON-based, while the rule fingerprint is
+  derived from normalized text output.
+- Investigate underlay migration and primary-route restoration in a focused
+  run. The final firewall-on reconnect passed, but one earlier restoration
+  check failed. Captured relay resets are not yet causally explained.
+- Before packaging, decide how absent firewall inspection tools should be
+  handled. They currently cause an explicit fail-closed refusal. Keep
+  inspection failures fail-closed.

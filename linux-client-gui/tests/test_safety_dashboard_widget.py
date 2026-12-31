@@ -101,6 +101,18 @@ class SafetyDashboardTests(unittest.TestCase):
             self.assertIn("color:", panel.protection_dot.styleSheet(), phase.name)
         panel.close()
 
+    def test_automatic_firewall_preference_is_persistent_ui_state(self):
+        panel = SafetyDashboard()
+        changes = []
+        panel.auto_firewall_toggled.connect(changes.append)
+
+        panel.set_auto_firewall_checked(True)
+        self.assertTrue(panel.auto_firewall_checkbox.isChecked())
+        self.assertEqual(changes, [])
+        panel.auto_firewall_checkbox.setChecked(False)
+        self.assertEqual(changes, [False])
+        panel.close()
+
 
 if __name__ == "__main__":
     unittest.main()

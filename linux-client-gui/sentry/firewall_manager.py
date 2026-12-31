@@ -25,9 +25,15 @@ NFT_COMMAND = "/usr/sbin/nft"
 JOURNAL_VERSION = 3
 LEGACY_JOURNAL_VERSION = 1
 PREVIOUS_JOURNAL_VERSION = 2
-OWNERSHIP_PREFIX = "SoftEther Sentry connected lockdown"
+OWNERSHIP_PREFIX = "owner=SoftEtherVPN-GUI; component=Sentry"
+TRANSITIONAL_OWNERSHIP_PREFIX = "owner=SoftEtherGUI; component=Sentry"
+LEGACY_OWNERSHIP_PREFIX = "SoftEther Sentry connected lockdown"
 _DIGEST_RE = re.compile(r"^[a-f0-9]{64}$")
-_OWNER_RE = re.compile(r"^SoftEther Sentry connected lockdown [a-f0-9]{32}$")
+_OWNER_RE = re.compile(
+    r"^(?:owner=SoftEtherVPN-GUI; component=Sentry; instance=[a-f0-9]{32}|"
+    r"owner=SoftEtherGUI; component=Sentry; instance=[a-f0-9]{32}|"
+    r"SoftEther Sentry connected lockdown [a-f0-9]{32})$"
+)
 
 
 class FirewallManagerError(RuntimeError):
@@ -58,6 +64,7 @@ class FirewallStatus:
     detail: str
     release_available: bool = False
     repair_available: bool = False
+    orphaned_owned_table: bool = False
 
 
 class FirewallJournal:
@@ -275,6 +282,10 @@ def _table_info(raw: str) -> tuple[bool, str | None]:
     return False, None
 
 
+def _is_sentry_owned_comment(comment: str | None) -> bool:
+    return isinstance(comment, str) and _OWNER_RE.fullmatch(comment) is not None
+
+
 def _canonical_rules_text(raw: str) -> str:
     """Normalize harmless formatting changes in `nft list table` output."""
     lines: list[str] = []
@@ -316,7 +327,7 @@ class FirewallTableManager:
         relay_ip: str,
         relay_port: int,
     ) -> FirewallRecord:
-        ownership_comment = f"{OWNERSHIP_PREFIX} {secrets.token_hex(16)}"
+        ownership_comment = f"{OWNERSHIP_PREFIX}; instance={secrets.token_hex(16)}"
         try:
             rules = connected_lockdown_rules(
                 underlay_interface=underlay_interface,
@@ -334,6 +345,13 @@ class FirewallTableManager:
         if self.journal.load() is not None:
             raise FirewallManagerError(
                 "journal_exists", "A firewall journal already exists; recover or release it first."
+            )
+        present, _comment = self._table()
+        if present:
+            raise FirewallManagerError(
+                "table_conflict",
+                "The Sentry table name is already in use, but no matching Sentry journal exists. "
+                "The existing table was left unchanged.",
             )
 
         digest = hashlib.sha256(rules.encode("utf-8")).hexdigest()
@@ -509,12 +527,22 @@ class FirewallTableManager:
         try:
             record = self.journal.load()
             present, comment = self._table()
+            orphaned = self._orphaned_owned_tables(record)
         except FirewallManagerError as exc:
             return FirewallStatus(
                 "unknown",
                 f"Firewall status is unknown because Sentry could not verify its table: {exc}",
             )
 
+        if orphaned:
+            return FirewallStatus(
+                "unknown",
+                f"{len(orphaned)} orphaned table(s) labeled as owned by SoftEtherVPN-GUI were found. "
+                "Repair can clear those labeled tables, preserve any journaled table, and restore the verified policy.",
+                record is not None,
+                True,
+                True,
+            )
         if record is None and not present:
             return FirewallStatus(
                 "inactive",
@@ -572,6 +600,46 @@ class FirewallTableManager:
     def _table_is_owned(self, ownership_comment: str) -> bool:
         present, comment = self._table()
         return present and comment == ownership_comment
+
+    def reset_orphaned_owned_tables(self) -> tuple[str, ...]:
+        """Remove every orphaned inet table carrying a recognized Sentry owner label."""
+        record = self.journal.load()
+        tables = self._orphaned_owned_tables(record)
+        for name in tables:
+            self._run_nft(("delete", "table", "inet", name), None, "remove_failed")
+        if self._orphaned_owned_tables(record):
+            raise FirewallManagerError(
+                "remove_verify_failed", "One or more labeled Sentry tables remain after reset."
+            )
+        return tables
+
+    def _orphaned_owned_tables(self, journal_record: FirewallRecord | None) -> tuple[str, ...]:
+        result = self._run_readonly((NFT_COMMAND, "--json", "list", "tables"))
+        if result.returncode != 0:
+            detail = result.stderr.strip()
+            raise FirewallManagerError(
+                "table_inspect_failed", detail or "Could not list nftables tables."
+            )
+        try:
+            document = json.loads(result.stdout)
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise FirewallManagerError("table_inspect_failed", "nft returned invalid JSON.") from exc
+        if not isinstance(document, dict) or not isinstance(document.get("nftables"), list):
+            raise FirewallManagerError("table_inspect_failed", "nft returned unexpected JSON.")
+        names: list[str] = []
+        for entry in document["nftables"]:
+            table = entry.get("table") if isinstance(entry, dict) else None
+            if not isinstance(table, dict) or table.get("family") != "inet":
+                continue
+            name = table.get("name")
+            comment = table.get("comment")
+            if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", name):
+                continue
+            if _is_sentry_owned_comment(comment):
+                if journal_record is not None and name == SENTRY_TABLE:
+                    continue
+                names.append(name)
+        return tuple(sorted(set(names)))
 
     def _effective_rules_digest(self) -> str:
         result = self._run_readonly(

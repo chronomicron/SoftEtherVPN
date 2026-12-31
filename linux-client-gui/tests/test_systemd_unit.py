@@ -2,6 +2,12 @@ from pathlib import Path
 
 
 UNIT_PATH = Path(__file__).parents[1] / "systemd" / "softether-sentry.service"
+ACCESS_DROPIN_PATH = (
+    Path(__file__).parents[1]
+    / "systemd"
+    / "softether-sentry.service.d"
+    / "10-control-group.conf"
+)
 
 
 def _unit_settings() -> dict[str, str]:
@@ -32,4 +38,18 @@ def test_managed_service_grants_only_documented_network_capabilities():
     allowed_families = settings["RestrictAddressFamilies"].split()
     assert "AF_NETLINK" in allowed_families
     assert "AF_PACKET" in allowed_families
+
+
+def test_managed_service_runtime_socket_uses_control_group():
+    settings = {}
+    for raw_line in ACCESS_DROPIN_PATH.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith(("#", "[")) or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        settings[key] = value
+
+    assert settings["Group"] == "softether-sentry"
+    assert settings["StartLimitIntervalSec"] == "60s"
+    assert settings["StartLimitBurst"] == "3"
 

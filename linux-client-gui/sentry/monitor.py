@@ -248,7 +248,12 @@ class MonitorState:
             and path_ready
         )
         can_repair = bool(
-            getattr(status, "repair_available", False) is True and path_ready
+            getattr(status, "orphaned_owned_table", False) is True
+            or path_ready
+            and (
+                getattr(status, "repair_available", False) is True
+                or status.state == "inactive"
+            )
         )
         detail = status.detail
         if status.state == "active" and (
@@ -300,29 +305,97 @@ class MonitorState:
         if action == "repair_firewall":
             try:
                 current = manager.inspect_status()
-                if not current.repair_available:
-                    raise RuntimeError("Sentry has no repairable missing firewall table.")
-                underlay, tunnel, relay, port = self._connected_firewall_parameters()
-                manager.repair_missing_table(
-                    underlay_interface=underlay,
-                    tunnel_interface=tunnel,
-                    relay_ip=relay,
-                    relay_port=port,
-                )
+                if current.orphaned_owned_table:
+                    removed_tables = manager.reset_orphaned_owned_tables()
+                    network = self.network_session.status if self.network_session is not None else None
+                    path_ready = bool(
+                        network is not None
+                        and network.phase == "active"
+                        and network.route_status == "active"
+                        and network.dns_status == "active"
+                        and self._softether_status_cache.get("vpn_connection") == "connected"
+                    )
+                    after_reset = manager.inspect_status()
+                    if after_reset.state == "active":
+                        self.log(
+                            f"Reset {len(removed_tables)} orphaned SoftEtherVPN-GUI firewall table(s); "
+                            "the journaled active Sentry policy was preserved."
+                        )
+                        return {
+                            "ok": True,
+                            "action": action,
+                            "message": (
+                                f"Reset {len(removed_tables)} orphaned SoftEtherVPN-GUI firewall table(s). "
+                                "The current journaled Sentry firewall remains active."
+                            ),
+                        }
+                    if path_ready and after_reset.repair_available:
+                        underlay, tunnel, relay, port = self._connected_firewall_parameters()
+                        manager.repair_missing_table(
+                            underlay_interface=underlay,
+                            tunnel_interface=tunnel,
+                            relay_ip=relay,
+                            relay_port=port,
+                        )
+                    elif path_ready and after_reset.state == "inactive":
+                        underlay, tunnel, relay, port = self._connected_firewall_parameters()
+                        manager.apply_connected_policy(
+                            underlay_interface=underlay,
+                            tunnel_interface=tunnel,
+                            relay_ip=relay,
+                            relay_port=port,
+                        )
+                    elif not path_ready:
+                        self.log(
+                            f"Reset {len(removed_tables)} orphaned SoftEtherVPN-GUI firewall table(s); "
+                            "the VPN path was not verified, so no new firewall policy was applied."
+                        )
+                        return {
+                            "ok": True,
+                            "action": action,
+                            "message": (
+                                f"Reset {len(removed_tables)} orphaned SoftEtherVPN-GUI firewall table(s). "
+                                "No new policy was applied. Connect and verify the VPN before enabling protection."
+                            ),
+                        }
+                    else:
+                        raise RuntimeError(
+                            "Orphaned tables were reset, but the remaining Sentry state is not safe to repair."
+                        )
+                elif current.repair_available:
+                    underlay, tunnel, relay, port = self._connected_firewall_parameters()
+                    manager.repair_missing_table(
+                        underlay_interface=underlay,
+                        tunnel_interface=tunnel,
+                        relay_ip=relay,
+                        relay_port=port,
+                    )
+                elif current.state == "inactive":
+                    underlay, tunnel, relay, port = self._connected_firewall_parameters()
+                    manager.apply_connected_policy(
+                        underlay_interface=underlay,
+                        tunnel_interface=tunnel,
+                        relay_ip=relay,
+                        relay_port=port,
+                    )
+                else:
+                    raise RuntimeError(
+                        "Repair is available only for an inactive or journaled missing Sentry table."
+                    )
             except Exception as exc:
                 self.log(f"Could not repair Sentry firewall table: {exc}", "ERROR")
                 return {
                     "ok": False,
                     "action": action,
                     "code": "firewall_repair_failed",
-                    "message": "Sentry could not safely reapply the saved firewall policy.",
+                    "message": "Sentry could not safely repair or apply its firewall policy.",
                     "details": str(exc),
                 }
-            self.log("Reapplied the saved Sentry connected-state firewall policy.")
+            self.log("Repaired or applied the Sentry-owned connected-state firewall policy.")
             return {
                 "ok": True,
                 "action": action,
-                "message": "Sentry restored and verified the saved connected-state firewall policy.",
+                "message": "Sentry repaired and verified its connected-state firewall policy.",
             }
         if action != "enable_firewall":
             return {

@@ -23,6 +23,8 @@ class FakeNftRunner:
         self.table_rules: str | None = None
         self.fail_check = False
         self.fail_apply = False
+        self.unowned_table = False
+        self.extra_tables: dict[str, str] = {}
         self.commands: list[tuple[tuple[str, ...], str | None]] = []
 
     def __call__(self, argv, input_text=None):
@@ -43,11 +45,17 @@ class FakeNftRunner:
             return subprocess.CompletedProcess(argv, 0, "", "")
         if command == ("/usr/sbin/nft", "--json", "list", "tables"):
             entries = []
-            if self.table_comment is not None:
-                entries.append({"table": {"family": "inet", "name": SENTRY_TABLE}})
+            if self.table_comment is not None or self.unowned_table:
+                entries.append({"table": {
+                    "family": "inet", "name": SENTRY_TABLE, "comment": self.table_comment,
+                }})
+            entries.extend(
+                {"table": {"family": "inet", "name": name, "comment": comment}}
+                for name, comment in self.extra_tables.items()
+            )
             return subprocess.CompletedProcess(argv, 0, json.dumps({"nftables": entries}), "")
         if command == ("/usr/sbin/nft", "--json", "list", "table", "inet", SENTRY_TABLE):
-            if self.table_comment is None:
+            if self.table_comment is None and not self.unowned_table:
                 return subprocess.CompletedProcess(argv, 1, "", "No such file or directory")
             data = {"nftables": [{"table": {
                 "family": "inet", "name": SENTRY_TABLE, "comment": self.table_comment,
@@ -57,9 +65,12 @@ class FakeNftRunner:
             if self.table_rules is None:
                 return subprocess.CompletedProcess(argv, 1, "", "No such file or directory")
             return subprocess.CompletedProcess(argv, 0, self.table_rules, "")
-        if command == ("/usr/sbin/nft", "delete", "table", "inet", SENTRY_TABLE):
-            self.table_comment = None
-            self.table_rules = None
+        if command[:4] == ("/usr/sbin/nft", "delete", "table", "inet"):
+            if command[4] == SENTRY_TABLE:
+                self.table_comment = None
+                self.table_rules = None
+            else:
+                self.extra_tables.pop(command[4], None)
             return subprocess.CompletedProcess(argv, 0, "", "")
         raise AssertionError(f"Unexpected nft command: {command}")
 
@@ -86,7 +97,7 @@ def apply_args():
 
 
 def journal_record(state="active", digest="a" * 64):
-    return FirewallRecord(state, digest, f"{OWNERSHIP_PREFIX} {'b' * 32}", "c" * 64)
+    return FirewallRecord(state, digest, f"{OWNERSHIP_PREFIX}; instance={'b' * 32}", "c" * 64)
 
 
 def test_apply_checks_and_loads_fixed_policy_then_records_owner(tmp_path):
@@ -100,7 +111,8 @@ def test_apply_checks_and_loads_fixed_policy_then_records_owner(tmp_path):
     assert len(record.rules_sha256) == 64
     assert preflights == ["checked"]
     assert runner.table_comment == record.ownership_comment
-    assert [command for command, _input in runner.commands[:2]] == [
+    assert [command for command, _input in runner.commands[:3]] == [
+        ("/usr/sbin/nft", "--json", "list", "tables"),
         ("/usr/sbin/nft", "--check", "--file", "-"),
         ("/usr/sbin/nft", "--file", "-"),
     ]
@@ -255,9 +267,96 @@ def test_syntax_failure_does_not_create_journal_or_apply(tmp_path):
         manager.apply_connected_policy(**apply_args())
 
     assert [command for command, _input in runner.commands] == [
-        ("/usr/sbin/nft", "--check", "--file", "-")
+        ("/usr/sbin/nft", "--json", "list", "tables"),
+        ("/usr/sbin/nft", "--check", "--file", "-"),
     ]
     assert journal.load() is None
+
+
+def test_apply_refuses_unowned_sentry_table_name_without_replacing_it(tmp_path):
+    runner = FakeNftRunner()
+    runner.unowned_table = True
+    manager, journal = make_manager(tmp_path, runner)
+
+    with pytest.raises(FirewallManagerError, match="table name is already in use") as error:
+        manager.apply_connected_policy(**apply_args())
+
+    assert error.value.code == "table_conflict"
+    assert runner.table_comment is None
+    assert runner.unowned_table is True
+    assert journal.load() is None
+
+
+@pytest.mark.parametrize(
+    "owner_comment",
+    [
+        f"{OWNERSHIP_PREFIX}; instance={'d' * 32}",
+        f"SoftEther Sentry connected lockdown {'d' * 32}",
+    ],
+)
+def test_orphaned_owned_table_can_be_reset_by_exact_owner_label(tmp_path, owner_comment):
+    runner = FakeNftRunner()
+    runner.table_comment = owner_comment
+    runner.table_rules = f'table inet {SENTRY_TABLE} {{ comment "{owner_comment}" }}\n'
+    manager, journal = make_manager(tmp_path, runner)
+
+    status = manager.inspect_status()
+
+    assert status.state == "unknown"
+    assert status.repair_available is True
+    assert status.orphaned_owned_table is True
+    assert manager.reset_orphaned_owned_tables() == (SENTRY_TABLE,)
+    assert runner.table_comment is None
+    assert journal.load() is None
+
+
+def test_orphaned_unowned_table_cannot_be_reset(tmp_path):
+    runner = FakeNftRunner()
+    runner.unowned_table = True
+    manager, _journal = make_manager(tmp_path, runner)
+
+    assert manager.reset_orphaned_owned_tables() == ()
+
+    assert runner.unowned_table is True
+
+
+def test_repair_reset_removes_all_project_owned_orphaned_tables(tmp_path):
+    runner = FakeNftRunner()
+    runner.extra_tables = {
+        "softether_sentry_old": f"{OWNERSHIP_PREFIX}; instance={'1' * 32}",
+        "softether_sentry_older": f"{OWNERSHIP_PREFIX}; instance={'2' * 32}",
+        "unrelated_table": "owner=AnotherProject; component=Firewall; instance=abc",
+    }
+    manager, _journal = make_manager(tmp_path, runner)
+
+    status = manager.inspect_status()
+
+    assert status.orphaned_owned_table is True
+    assert "2 orphaned table(s)" in status.detail
+    assert manager.reset_orphaned_owned_tables() == (
+        "softether_sentry_old",
+        "softether_sentry_older",
+    )
+    assert runner.extra_tables == {
+        "unrelated_table": "owner=AnotherProject; component=Firewall; instance=abc"
+    }
+
+
+def test_repair_reset_preserves_journaled_current_table_and_cleans_extra_instances(tmp_path):
+    runner = FakeNftRunner()
+    record = journal_record()
+    runner.table_comment = record.ownership_comment
+    runner.table_rules = f'table inet {SENTRY_TABLE} {{ comment "{record.ownership_comment}" }}\n'
+    runner.extra_tables = {
+        "softether_sentry_old": f"{OWNERSHIP_PREFIX}; instance={'3' * 32}"
+    }
+    manager, journal = make_manager(tmp_path, runner)
+    journal.save(record)
+
+    assert manager.reset_orphaned_owned_tables() == ("softether_sentry_old",)
+    assert runner.table_comment == record.ownership_comment
+    assert journal.load() == record
+    assert runner.extra_tables == {}
 
 
 def test_failed_apply_with_no_table_clears_prepared_journal(tmp_path):
@@ -409,7 +508,7 @@ def test_recover_refuses_missing_or_unowned_table_without_clearing_journal(tmp_p
     assert error.value.code == "table_missing"
     assert journal.load() == record
 
-    runner.table_comment = f"{OWNERSHIP_PREFIX} {'c' * 32}"
+    runner.table_comment = f"{OWNERSHIP_PREFIX}; instance={'c' * 32}"
     with pytest.raises(FirewallManagerError) as error:
         manager.recover()
     assert error.value.code == "ownership_mismatch"

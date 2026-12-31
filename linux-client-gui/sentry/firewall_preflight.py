@@ -1,4 +1,4 @@
-"""Read-only checks that refuse known firewall-manager coexistence cases.
+"""Read-only checks for additive Sentry firewall coexistence.
 
 This module does not create, modify, or remove firewall rules. It is a
 conservative development preflight for a future Sentry-owned nftables table.
@@ -50,50 +50,26 @@ def _run_checked(
     return result
 
 
-def _check_iptables_save(text: str, family: str) -> None:
-    for raw_line in text.splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or line in {"COMMIT"}:
-            continue
-        if line.startswith("*"):
-            continue
-        if line.startswith(("-A ", "-N ")):
-            raise FirewallPreflightError(
-                f"Existing {family} firewall rules were found; coexistence is not validated."
-            )
-        if line.startswith(":"):
-            fields = line[1:].split()
-            if len(fields) < 2:
-                raise FirewallPreflightError(f"Could not parse {family} firewall state.")
-            policy = fields[1]
-            if policy not in {"ACCEPT", "-"}:
-                raise FirewallPreflightError(
-                    f"Existing {family} firewall policy {policy!r} was found; coexistence is not validated."
-                )
-            continue
-        if line.startswith("-P "):
-            fields = line.split()
-            if len(fields) != 3 or fields[2] != "ACCEPT":
-                raise FirewallPreflightError(
-                    f"Existing {family} firewall policy was found; coexistence is not validated."
-                )
-            continue
-        raise FirewallPreflightError(f"Could not parse {family} firewall state.")
-
-
 def inspect_firewall_state(
     *, runner: Callable[[Sequence[str]], Any] = _default_runner
 ) -> FirewallPreflightResult:
-    """Allow a future test apply only when known firewall state is empty.
+    """Allow Sentry to add its own table without changing unrelated tables.
 
-    Any existing nftables table, active UFW/firewalld service, iptables rule,
-    or inspection failure raises an error. This is not a general guarantee
-    that all third-party firewall integrations are detected.
+    Existing nftables and iptables rules are preserved. Their accept rules
+    cannot override a drop in Sentry's own base chains, while their drop rules
+    may make connectivity more restrictive. Active UFW/firewalld managers are
+    refused because they may rewrite rules while Sentry is running. This is
+    not a general guarantee that every third-party firewall integration is
+    detected.
     """
     nft = _run_checked(runner, ("/usr/sbin/nft", "list", "tables"), "nftables")
-    if nft.stdout.strip():
+    if any(
+        line.split() == ["table", "inet", "softether_sentry"]
+        for line in nft.stdout.splitlines()
+    ):
         raise FirewallPreflightError(
-            "Existing nftables tables were found; coexistence is not validated."
+            "The inet softether_sentry table already exists without a verified Sentry journal. "
+            "Sentry will not replace or delete a table it cannot claim."
         )
 
     ufw = _run_checked(runner, ("/usr/sbin/ufw", "status"), "UFW")
@@ -121,12 +97,19 @@ def inspect_firewall_state(
             "firewalld is active or its state is unrecognized; coexistence is not validated."
         )
 
+    # Inspect both compatibility layers so activation still fails closed when
+    # firewall state cannot be read. Existing rules are additive and remain
+    # untouched. Separate drops may make connectivity more restrictive.
     for command, family in (("iptables-save", "IPv4 iptables"), ("ip6tables-save", "IPv6 iptables")):
-        saved = _run_checked(runner, (f"/usr/sbin/{command}",), family)
-        _check_iptables_save(saved.stdout, family)
+        _run_checked(runner, (f"/usr/sbin/{command}",), family)
 
     return FirewallPreflightResult(
-        checks=("nftables empty", "UFW inactive", "firewalld inactive", "iptables rules empty")
+        checks=(
+            "unrelated nftables tables preserved",
+            "UFW inactive",
+            "firewalld inactive",
+            "iptables state inspected and preserved",
+        )
     )
 
 

@@ -19,6 +19,7 @@ class ServerDetailsPanelTests(unittest.TestCase):
         panel.favorite_requested.connect(lambda: actions.append("favorite"))
         panel.connect_requested.connect(lambda: actions.append("connect"))
         panel.disconnect_requested.connect(lambda: actions.append("disconnect"))
+        panel.reconnect_requested.connect(lambda: actions.append("reconnect"))
 
         panel.favorite_button.setEnabled(True)
         panel.connect_button.setEnabled(True)
@@ -26,8 +27,10 @@ class ServerDetailsPanelTests(unittest.TestCase):
         panel.favorite_button.click()
         panel.connect_button.click()
         panel.disconnect_button.click()
+        panel.reconnect_button.setEnabled(True)
+        panel.reconnect_button.click()
 
-        self.assertEqual(actions, ["favorite", "connect", "disconnect"])
+        self.assertEqual(actions, ["favorite", "connect", "disconnect", "reconnect"])
         self.assertEqual(
             set(panel.detail_values),
             {

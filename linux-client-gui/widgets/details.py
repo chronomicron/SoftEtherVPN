@@ -20,6 +20,7 @@ class ServerDetailsPanel(QFrame):
     favorite_requested = Signal()
     connect_requested = Signal()
     disconnect_requested = Signal()
+    reconnect_requested = Signal()
     note_edited = Signal(str)
     label_edited = Signal(str)
 
@@ -54,6 +55,15 @@ class ServerDetailsPanel(QFrame):
         self.disconnect_button.setToolTip(self.tr("Disconnect the VPN Gate connection managed by this app."))
         self.disconnect_button.clicked.connect(self.disconnect_requested)
         action_grid.addWidget(self.disconnect_button, 1, 1)
+        self.reconnect_button = QPushButton(self.tr("Reconnect"))
+        self.reconnect_button.setObjectName("reconnectButton")
+        self.reconnect_button.setToolTip(
+            self.tr("Clear guarded VPN network state and reconnect while keeping the Sentry firewall active.")
+        )
+        self.reconnect_button.setEnabled(False)
+        self.reconnect_button.setVisible(False)
+        self.reconnect_button.clicked.connect(self.reconnect_requested)
+        action_grid.addWidget(self.reconnect_button, 2, 0, 1, 2)
         layout.addLayout(action_grid)
 
         divider = QFrame()

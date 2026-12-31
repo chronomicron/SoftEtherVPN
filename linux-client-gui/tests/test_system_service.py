@@ -18,6 +18,38 @@ from sentry.system_service import (
 from sentry.system_service import _make_network_configurator
 
 
+class RootOwnedTestSocketPath:
+    """Present the ownership systemd supplies while using a temporary test file."""
+
+    def __init__(self, path: Path, group_id: int):
+        self.path = path
+        self.group_id = group_id
+
+    def __fspath__(self):
+        return str(self.path)
+
+    def touch(self):
+        self.path.touch()
+
+    def exists(self):
+        return self.path.exists()
+
+    def is_symlink(self):
+        return self.path.is_symlink()
+
+    def lstat(self):
+        info = self.path.lstat()
+        return SimpleNamespace(
+            st_dev=info.st_dev,
+            st_ino=info.st_ino,
+            st_uid=0,
+            st_gid=self.group_id,
+        )
+
+    def unlink(self, *, missing_ok=False):
+        self.path.unlink(missing_ok=missing_ok)
+
+
 class SystemServiceAuthorizationTests(unittest.TestCase):
     def test_firewall_startup_recovery_checks_existing_journal(self):
         record = SimpleNamespace(state="applying")
@@ -144,9 +176,15 @@ def test_managed_service_reports_recovery_failure_and_removes_its_socket(
             pass
 
     monkeypatch.setattr(system_service.os, "geteuid", lambda: 0)
-    monkeypatch.setattr(system_service.os, "chown", lambda *_args: None)
-    monkeypatch.setattr(system_service, "_prepare_runtime", lambda: 2401)
-    monkeypatch.setattr(system_service, "SOCKET_PATH", socket_path)
+    monkeypatch.setattr(
+        system_service.os,
+        "chown",
+        lambda *_args: (_ for _ in ()).throw(AssertionError("Sentry must not call chown")),
+    )
+    monkeypatch.setattr(system_service, "_prepare_runtime", system_service.os.getgid)
+    monkeypatch.setattr(
+        system_service, "SOCKET_PATH", RootOwnedTestSocketPath(socket_path, system_service.os.getgid())
+    )
     monkeypatch.setattr(system_service, "FIREWALL_JOURNAL_PATH", tmp_path / "firewall.json")
     monkeypatch.setattr(system_service, "SentryServer", RecoveryFailedServer)
 
@@ -181,9 +219,10 @@ def test_managed_service_cleans_up_owned_dhcp_state_on_orderly_shutdown(
             events.append("close-server")
 
     monkeypatch.setattr(system_service.os, "geteuid", lambda: 0)
-    monkeypatch.setattr(system_service.os, "chown", lambda *_args: None)
-    monkeypatch.setattr(system_service, "_prepare_runtime", lambda: 2401)
-    monkeypatch.setattr(system_service, "SOCKET_PATH", socket_path)
+    monkeypatch.setattr(system_service, "_prepare_runtime", system_service.os.getgid)
+    monkeypatch.setattr(
+        system_service, "SOCKET_PATH", RootOwnedTestSocketPath(socket_path, system_service.os.getgid())
+    )
     monkeypatch.setattr(system_service, "FIREWALL_JOURNAL_PATH", tmp_path / "firewall.json")
     monkeypatch.setattr(system_service, "SentryServer", StoppingServer)
 
@@ -216,9 +255,10 @@ def test_managed_service_logs_dhcp_cleanup_failure_without_leaving_socket(
             pass
 
     monkeypatch.setattr(system_service.os, "geteuid", lambda: 0)
-    monkeypatch.setattr(system_service.os, "chown", lambda *_args: None)
-    monkeypatch.setattr(system_service, "_prepare_runtime", lambda: 2401)
-    monkeypatch.setattr(system_service, "SOCKET_PATH", socket_path)
+    monkeypatch.setattr(system_service, "_prepare_runtime", system_service.os.getgid)
+    monkeypatch.setattr(
+        system_service, "SOCKET_PATH", RootOwnedTestSocketPath(socket_path, system_service.os.getgid())
+    )
     monkeypatch.setattr(system_service, "FIREWALL_JOURNAL_PATH", tmp_path / "firewall.json")
     monkeypatch.setattr(system_service, "SentryServer", StoppingServer)
 

@@ -223,19 +223,19 @@
     </message>
     <message>
         <location line="+1"/>
-        <location line="+142"/>
+        <location line="+170"/>
         <source>Refresh list</source>
         <translation>一覧を更新</translation>
     </message>
     <message>
-        <location line="-141"/>
-        <location line="+110"/>
+        <location line="-169"/>
+        <location line="+138"/>
         <location line="+16"/>
         <source>Cancel</source>
         <translation>キャンセル</translation>
     </message>
     <message>
-        <location line="-119"/>
+        <location line="-147"/>
         <source>Server address unavailable</source>
         <translation>サーバーアドレスを利用できません</translation>
     </message>
@@ -260,12 +260,7 @@
         <translation>接続中のファイアウォールを有効にしますか？</translation>
     </message>
     <message>
-        <location line="+2"/>
-        <source>This changes firewall rules for the whole computer and can block traffic for every user and service. It is enabled only for the current connected state. Boot-time behavior is not managed or verified.</source>
-        <translation>これはコンピューター全体のファイアウォール規則を変更し、すべてのユーザーやサービスの通信を遮断する場合があります。有効になるのは現在の接続中だけです。起動時の動作は管理・検証されていません。</translation>
-    </message>
-    <message>
-        <location line="+12"/>
+        <location line="+15"/>
         <source>Release Sentry firewall?</source>
         <translation>Sentry ファイアウォールを解除しますか？</translation>
     </message>
@@ -280,12 +275,47 @@
         <translation>Sentry ファイアウォールを修復しますか？</translation>
     </message>
     <message>
-        <location line="+2"/>
-        <source>Sentry will reapply its saved connected-state policy only if the active VPN path still matches. Other firewall tables are not changed.</source>
-        <translation>有効な VPN 経路が保存済みの状態と一致する場合に限り、Sentry が接続中ポリシーを再適用します。他のファイアウォールテーブルは変更しません。</translation>
+        <location line="-26"/>
+        <source>Sentry adds its own firewall table and leaves other firewall tables and rules unchanged. Existing rules can still block traffic. Sentry blocks forwarded traffic for the whole computer, including virtual machines and containers. It is enabled only for the current connected state. Boot-time behavior is not managed.</source>
+        <translation>Sentry は独自のファイアウォールテーブルを追加し、他のテーブルやルールは変更しません。既存のルールによって通信がブロックされることがあります。Sentry は仮想マシンやコンテナーを含むコンピューター全体の転送トラフィックをブロックします。現在の接続中のみ有効で、起動時の動作は管理しません。</translation>
     </message>
     <message>
-        <location line="+18"/>
+        <location line="+28"/>
+        <source>Sentry will check for tables carrying its exact SoftEtherVPN-GUI owner label. It can remove all orphaned tables with that label, leave unrelated rules untouched, and apply a fresh policy after verifying the VPN path. Forwarded traffic can be blocked for virtual machines and containers.</source>
+        <translation>Sentry は SoftEtherVPN-GUI の正確な所有者ラベルが付いたテーブルを確認します。そのラベルがある孤立テーブルだけをすべて削除し、無関係なルールは変更せず、VPN 経路の確認後に新しいポリシーを適用できます。仮想マシンやコンテナーへの転送トラフィックはブロックされる場合があります。</translation>
+    </message>
+    <message>
+        <location line="+14"/>
+        <source>VPN connection lost</source>
+        <translation>VPN 接続が切断されました</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>The VPN disconnected while the Sentry firewall is active. Direct traffic remains blocked, which may explain the loss of network access.</source>
+        <translation>Sentry ファイアウォールが有効な状態で VPN 接続が切断されました。直接通信は引き続きブロックされているため、ネットワークに接続できない原因となっている可能性があります。</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Reconnect the VPN, release the Sentry firewall, or keep the firewall active.</source>
+        <translation>VPN に再接続する、Sentry ファイアウォールを解除する、または有効なままにすることができます。</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Reconnect VPN</source>
+        <translation>VPN に再接続</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Release firewall</source>
+        <translation>ファイアウォールを解除</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Keep firewall active</source>
+        <translation>ファイアウォールを有効なままにする</translation>
+    </message>
+    <message>
+        <location line="+20"/>
         <source>VPN Gate certificate changed</source>
         <translation>VPN Gate 証明書が変更されました</translation>
     </message>
@@ -398,7 +428,32 @@ SHA-256: {fingerprint}</translation>
         <translation>VPN 接続に失敗しました</translation>
     </message>
     <message>
+        <location line="+7"/>
+        <source>Sentry permission denied</source>
+        <translation>Sentry のアクセスが拒否されました</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>The GUI process cannot access Sentry&apos;s local control socket. A clean GUI restart can clear a stale GUI instance.</source>
+        <translation>GUI プロセスは Sentry のローカル制御ソケットにアクセスできません。GUI を正常に再起動すると、古い GUI インスタンスを終了できます。</translation>
+    </message>
+    <message>
         <location line="+5"/>
+        <source>If access is still denied after restarting, sign out of Linux and sign back in so the desktop session reloads the softether-sentry group membership.</source>
+        <translation>再起動後もアクセスが拒否される場合は、Linux からサインアウトして再度サインインしてください。デスクトップセッションに softether-sentry グループの所属情報が再読み込みされます。</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Restart GUI</source>
+        <translation>GUI を再起動</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Keep open</source>
+        <translation>開いたままにする</translation>
+    </message>
+    <message>
+        <location line="+6"/>
         <source>Could not contact Sentry</source>
         <translation>Sentry に接続できませんでした</translation>
     </message>
@@ -411,7 +466,7 @@ SHA-256: {fingerprint}</translation>
 <context>
     <name>SafetyDashboard</name>
     <message>
-        <location filename="../widgets/safety_dashboard.py" line="+123"/>
+        <location filename="../widgets/safety_dashboard.py" line="+142"/>
         <location line="+63"/>
         <source>Unknown</source>
         <translation>不明</translation>
@@ -422,8 +477,8 @@ SHA-256: {fingerprint}</translation>
         <translation>Sentry の状態を取得できないか、まだ確認されていません。</translation>
     </message>
     <message>
-        <location line="-73"/>
-        <location line="+77"/>
+        <location line="-90"/>
+        <location line="+94"/>
         <location line="+5"/>
         <source>Unavailable</source>
         <translation>利用不可</translation>
@@ -489,7 +544,7 @@ SHA-256: {fingerprint}</translation>
         <translation>アプリ管理の VPN プロファイルが SoftEther により切断されるのを待っています。</translation>
     </message>
     <message>
-        <location line="-126"/>
+        <location line="-143"/>
         <source>Safety status</source>
         <translation>安全状態</translation>
     </message>
@@ -555,51 +610,67 @@ SHA-256: {fingerprint}</translation>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+102"/>
+        <location line="+119"/>
         <source>Not managed</source>
         <translation>未管理</translation>
     </message>
     <message>
-        <location line="-101"/>
+        <location line="-118"/>
         <source>No Sentry firewall table is active. Direct traffic may leave outside the VPN.</source>
         <translation>Sentry のファイアウォールテーブルは有効ではありません。通信が VPN の外へ出る場合があります。</translation>
     </message>
     <message>
         <location line="+5"/>
-        <location line="+105"/>
+        <location line="+122"/>
         <source>Enable</source>
         <translation>有効化</translation>
     </message>
     <message>
-        <location line="-103"/>
-        <location line="+107"/>
+        <location line="-120"/>
+        <location line="+124"/>
         <source>Enable only after Sentry verifies the live VPN path.</source>
         <translation>Sentry が現在の VPN 経路を検証した後にのみ有効化できます。</translation>
     </message>
     <message>
-        <location line="-105"/>
-        <location line="+102"/>
+        <location line="-122"/>
+        <location line="+119"/>
         <source>Release</source>
         <translation>解除</translation>
     </message>
     <message>
-        <location line="-100"/>
+        <location line="-117"/>
         <source>Remove only the Sentry-owned firewall table.</source>
         <translation>Sentry が所有するファイアウォールテーブルだけを削除します。</translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+99"/>
+        <location line="+116"/>
         <source>Repair</source>
         <translation>修復</translation>
     </message>
     <message>
-        <location line="-96"/>
-        <source>Reapply the saved policy only after Sentry verifies the connected VPN path.</source>
-        <translation>Sentry が接続中の VPN 経路を検証した後にのみ保存済みポリシーを再適用します。</translation>
+        <location line="-113"/>
+        <location line="+125"/>
+        <source>Reset orphaned SoftEtherVPN-GUI tables or apply/restore the policy after VPN verification.</source>
+        <translation>孤立した SoftEtherVPN-GUI テーブルをリセットするか、VPN 確認後にポリシーを適用または復元します。</translation>
     </message>
     <message>
-        <location line="+82"/>
+        <location line="+2"/>
+        <source>Repair is available when the VPN path is verified and the Sentry firewall is inactive, missing, or orphaned.</source>
+        <translation>VPN 経路が確認済みで、Sentry ファイアウォールが非アクティブ、欠落、または孤立している場合に修復できます。</translation>
+    </message>
+    <message>
+        <location line="-116"/>
+        <source>Enable firewall automatically after VPN verification</source>
+        <translation>VPN の確認後にファイアウォールを自動的に有効化</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>When enabled, Sentry applies its connected-state firewall after it verifies VPN, DHCP, routes, and DNS. This does not provide boot-time lockdown.</source>
+        <translation>有効にすると、Sentry は VPN、DHCP、ルート、DNS を確認した後に接続中ファイアウォールを適用します。起動時の通信ロックダウンには対応しません。</translation>
+    </message>
+    <message>
+        <location line="+83"/>
         <source>Active</source>
         <translation>有効</translation>
     </message>
@@ -638,21 +709,11 @@ SHA-256: {fingerprint}</translation>
         <source>Release is available only when Sentry verifies a matching owned firewall table.</source>
         <translation>Sentry が所有権の一致するファイアウォールテーブルを確認した場合にのみ解除できます。</translation>
     </message>
-    <message>
-        <location line="+3"/>
-        <source>Reapply the saved policy after verifying the live VPN path.</source>
-        <translation>現在の VPN 経路を検証した後に保存済みポリシーを再適用します。</translation>
-    </message>
-    <message>
-        <location line="+2"/>
-        <source>Repair is available only when the Sentry table is missing and the VPN path is verified.</source>
-        <translation>Sentry テーブルが見つからず、VPN 経路が検証された場合にのみ修復できます。</translation>
-    </message>
 </context>
 <context>
     <name>ServerBrowser</name>
     <message>
-        <location filename="../main.py" line="+185"/>
+        <location filename="../main.py" line="+219"/>
         <source>VPN status: waiting for Sentry</source>
         <translation>VPN 状態: Sentry を待機中</translation>
     </message>
@@ -663,21 +724,37 @@ SHA-256: {fingerprint}</translation>
     </message>
     <message>
         <location line="+4"/>
+        <location line="+202"/>
         <source>Quit</source>
         <translation>終了</translation>
     </message>
     <message>
-        <location line="+43"/>
+        <location line="-159"/>
         <source>SoftEther VPN — {0}{1}</source>
         <translation>SoftEther VPN — {0}{1}</translation>
     </message>
     <message>
-        <location line="+120"/>
+        <location line="+121"/>
         <source>Ready. VPN Gate Connect uses anonymous authentication. The managed Sentry service offers an opt-in connected-state firewall; boot-time lockdown is not implemented.</source>
         <translation>準備完了。VPN Gate 接続では匿名認証を使用します。管理対象の Sentry サービスには任意で有効化できる接続中ファイアウォールがあります。起動時ロックダウンは実装されていません。</translation>
     </message>
     <message>
         <location line="+30"/>
+        <source>Application</source>
+        <translation>アプリケーション</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Restart GUI</source>
+        <translation>GUI を再起動</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Close the current GUI cleanly and launch one fresh instance.</source>
+        <translation>現在の GUI を正常に終了し、新しいインスタンスを 1 つ起動します。</translation>
+    </message>
+    <message>
+        <location line="+15"/>
         <source>Language</source>
         <translation>言語</translation>
     </message>
@@ -737,7 +814,7 @@ SHA-256: {fingerprint}</translation>
         <translation>事前作成済みの lab-ipv6 プロファイルだけを切断します。手動で追加したルートは削除されません。</translation>
     </message>
     <message>
-        <location line="+102"/>
+        <location line="+107"/>
         <source>Sentry firewall status changed from Active to {0}. {1}</source>
         <translation>Sentry ファイアウォールの状態が有効から {0} に変わりました。{1}</translation>
     </message>
@@ -782,24 +859,24 @@ SHA-256: {fingerprint}</translation>
         <translation>サービス状態不明</translation>
     </message>
     <message>
-        <location line="+23"/>
+        <location line="+30"/>
         <source>Sentry heartbeat reply: gui={0}, gui_instance={1}, gui_pid={2}, gui_process_alive={3}, client={4}, vpn={5}, uptime={6}s, heartbeat_count={7}.</source>
         <translation>Sentry ハートビート応答: GUI={0}, GUI インスタンス={1}, GUI PID={2}, GUI プロセス稼働={3}, クライアント={4}, VPN={5}, 稼働時間={6} 秒, ハートビート数={7}。</translation>
     </message>
     <message>
         <location line="+22"/>
-        <location line="+369"/>
+        <location line="+466"/>
         <source>Clear Guard</source>
         <translation>ガードを解除</translation>
     </message>
     <message>
-        <location line="-369"/>
-        <location line="+369"/>
+        <location line="-466"/>
+        <location line="+466"/>
         <source>Disconnect</source>
         <translation>切断</translation>
     </message>
     <message>
-        <location line="-364"/>
+        <location line="-461"/>
         <source>Sentry detected SoftEther VPN Client service {0}.</source>
         <translation>Sentry が SoftEther VPN Client サービスの状態を検出: {0}。</translation>
     </message>
@@ -809,7 +886,17 @@ SHA-256: {fingerprint}</translation>
         <translation>Sentry がアプリ管理の VPN Gate プロファイル状態を検出: {0}。</translation>
     </message>
     <message>
-        <location line="+18"/>
+        <location line="+8"/>
+        <source>VPN connection lost</source>
+        <translation>VPN 接続が切断されました</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The Sentry firewall is still active and blocking direct traffic.</source>
+        <translation>Sentry ファイアウォールは引き続き有効で、直接通信をブロックしています。</translation>
+    </message>
+    <message>
+        <location line="+23"/>
         <source>Sentry: {0}</source>
         <translation>Sentry: {0}</translation>
     </message>
@@ -839,7 +926,37 @@ SHA-256: {fingerprint}</translation>
         <translation>Sentry モニターを利用できません: {0}</translation>
     </message>
     <message>
+        <location line="+17"/>
+        <source>Automatic connected-state firewall enable is on.</source>
+        <translation>接続中ファイアウォールの自動有効化がオンです。</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Automatic connected-state firewall enable is off.</source>
+        <translation>接続中ファイアウォールの自動有効化がオフです。</translation>
+    </message>
+    <message>
+        <location line="+32"/>
+        <source>Connect to a VPN Gate server once before using Reconnect.</source>
+        <translation>再接続を使う前に、VPN Gate サーバーへ一度接続してください。</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Wait for the current Sentry action to finish before reconnecting.</source>
+        <translation>現在の Sentry 操作が完了してから再接続してください。</translation>
+    </message>
+    <message>
         <location line="+4"/>
+        <source>Reconnecting VPN</source>
+        <translation>VPN に再接続しています</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The Sentry firewall will remain active during reconnection.</source>
+        <translation>再接続中も Sentry ファイアウォールは有効なままです。</translation>
+    </message>
+    <message>
+        <location line="+9"/>
         <source>Sentry startup cleanup: {0}</source>
         <translation>Sentry 起動時のクリーンアップ: {0}</translation>
     </message>
@@ -975,27 +1092,53 @@ SHA-256: {fingerprint}</translation>
     </message>
     <message>
         <location line="+0"/>
-        <location line="+92"/>
+        <location line="+109"/>
         <source>Start</source>
         <translation>起動</translation>
     </message>
     <message>
-        <location line="-87"/>
+        <location line="-104"/>
         <source>Requesting Sentry to {0} the SoftEther VPN Client service. A system authorization prompt may appear.</source>
         <translation>SoftEther VPN Client サービスの{0}を Sentry に要求しています。システム認証画面が表示される場合があります。</translation>
     </message>
     <message>
-        <location line="+40"/>
+        <location line="+25"/>
+        <source>Wait for the current Sentry action to finish before changing firewall state.</source>
+        <translation>ファイアウォールの状態を変更する前に、現在の Sentry 操作が完了するまでお待ちください。</translation>
+    </message>
+    <message>
+        <location line="+18"/>
         <source>Sentry is busy. Firewall request was not sent.</source>
         <translation>Sentry は処理中です。ファイアウォール要求は送信されませんでした。</translation>
     </message>
     <message>
         <location line="+30"/>
+        <location line="+4"/>
         <source>Firewall action failed</source>
         <translation>ファイアウォール操作に失敗しました</translation>
     </message>
     <message>
-        <location line="+28"/>
+        <location line="+5"/>
+        <source>Sentry firewall active</source>
+        <translation>Sentry ファイアウォールが有効です</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Direct traffic is restricted to the verified VPN path.</source>
+        <translation>直接通信は確認済みの VPN 経路に制限されています。</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Sentry firewall released</source>
+        <translation>Sentry ファイアウォールを解除しました</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Traffic now follows the system routes and firewall rules.</source>
+        <translation>通信はシステムのルートとファイアウォール規則に従います。</translation>
+    </message>
+    <message>
+        <location line="+27"/>
         <source>GUI &lt;- Sentry service action result: {0!r}</source>
         <translation>GUI &lt;- Sentry サービス操作の結果: {0!r}</translation>
     </message>
@@ -1007,28 +1150,28 @@ SHA-256: {fingerprint}</translation>
     </message>
     <message>
         <location line="-36"/>
-        <location line="+49"/>
+        <location line="+58"/>
         <source>Running</source>
         <translation>実行中</translation>
     </message>
     <message>
-        <location line="-480"/>
-        <location line="+431"/>
+        <location line="-593"/>
+        <location line="+535"/>
         <source>Stopped</source>
         <translation>停止</translation>
     </message>
     <message>
-        <location line="-928"/>
+        <location line="-1090"/>
         <source>SoftEther VPN — Server Browser Preview</source>
         <translation>SoftEther VPN — サーバーブラウザー プレビュー</translation>
     </message>
     <message>
-        <location line="+89"/>
+        <location line="+123"/>
         <source>SoftEther VPN — Server Browser</source>
         <translation>SoftEther VPN — サーバーブラウザー</translation>
     </message>
     <message>
-        <location line="+230"/>
+        <location line="+249"/>
         <source>Restart the GUI now to apply the selected language?</source>
         <translation>選択した言語を適用するため、GUI を今すぐ再起動しますか？</translation>
     </message>
@@ -1043,12 +1186,12 @@ SHA-256: {fingerprint}</translation>
         <translation>キャンセル</translation>
     </message>
     <message>
-        <location line="+142"/>
+        <location line="+147"/>
         <source>alive</source>
         <translation>稼働中</translation>
     </message>
     <message>
-        <location line="+156"/>
+        <location line="+243"/>
         <source>Requesting Sentry to connect to the fixed VM lab profile. Routes and DNS will be left unchanged.</source>
         <translation>Sentry に固定 VM ラボプロファイルへの接続を要求しています。ルートと DNS は変更されません。</translation>
     </message>
@@ -1094,31 +1237,31 @@ SHA-256: {fingerprint}</translation>
     </message>
     <message>
         <location line="+23"/>
-        <location line="+92"/>
+        <location line="+109"/>
         <source>Stop</source>
         <translation>停止</translation>
     </message>
     <message>
-        <location line="-90"/>
+        <location line="-107"/>
         <source>Stopping…</source>
         <translation>停止中…</translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+127"/>
-        <location line="+109"/>
+        <location line="+144"/>
+        <location line="+125"/>
         <source>start</source>
         <translation>開始</translation>
     </message>
     <message>
-        <location line="-236"/>
-        <location line="+127"/>
-        <location line="+109"/>
+        <location line="-269"/>
+        <location line="+144"/>
+        <location line="+125"/>
         <source>stop</source>
         <translation>停止</translation>
     </message>
     <message>
-        <location line="-145"/>
+        <location line="-161"/>
         <source>Connect</source>
         <translation>接続</translation>
     </message>
@@ -1139,18 +1282,18 @@ SHA-256: {fingerprint}</translation>
     </message>
     <message>
         <location line="+8"/>
-        <location line="+109"/>
+        <location line="+125"/>
         <source>Start failed</source>
         <translation>起動に失敗しました</translation>
     </message>
     <message>
-        <location line="-109"/>
-        <location line="+109"/>
+        <location line="-125"/>
+        <location line="+125"/>
         <source>Stop failed</source>
         <translation>停止に失敗しました</translation>
     </message>
     <message>
-        <location line="-105"/>
+        <location line="-121"/>
         <source>Sentry could not {0} SoftEther: {1}</source>
         <translation>Sentry は SoftEther を{0}できませんでした: {1}</translation>
     </message>
@@ -1160,7 +1303,17 @@ SHA-256: {fingerprint}</translation>
         <translation>GUI &lt;- Sentry VPN Gate 操作の結果: {0!r}</translation>
     </message>
     <message>
-        <location line="+31"/>
+        <location line="+24"/>
+        <source>VPN connected</source>
+        <translation>VPN に接続しました</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The VPN session is established. Sentry is checking network setup.</source>
+        <translation>VPN セッションが確立されました。Sentry がネットワーク設定を確認しています。</translation>
+    </message>
+    <message>
+        <location line="+15"/>
         <source>Sentry connected to VPN Gate: {0}</source>
         <translation>Sentry が VPN Gate に接続しました: {0}</translation>
     </message>
@@ -1175,7 +1328,7 @@ SHA-256: {fingerprint}</translation>
         <translation>Sentry が VPN Gate から切断しました: {0}</translation>
     </message>
     <message>
-        <location line="+12"/>
+        <location line="+15"/>
         <source>User approved first-use VPN Gate certificate for {0}:{1} (SHA-256 {2}).</source>
         <translation>VPN Gate 証明書を初回接続時に信頼しました: {0}:{1} (SHA-256 {2})。</translation>
     </message>
@@ -1195,12 +1348,12 @@ SHA-256: {fingerprint}</translation>
         <translation>Sentry 接続要求に失敗しました: {0}</translation>
     </message>
     <message>
-        <location line="+10"/>
+        <location line="+14"/>
         <source>Could not reach Sentry to {0} SoftEther: {1}</source>
         <translation>SoftEther の{0}のために Sentry に接続できませんでした: {1}</translation>
     </message>
     <message>
-        <location line="+20"/>
+        <location line="+26"/>
         <source>GUI button click: Refresh list.</source>
         <translation>GUI ボタン操作: 一覧を更新。</translation>
     </message>
@@ -1350,7 +1503,7 @@ SHA-256: {fingerprint}</translation>
         <translation>閉じる前にサーバー一覧の更新を完了しています…</translation>
     </message>
     <message>
-        <location line="+7"/>
+        <location line="+8"/>
         <source>Sentry action still running</source>
         <translation>Sentry の処理を実行中です</translation>
     </message>
@@ -1466,7 +1619,7 @@ SHA-256: {fingerprint}</translation>
 <context>
     <name>ServerDetailsPanel</name>
     <message>
-        <location filename="../widgets/details.py" line="+75"/>
+        <location filename="../widgets/details.py" line="+85"/>
         <source>Country</source>
         <translation>国</translation>
     </message>
@@ -1526,7 +1679,7 @@ SHA-256: {fingerprint}</translation>
         <translation>運営者</translation>
     </message>
     <message>
-        <location line="-54"/>
+        <location line="-63"/>
         <source>Actions</source>
         <translation>操作</translation>
     </message>
@@ -1556,7 +1709,17 @@ SHA-256: {fingerprint}</translation>
         <translation>このアプリが管理する VPN Gate 接続を切断します。</translation>
     </message>
     <message>
-        <location line="+9"/>
+        <location line="+3"/>
+        <source>Reconnect</source>
+        <translation>再接続</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Clear guarded VPN network state and reconnect while keeping the Sentry firewall active.</source>
+        <translation>Sentry ファイアウォールを有効に保ったまま、保護状態の VPN ネットワーク設定を解除して再接続します。</translation>
+    </message>
+    <message>
+        <location line="+12"/>
         <source>Server details</source>
         <translation>サーバー情報</translation>
     </message>
