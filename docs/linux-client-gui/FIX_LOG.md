@@ -1466,3 +1466,14 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
   stopped the rollback timer. This validates fail-closed handling of the
   active UFW ruleset without replacing or flushing it.
 - Firewalld, Docker-created rules, and public IPv6 behavior remain untested.
+
+## 2026-12-30 — Check IPv6 underlay availability in the client VM
+
+- With VPN and firewalls off, the client had an IPv6 default route via
+  `fe80::2` on `enp0s8`, but `curl -6 --interface enp0s8` to
+  `api64.ipify.org:443` failed immediately with a connection error.
+- This does not show that Sentry blocks IPv6. Public IPv6 egress was not
+  established before enabling Sentry, so the client VM cannot currently run a
+  meaningful IPv6 leak/block comparison. Firewalld and Docker services were
+  also inactive. Their coexistence checks need a VM where those managers are
+  installed and can be safely enabled for a bounded test.

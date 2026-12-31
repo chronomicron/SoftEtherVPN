@@ -86,9 +86,11 @@ The installed Sentry privilege and lifecycle design is documented in [SENTRY_DES
    relay-scoped UDP allowance unless a supported control is demonstrated.
 6. **Finish the protection test matrix.** DHCP T1, T2/rebind, and local lease
    expiry passed using the bounded manual lifecycle probe. Active UFW refusal
-   passed with rollback. Test active firewalld and Docker-created rules without
-   disabling or flushing existing policy.
-   Test direct IPv6 behavior on a lab underlay with working public IPv6. Add
+   passed with rollback. Firewalld and Docker were inactive in the client VM.
+   Their active-manager tests need a suitable disposable environment. The VM
+   had an IPv6 default route, but a no-firewall `curl -6` baseline to
+   `api64.ipify.org:443` failed, so public IPv6 blocking remains untested.
+   Repeat that test only on an underlay with working public IPv6. Add
    content-based start/end markers to captures because VirtualBox timestamps
    have appeared near the Unix epoch. State exactly which interfaces,
    destinations, and time windows each capture covers.

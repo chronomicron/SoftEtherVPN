@@ -44,8 +44,10 @@ chronological record.
 - **Recent live validation:** firewall-on backup reconnect, DHCP T1/T2/expiry,
   and active-UFW refusal have passed. The DHCP server lease is restored to
   7200 seconds, UFW is disabled, and the Sentry firewall table is absent.
-  Remaining protection-matrix work includes active firewalld, Docker-created
-  firewall rules, and direct IPv6 behavior on an underlay with public IPv6.
+  Firewalld and Docker services are inactive in the client VM. It has an IPv6
+  default route, but a no-firewall IPv6 HTTPS probe failed, so there is no
+  public IPv6 baseline to test against Sentry. Those checks require a suitable
+  disposable environment.
   The backup reconnect passed in the final round, though one earlier run failed
   the delayed route-restoration check. Repeatability remains a follow-up.
 - **VM boot caveat:** both Linux Mint guests showed RCU stall warnings while
