@@ -46,8 +46,17 @@ if [[ -f "$SYSTEM_SENTRY/protocol.py" ]]; then
   installed_protocol="$(sed -n 's/^PROTOCOL_VERSION = \([0-9][0-9]*\)$/\1/p' "$SYSTEM_SENTRY/protocol.py" | head -n 1)"
 fi
 needs_sentry_update=false
-if [[ "$unit_found" == true && "$source_protocol" != "$installed_protocol" ]]; then
-  needs_sentry_update=true
+if [[ "$unit_found" == true ]]; then
+  # Protocol compatibility alone is not enough. Sentry fixes often change a
+  # module without changing the wire protocol, and an old installed module can
+  # otherwise keep refusing a firewall action after the GUI source is updated.
+  for source_file in "$SCRIPT_DIR"/sentry/*.py; do
+    installed_file="$SYSTEM_SENTRY/${source_file##*/}"
+    if [[ ! -f "$installed_file" ]] || ! cmp -s -- "$source_file" "$installed_file"; then
+      needs_sentry_update=true
+      break
+    fi
+  done
 fi
 needs_sentry_restart=false
 if [[ "$unit_found" == true ]] && ! systemctl is-active --quiet softether-sentry.service; then
@@ -91,27 +100,39 @@ for proc in Path("/proc").iterdir():
 PY
 )
 
-if ((${#GUI_PIDS[@]} > 0)) || [[ "$needs_sentry_update" == true ]] || [[ "$needs_sentry_restart" == true ]] || [[ "$needs_sentry_unit_fix" == true ]]; then
-  printf 'An existing GUI instance or a mismatched installed Sentry service was found.\n'
+if ((${#GUI_PIDS[@]} > 0)) || [[ "$needs_sentry_update" == true ]] || [[ "$needs_sentry_unit_fix" == true ]]; then
   if ((${#GUI_PIDS[@]} > 0)); then
+    printf 'A previous GUI process was found.\n'
     printf 'GUI process IDs: %s\n' "${GUI_PIDS[*]}"
+    printf 'The old GUI will be stopped. Unsaved edits may be lost.\n'
+  else
+    printf 'No previous GUI process was found.\n'
   fi
   if [[ "$needs_sentry_update" == true ]]; then
-    printf 'Checkout Sentry protocol: %s. Installed Sentry protocol: %s.\n' \
+    printf 'The installed Sentry service differs from this checkout and needs updating.\n'
+    printf 'Installed Sentry files differ from this checkout. Checkout protocol: %s. Installed protocol: %s.\n' \
       "${source_protocol:-unknown}" "${installed_protocol:-missing}"
-    printf 'Updating and restarting Sentry can interrupt an active VPN. Its normal shutdown cleanup will run. An active firewall may remain enabled.\n'
+    printf 'The launcher will install the complete Sentry source and restart the service. This can interrupt an active VPN. Sentry will attempt a full orderly cleanup first and report any state it could not safely remove.\n'
   elif [[ "$needs_sentry_restart" == true ]]; then
-    printf 'The installed Sentry service is not active and must be started.\n'
+    printf 'The installed Sentry service is inactive and will be started. This is expected after using Shutdown VPN & Sentry.\n'
+  elif [[ "$needs_sentry_unit_fix" == true ]]; then
+    printf 'The installed Sentry service settings need repair before startup.\n'
+  else
+    printf 'The installed Sentry service is ready.\n'
   fi
   if [[ "$needs_sentry_unit_fix" == true ]]; then
     printf 'Sentry service settings need repair. The systemd override will correct socket group access and stop rapid restart loops.\n'
     printf 'Installed service group: %s. Installed restart limit: %s. Required group: softether-sentry. Required restart burst: 3 per 60 seconds.\n' \
       "${installed_service_group:-unknown}" "${installed_start_limit_burst:-unknown}"
   fi
-  if ((${#GUI_PIDS[@]} > 0)); then
-    printf 'The old GUI will be stopped. Unsaved edits may be lost.\n'
+  if ((${#GUI_PIDS[@]} > 0)) && { [[ "$needs_sentry_update" == true ]] || [[ "$needs_sentry_restart" == true ]] || [[ "$needs_sentry_unit_fix" == true ]]; }; then
+    prompt='Stop old GUI instance(s) and start/update Sentry if needed? [y/N] '
+  elif ((${#GUI_PIDS[@]} > 0)); then
+    prompt='Stop the old GUI instance and continue? [y/N] '
+  else
+    prompt='Start/update Sentry and continue launching the GUI? [y/N] '
   fi
-  read -r -p 'Stop old GUI instance(s) and update/restart Sentry if needed? [y/N] ' answer </dev/tty || answer=""
+  read -r -p "$prompt" answer </dev/tty || answer=""
   if [[ "$answer" != "y" && "$answer" != "Y" ]]; then
     printf 'Startup cleanup cancelled. No processes or service files were changed.\n' >&2
     exit 1
@@ -170,6 +191,9 @@ if [[ "$needs_sentry_unit_fix" == true ]]; then
 fi
 
 if [[ "$needs_sentry_update" == true || "$needs_sentry_restart" == true || "$needs_sentry_unit_fix" == true ]]; then
+  if [[ "$needs_sentry_restart" == true && "$needs_sentry_update" != true && "$needs_sentry_unit_fix" != true ]]; then
+    printf 'Starting the managed Sentry service as part of GUI startup.\n'
+  fi
   sudo systemctl reset-failed softether-sentry.service
   sudo systemctl restart softether-sentry.service
   if [[ "$needs_sentry_update" == true ]]; then
@@ -246,7 +270,8 @@ if status is None:
 
 print(
     "Managed Sentry API is responding with the checkout protocol. "
-    f"Client={status.get('softether_client')} firewall={status.get('firewall_status')}"
+    f"Client={status.get('softether_client', 'unknown')} "
+    f"firewall={status.get('firewall_status', 'unknown')}"
 )
 PY
 fi

@@ -3,6 +3,7 @@ from __future__ import annotations
 import grp
 import io
 import pwd
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -193,7 +194,7 @@ def test_managed_service_reports_recovery_failure_and_removes_its_socket(
     assert not socket_path.exists()
 
 
-def test_managed_service_cleans_up_owned_dhcp_state_on_orderly_shutdown(
+def test_managed_service_cleans_up_all_owned_state_on_orderly_shutdown(
     tmp_path: Path, monkeypatch, capsys
 ):
     socket_path = tmp_path / "control.sock"
@@ -202,14 +203,19 @@ def test_managed_service_cleans_up_owned_dhcp_state_on_orderly_shutdown(
     class StoppableSession:
         status = SimpleNamespace(phase="idle", detail="")
 
-        def shutdown_preserving_guard(self):
-            events.append("stop-dhcp")
-            return SimpleNamespace(phase="idle", detail="lease released")
+        def reset_managed_state(self):
+            events.append("reset-managed-state")
+            return {"ok": True, "message": "reset complete"}
 
     class StoppingServer:
         def __init__(self, path, **_kwargs):
             path.touch()
-            self.state = SimpleNamespace(network_session=StoppableSession())
+            session = StoppableSession()
+            self.state = SimpleNamespace(
+                network_session=session,
+                _action_lock=threading.Lock(),
+                reset_managed_state=session.reset_managed_state,
+            )
 
         def serve_forever(self, poll_interval):
             assert poll_interval == 0.5
@@ -227,12 +233,12 @@ def test_managed_service_cleans_up_owned_dhcp_state_on_orderly_shutdown(
     monkeypatch.setattr(system_service, "SentryServer", StoppingServer)
 
     assert system_service.main() == 0
-    assert events == ["serve", "stop-dhcp", "close-server"]
+    assert events == ["serve", "reset-managed-state", "close-server"]
     assert not socket_path.exists()
     assert capsys.readouterr().err == ""
 
 
-def test_managed_service_logs_dhcp_cleanup_failure_without_leaving_socket(
+def test_managed_service_logs_reset_failure_without_leaving_socket(
     tmp_path: Path, monkeypatch, capsys
 ):
     socket_path = tmp_path / "control.sock"
@@ -240,13 +246,18 @@ def test_managed_service_logs_dhcp_cleanup_failure_without_leaving_socket(
     class FailedStopSession:
         status = SimpleNamespace(phase="idle", detail="")
 
-        def shutdown_preserving_guard(self):
-            return SimpleNamespace(phase="failed", detail="address cleanup failed")
+        def reset_managed_state(self):
+            return {"ok": False, "details": "address cleanup failed"}
 
     class StoppingServer:
         def __init__(self, path, **_kwargs):
             path.touch()
-            self.state = SimpleNamespace(network_session=FailedStopSession())
+            session = FailedStopSession()
+            self.state = SimpleNamespace(
+                network_session=session,
+                _action_lock=threading.Lock(),
+                reset_managed_state=session.reset_managed_state,
+            )
 
         def serve_forever(self, poll_interval):
             pass
@@ -263,7 +274,7 @@ def test_managed_service_logs_dhcp_cleanup_failure_without_leaving_socket(
     monkeypatch.setattr(system_service, "SentryServer", StoppingServer)
 
     assert system_service.main() == 0
-    assert "Could not clean up managed DHCP state during shutdown: address cleanup failed" in capsys.readouterr().err
+    assert "Could not clean up managed Sentry state during shutdown: address cleanup failed" in capsys.readouterr().err
     assert not socket_path.exists()
 
 

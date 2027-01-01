@@ -8,7 +8,10 @@ The installed Sentry privilege and lifecycle design is documented in [SENTRY_DES
 
 - **Done:** PySide6 interface with persistent safety dashboard, country/server browser, search, sorting, saved favorites with latest-catalog and active-connection markers, per-favorite location labels and notes, server details, terminal-style activity log, and a custom RJ45-plug application/window icon.
 - **Done (translation infrastructure):** Qt Linguist `.ts` catalogs, the Language menu, and per-user INI persistence support system language, English, French, and Japanese. Japanese is complete for extracted source strings; French is partial and falls back to English for unfinished entries. App-authored messages translate templates before formatting, GUI-generated status labels are localized, and internal state comparisons use untranslated identifiers. The language prompt offers **Restart now** or **Cancel**. Restart now relaunches only the GUI. An AST regression test checks translation call order and a runtime test verifies a Japanese status message. Raw server/protocol output and inserted diagnostic details remain in their original language. See [`translations/README.md`](../../linux-client-gui/translations/README.md) for contributor workflow.
+- **Done (About and release checks):** the About menu identifies the GUI as an independent community companion, links to official SoftEther project information, credits Linux GUI development to `chronomicron`, displays the repository's Apache License 2.0, and checks latest published GitHub release metadata for the official repository and the GUI development fork. The check is informational and does not install code. Automatic installation remains future work until versioned, verified release artifacts and a safe Sentry/GUI update flow exist.
+- **Done (localized control guidance):** short hover tooltips explain primary menu actions, all four safety-card headings, VPN and service controls, firewall actions, automatic-firewall preference, server search/sorting and catalog fields, favorites, and activity-log actions. The automatic-firewall checkbox uses light text on its dark-blue card. Tooltip strings use Qt translation calls and are translated in the Japanese catalog and the new safety-card French entries; the broader French catalog remains partial with English fallback.
 - **Done:** per-user INI settings, catalog cache, favorites, and log under XDG config/data paths.
+- **Future:** package and sign versioned GUI/Sentry release artifacts, then design a user-confirmed updater with integrity verification, rollback, and service-safe Sentry installation. Do not update the SoftEther Client engine as part of GUI self-update.
 - **Done:** VPN Gate CSV catalog refresh, plus HTML-page enrichment for SoftEther TCP port metadata.
 - **Done:** per-user Sentry monitor and versioned local socket protocol with heartbeat/status reporting.
 - **Done:** fixed SoftEther Client start/stop actions and one app-managed anonymous VPN Gate profile, including certificate fingerprint review and pinning.
@@ -31,9 +34,10 @@ The installed Sentry privilege and lifecycle design is documented in [SENTRY_DES
 - **Sentry firewall tunnel-loss capture (2026-12-30):** with VPN Gate relay `219.100.37.118` connected and the GUI-managed firewall Active, an external `AccountDisconnect` dropped the VPN session. The Sentry table remained present, a direct HTTPS request bound to `enp0s8` timed out, and GUI Release completed. The VirtualBox NAT NIC capture had no packets to `1.1.1.1:443`. The client-side five-minute rollback timer was stopped after Release. This verifies one numeric IPv4 destination and one capture window. It does not establish general IPv4 or IPv6 leak protection.
 - **VirtualBox guest boot instability (2026-12-30):** both Mint guests showed kernel RCU stall warnings while starting systemd services under kernel `7.0.0-56-generic`. The server root filesystem `/dev/sda3` required one manual fsck repair after an unclean or incomplete shutdown; it then booted read/write with free space and no current I/O errors. The prior guest journal records that shutdown was requested but does not show its final completion. Cause of the RCU stalls and filesystem inconsistency remains undetermined. Treat these as lab environment issues, separate from firewall test results.
 - **IPv6 lab transport and routed path validated (2026-12-28):** a separate `IPV6LAB` hub bridged to a SoftEther-created TAP carried IPv6 neighbor discovery and static-address traffic. Through the GUI's fixed `lab-ipv6` connection, the client VM manually added `fd77:77::2/64` to `vpn_lab6` and a route for `fd88:88::/64` through `fd77:77::1`. It reached the first isolated server-side namespace at `fd77:77::1` and a second namespace at `fd88:88::2` with 3/3 successful pings and TTL 63. The temporary client address and route were then removed. This confirms static IPv6 transport and one routed hop inside the lab. It does not validate Sentry-managed IPv6 address/route setup or public IPv6 egress. The server VM's `curl -6` egress test failed, and automatic address configuration remains unverified.
-- **Firewall development preflight and recovery (source/tests, live retest pending):** unrelated nftables and iptables tables are preserved and no longer block additive Sentry activation. Active UFW and firewalld remain refused. New table comments identify `owner=SoftEtherVPN-GUI`, `component=Sentry`, and a random instance ID. Repair can remove all orphaned `inet` tables with the exact project marker, then apply one fresh policy after verifying the live VPN path. It leaves every unmarked table untouched. Automated tests cover multiple orphaned tables, legacy labels, and unrelated tables. Live additive coexistence has not yet been revalidated.
+- **Firewall development preflight and recovery (source/tests and focused live checks):** unrelated nftables and iptables tables are preserved and no longer block additive Sentry activation. A client-VM test confirmed Sentry Enable and Release preserved an unrelated empty nftables table and the test removed only its own table. Active UFW and firewalld remain refused. New table comments identify `owner=SoftEtherVPN-GUI`, `component=Sentry`, and a random instance ID. Repair can remove all orphaned `inet` tables with the exact project marker, then apply one fresh policy after verifying the live VPN path. It leaves every unmarked table untouched. Automated tests cover multiple orphaned tables, legacy labels, and unrelated tables. Coexistence with active foreign chains remains unverified.
 - **Firewall lifecycle prototype (source/tests and client-VM checks):** managed Sentry accepts fixed Enable, Repair, and Release actions. Enable requires an active managed lease, SoftEther connection, owned IPv4 route/DNS state, matching relay/account settings, and verified active route lookups. The manager runs coexistence preflight and `nft --check`, writes a root-owned journal, applies its owned table, and verifies its marker. Release removes only a table matching Sentry's journal and marker. Client-VM checks confirmed VPN egress through the tunnel, blocked underlay-bound traffic, fail-closed Disconnect behavior, and explicit Release. A Sentry process/service failure can leave the table in place for recovery through the managed service.
 - **Firewall status and controls (source/tests and initial VM check):** managed Sentry reports `active`, `inactive`, `unknown`, or `not_managed`. The safety card's Repair action now handles an inactive VPN-verified firewall, a journaled missing table, or orphaned project-labeled tables. Active UFW/firewalld and other kernel integrations remain subject to live validation.
+- **Managed shutdown cleanup (live VM clean-path check passed):** the confirmed shutdown flow disconnected the VPN, stopped the SoftEther Client and Sentry, left the Sentry table absent, restored both default routes, and left no rollback timers. Failure reporting and preservation of a firewall when route/DNS restoration cannot be verified still need failure-injection validation. The launcher also compares all checkout Sentry Python modules with installed modules, so a changed module is installed even when the protocol number is unchanged. The VM update successfully repaired the service group/restart settings and the GUI connected to the updated Sentry protocol.
 - **Effective firewall status verification (source and client VM validated 2026-12-28):** the journal records a canonical fingerprint of the rules observed after apply. Status reports Active only when the live table fingerprint and ownership marker match the journal. In the client VM, an unaltered table reported Active. After a harmless loopback rule was added, the card reported Unknown and kept Release available. Release removed the table, and `nft list tables` was empty afterward. The five-minute rollback timer was stopped. A first apply exposed nft's removal of a redundant ICMPv6 protocol qualifier in rendered output; the normalizer was corrected and the subsequent clean apply passed. Tests also cover legacy records and recovery refusing a changed table.
 - **Connected firewall live-ruleset review (2026-12-28):** while the GUI firewall was active, `nft -a list ruleset` showed only the owned `inet softether_sentry` table. Its input/output hooks, drop policies, and rules matched the generated policy in this snapshot. UDP capture showed acceleration traffic between local port `39055` and relay port `40003`. Those values are session observations, not safe constants. The installed `vpncmd` help does not expose `DISABLEUDP` for `AccountDetailSet`; the attempted command was rejected and UDP acceleration remained active. UDP narrowing is deferred until a supported way to constrain the negotiated endpoint or disable acceleration is established. This snapshot does not test coexistence with another host firewall.
 - **Read-only firewall check (source/tests only):** one CLI now combines the known-firewall preflight with a generated connected-policy `nft --check`. It provides a single safe VM check before any further implementation. It never applies firewall rules.
@@ -84,15 +88,14 @@ The installed Sentry privilege and lifecycle design is documented in [SENTRY_DES
    `vpncmd` builds together, including VPN Gate connection and certificate
    behavior plus any supported UDP-acceleration setting. Keep the
    relay-scoped UDP allowance unless a supported control is demonstrated.
-6. **Finish the protection test matrix.** DHCP T1, T2/rebind, and local lease
-   expiry passed using the bounded manual lifecycle probe. Active UFW refusal
-   passed with rollback. Firewalld and Docker were inactive in the client VM.
-   Their active-manager checks need a disposable environment with existing
-   policy, which must be left untouched. The VM had an IPv6 default route, but
-   the no-firewall public IPv6 HTTPS baseline failed, so IPv6 blocking remains
-   untested. Repeat only on an underlay with working public IPv6. The complete
-   current inventory, pass/fail scope, safe stopping conditions, and remaining
-   live checks are in [FIREWALL_TEST_PLAN.md](FIREWALL_TEST_PLAN.md).
+6. **Protection test matrix substantially validated.** DHCP T1, T2/rebind,
+   and local lease expiry passed using the bounded manual lifecycle probe. An
+   installed-Sentry T1 renewal passed with the firewall active. Active UFW and
+   firewalld refusal checks passed in the client VM. Docker manager behavior
+   remains optional follow-up coverage. The VM's no-firewall public IPv6 HTTPS
+   baseline failed, so direct IPv6 blocking remains untested until an underlay
+   with working public IPv6 is available. See
+   [FIREWALL_TEST_PLAN.md](FIREWALL_TEST_PLAN.md) for scope and evidence.
 7. **Prepare test tooling for release.** The firewall test plan now indexes
    prerequisites, rollback behavior, expected observations, and remaining
    environment needs. Keep lab-only and test-only controls out of release
@@ -101,7 +104,7 @@ The installed Sentry privilege and lifecycle design is documented in [SENTRY_DES
 ## Next: harden the connected-state firewall one change at a time
 
 - **Implemented, awaiting full validation:** the safety dashboard offers an opt-in, per-user INI preference to enable the connected-state firewall after Sentry reports an established VPN session and active DHCP, IPv4 routes, and DNS. On VPN loss while the table is active, the GUI offers reconnect, firewall release, or keep protection active. Reconnect clears guarded VPN route/DNS state and reconnects the last VPN Gate server without releasing the firewall. This is connected-state protection and recovery. Boot-time lockdown, IPv6 VPN routing, and universal firewall-manager coexistence are not provided.
-- **Implemented, awaiting host validation:** `run_gui.sh` checks for an existing GUI from this checkout and a mismatch between source and installed Sentry protocol versions. One confirmation allows it to stop the GUI process, update installed Sentry Python modules when needed, and restart Sentry through systemd. It gives the GUI a brief termination period, then force-stops it if needed. Sentry is never force-killed. The Application menu also offers a clean GUI restart. If socket permissions remain denied, a Linux sign-out/sign-in may be needed to refresh desktop group membership.
+- **Implemented, awaiting host validation:** `run_gui.sh` checks for an existing GUI from this checkout and compares each Sentry Python module in the checkout with the installed module, so same-protocol fixes are updated too. One confirmation allows it to stop the GUI process, update installed Sentry Python modules when needed, and restart Sentry through systemd. It gives the GUI a brief termination period, then force-stops it if needed. Sentry is never force-killed. The Application menu also offers a clean GUI restart. If socket permissions remain denied, a Linux sign-out/sign-in may be needed to refresh desktop group membership.
 
 Keep this work in the client VM with a rollback timer for every test that loads
 rules. Each numbered item should be reviewed and tested before starting the
@@ -186,13 +189,12 @@ Checked against `931b6a30` on 2026-12-31. The new review's overall assessment
 matches the recorded test results. These items are open follow-ups, with their
 scope kept separate from the already-completed client-VM rounds.
 
-1. **Relay exception ownership:** the current TCP and UDP relay rules are
-   interface-independent and do not constrain the local socket UID. Before
-   packaging, verify which UID owns the `vpnclient` sockets and evaluate an
-   `skuid` restriction. Matching UID 0 would limit ordinary-user processes,
-   while still permitting all root-owned processes, so it is a mitigation to
-   assess rather than a per-process identity check. Keep the UDP allowance
-   unless a supported acceleration control is demonstrated.
+1. **Done in source; client-VM syntax/live check remains:** TCP and UDP relay
+   exceptions now require `meta skuid 0`, in addition to the selected relay
+   address and protocol/port. This blocks ordinary-user processes from using
+   the bootstrap exception. UID 0 still includes every root-owned process, so
+   this is not a per-process identity check. Keep the UDP allowance unless a
+   supported acceleration control is demonstrated.
 2. **Underlay migration and restoration:** relay rule matching works across
    an already-configured alternate interface, but Sentry's relay route and
    DHCP exceptions are still tied to the selected underlay. The final
@@ -201,27 +203,33 @@ scope kept separate from the already-completed client-VM rounds.
    metrics, NetworkManager state, relay FIB lookup, and route-cache evidence
    before and after primary-link restoration. The observed relay resets are
    recorded as observations. Their cause has not been established.
-3. **Live-rule verification:** table discovery and ownership use `nft --json`,
-   while the stored rules digest is computed from normalized text output. Add
-   structural rule verification and saved `nft` output fixtures before
-   expanding supported-distribution claims.
+3. **Done in source and fixtures; live version capture remains:** status,
+   recovery, and apply verification now validate JSON table/chain structure,
+   drop policies, rule counts, and root-only relay exceptions. The existing
+   normalized-text policy fingerprint remains in place to check the complete
+   live rules against the generated policy. Added representative JSON schema
+   fixtures that vary metadata and handles. Capture actual output from target
+   Mint/Debian versions before expanding supported-distribution claims.
 4. **Preflight packaging decision:** missing firewall inspection tools
    currently produce an explicit refusal. Before packaging, decide whether
    these tools are required package dependencies or whether a confirmed
    absent manager may be treated as absent. Keep actual inspection errors
    fail-closed.
-5. **Wire and service-loop lifecycle coverage:** the 300-second T1/T2/expiry
-   checks exercised the manual lifecycle probe. T2 and expiry used injected
-   timeouts, not dropped DHCP packets, and the timed checks did not exercise
-   the installed Sentry loop with the firewall active. A real managed lab
-   profile and bounded server-side packet-loss tests are future integration
-   work.
-6. **Manager-specific coexistence:** the current client VM has UFW active in
-   the latest inventory. The general unrelated-table and UFW refusal checks
-   passed. Firewalld and Docker-specific live behavior remains unobserved.
-   Treat a clean disposable VM with one manager enabled as optional broader
-   compatibility evidence, not as a reason to repeat the existing client-VM
-   test rounds. Do not disable pre-existing manager policy.
+5. **Wire and service-loop lifecycle coverage:** an installed-Sentry T1
+   renewal passed with the VPN, address, routes, DNS, and firewall active.
+   Manual 300-second T1/T2/expiry checks passed in the isolated lab. T2 and
+   expiry used injected timeouts, not dropped DHCP packets, and have not been
+   exercised through the installed Sentry loop with the firewall active. A
+   real managed lab profile and bounded server-side packet-loss tests are
+   future integration work.
+6. **Manager-specific coexistence:** an earlier client-VM inventory found
+   UFW active, while the later unrelated-empty-table test passed its
+   preflight, indicating UFW was inactive during that run. The empty-table
+   check does not validate active foreign chains. Live firewalld and Docker
+   behavior remains unobserved. Treat a clean disposable VM with one manager
+   enabled as optional broader compatibility evidence, not as a reason to
+   repeat existing client-VM rounds. Do not disable pre-existing manager
+   policy.
 7. **Lab and housekeeping:** the fixed `VM Lab Debug` connection intentionally
    skips managed DHCP, route, DNS, and firewall setup. A custom server profile
    that uses the full managed path would enable later tests against the
@@ -230,6 +238,135 @@ scope kept separate from the already-completed client-VM rounds.
    Current local branch refs and their unique commits must be inspected before
    any branch cleanup. Do not delete unmerged work based on the review's older
    branch names.
+
+## Consolidated outstanding work from Claude and Qwen reviews
+
+This checklist consolidates `SoftEtherVPN_Claude_comments.md` and
+`SoftEtherVPN_Qwen_comments.md` against the current source and recorded test
+results. Completed work is identified here so it is not repeated as a new
+test round.
+
+### Security and protection behavior
+
+- **Empty-table coexistence — passed in the client VM.** Sentry enabled and
+  released its own table while preserving an unrelated empty nftables table.
+  The script then removed only its probe table and stopped its rollback timer.
+  This does not validate coexistence with active foreign chains.
+- **Relay TCP/UDP allowance — focused client-VM check passed once.** Both
+  relay output exceptions require `meta skuid 0`. The installed table and
+  rendered-policy/`nft --check` probe showed the UID match. With the firewall
+  Active, `vpnclient` was UID 0, the VPN HTTPS probe succeeded, and the regular
+  user’s direct relay request timed out. In-guest capture showed relay TCP on
+  443 and bidirectional UDP acceleration on 40003. One repeat run could check
+  repeatability if desired. UID 0 includes every root process and does not
+  uniquely identify `vpnclient`.
+- **SoftEther management-password boundary (Qwen).** In a snapshotted client
+  VM, determine whether local users can currently manage `vpnclient` directly
+  and test a separate random management password. Prove Sentry can pass it
+  without process arguments, GUI/INI exposure, or logs, and that direct
+  unauthorized `vpncmd` access is rejected. Confirm recovery from a protected
+  configuration backup before adopting the mechanism. If no safe handoff is
+  supported, document that Sentry cannot enforce exclusive local control.
+  This is distinct from the Linux administrator password used for installation.
+- **Independent egress verification (Claude).** Add a bounded, fail-closed
+  check that tests actual tunnel egress before the UI claims routing is
+  verified. Specify the endpoint, timeout, DNS behavior, and how IPv6 is
+  represented. Current route lookups alone are not proof of public egress.
+- **Automated recovery after loss (Claude).** Add one-click/automatic reconnect
+  with bounded backoff while the firewall stays active. Keep the existing
+  tested manual recovery path and show accurate status if reconnect fails.
+- **Lock-before-connect and boot lockdown (Claude).** Design a relay set,
+  explicit locked-connecting state, and early-boot behavior before coding.
+  Define and test failed startup, restart, suspend/resume, VPN loss, release,
+  and administrator recovery. Boot-time lockdown remains unimplemented.
+
+### Remaining live validation
+
+- **Managed DHCP lifecycle (Claude and Qwen).** T1/T2/expiry passed in the
+  bounded manual lifecycle probe, but that probe did not exercise installed
+  Sentry's event loop with the firewall active. Use a fully managed lab
+  profile and bounded DHCP reply-loss injection. Do not use `nft flush ruleset`
+  on a system with existing policy. Exercise exact Sentry-owned table removal
+  and Repair instead, preserving all unrelated firewall state.
+- **Firewall-manager coexistence (Claude and Qwen).** Active UFW and active
+  firewalld refusal are validated in the client VM. Firewalld 2.1.1 created
+  `inet firewalld`, and Sentry refused Enable while leaving its own table
+  absent. This confirms safe refusal, not coexistence. Docker behavior remains
+  open. Use a disposable VM, preserve manager policy, and capture rules before
+  and after any attempted Sentry action.
+- **IPv6 direct-egress policy (Claude and Qwen).** The current VM's public
+  IPv6 baseline failed, so it cannot prove the firewall blocks usable IPv6.
+  Repeat on an underlay with working numeric-IP IPv6, both with firewall off
+  and on, and capture the test destination. Sentry still does not route IPv6
+  through the VPN.
+- **Underlay migration and route restoration (Claude).** Automatic migration
+  is not implemented. Investigate the earlier nondeterministic primary-route
+  return and relay resets using route metrics, NetworkManager state, relay FIB
+  lookup, and route-cache evidence. Do not merely lengthen the test timeout.
+- **Target nftables output (Claude).** JSON structural checks and synthetic
+  schema fixtures are implemented. Capture actual `nft --json list table`
+  output from supported Mint/Debian targets and add sanitized fixtures before
+  making broader compatibility claims.
+- **SoftEther compatibility (Claude and Qwen).** Select and test a matched
+  `vpnclient`/`vpncmd` pair. Record behavior for VPN Gate, the controlled lab
+  server, certificate validation/pinning, and `/DISABLEUDP:yes`. Keep the UDP
+  exception unless a supported acceleration control is demonstrated.
+- **Capture alignment and lab hygiene (Claude).** VirtualBox capture clocks
+  were offset. Add distinctive start/end marker traffic for later capture
+  scenarios. Continue using snapshots and clean guest shutdowns because the
+  guests showed unrelated boot/filesystem instability.
+
+### Packaging, engineering, and documentation
+
+- **First package prototype (Qwen).** Build a small install/uninstall `.deb`
+  prototype to exercise file layout, systemd unit setup, group creation,
+  selected-user authorization, launch, upgrade, and cleanup. Keep package
+  scripts noninteractive and never store the administrator password. Initially
+  depend on a specified SoftEther client instead of bundling its binaries
+  before the matched client pair is chosen. The release package goal remains
+  an `amd64` GUI/Sentry bundle with a bundled Python/PySide runtime and a
+  separately decided SoftEther client component.
+- **Install authorization flow (Qwen).** Provide an explicit setup helper for
+  selecting authorized desktop users rather than relying on interactive
+  package scripts. Verify group changes, re-login behavior, upgrade, and
+  uninstall in a clean VM. Routine GUI actions must not ask for the Linux
+  administrator password.
+- **CI and shell checks (Qwen).** Add ShellCheck for launcher and test scripts.
+  Review the GUI workflow's path filters so changes that affect Sentry or its
+  packaging cannot bypass the relevant test suite.
+- **Code structure (Claude and Qwen).** Split firewall and development-lab
+  responsibilities out of `monitor.py`. Resume incremental `main.py`
+  decomposition into tested components. Keep development-only lab controls
+  out of release builds.
+- **GUI product gaps (Claude).** Still planned are a connection detail view
+  showing relay, connected time, byte counts, tunnel address/gateway, DNS,
+  cipher, and UDP state; last-server/favorite/best-server quick connect;
+  state-aware tray icons and Connect/Disconnect/Release actions; desktop
+  notifications for connection, tunnel loss, and firewall changes; and
+  egress/leak checks. Also planned are endpoint reachability, custom server
+  profiles with Secret-Service credential storage, certificate-pin management,
+  recent-connection history and failed-relay marking, persistent relay trust
+  warnings, and a Settings dialog for catalog refresh, route/DNS preferences,
+  notifications, tray behavior, and startup behavior. Add redacted diagnostics
+  export, first-run prerequisites checks, About/help/version links, and
+  translated quick-reference guides after the interface stabilizes. Explain
+  firewall options such as local-network exceptions in plain language and
+  review the three safety states so unprotected,
+  connected/routing-verified, and firewall-blocked are distinct.
+- **Accessibility and localization (Claude).** Add accessible names and
+  descriptions, shortcuts, keyboard walkthrough coverage, and screen-reader/
+  large-text/high-contrast checks. Japanese UI coverage is complete for the
+  extracted source strings; French remains partial. Decide how raw SoftEther
+  and Sentry diagnostics should be presented to non-English users.
+- **Documentation and repository hygiene (Claude and Qwen).** Fix the missing
+  item 3 in HANDOFF's numbering. Decide whether to move VM scripts under
+  `vm-lab/` with a per-script README, and keep canonical current facts in one
+  document to reduce drift. Inspect local and remote branch references before
+  deleting any branch or moving the cumulative review files.
+- **Release gate (Claude and Qwen).** Validate clean install, upgrade,
+  uninstall, recovery, and dependency handling on the candidate Debian,
+  Ubuntu, and Mint versions. Complete a security review before making stronger
+  protection claims.
 
 ## Lifecycle and protection notes
 
@@ -319,6 +456,19 @@ retained for the later release phase.
 
 ## Later work
 
+- **Two UI modes, one application:** keep the current development focus on a
+  streamlined **Standard** mode for the common anonymous VPN Gate flow. Plan a
+  top menu bar entry for switching to **Advanced** mode, with Language and
+  application/settings controls easy to find from the menu bar. Advanced mode
+  can expose additional connection profiles and supported parameters for
+  users with different needs. Both modes must share the same connection state,
+  Sentry authorization, certificate checks, and firewall safety behavior.
+  Avoid maintaining separate application builds or bypassing backend
+  validation in Advanced mode.
+- **Done for current controls: Contextual tooltips.** Buttons, safety-card
+  headings, and important controls have concise translated hover descriptions.
+  Continue adding equivalent accessible descriptions for any new controls so
+  keyboard and screen-reader users receive the same guidance.
 - Add a guided connection prompt when the user selects **Connect** while Sentry is stopped or unavailable. Explain that Sentry is needed, offer **Continue** to start it and resume the queued connection after a healthy status check, and allow **Cancel**. If startup fails or authorization is declined, keep the connection idle and explain the failure. Distinguish a stopped service from an unavailable or unhealthy Sentry so the prompt does not promise that starting it will solve every problem.
 - When the user closes the GUI while the Sentry firewall is known to be active, explain that the firewall will remain active after the GUI closes. Offer **Close and leave firewall active**, **Release Sentry firewall and close**, and **Cancel**. For Release, wait for Sentry's successful response and verify the table is inactive before closing. If Sentry is unavailable or status is unknown, do not imply Release succeeded; explain that the firewall may remain active and offer to close while leaving it in place or cancel.
 - When Sentry confirms that the VPN session was lost while its connected-state firewall remains active, show one clear warning that ordinary traffic is still blocked and this may explain lost network access. Offer **Reconnect** to the selected VPN profile or **Release Sentry firewall** to return to the system's ordinary routes and existing firewall policy. Keep the firewall active if the user dismisses the warning. Avoid repeated pop-ups for the same loss event. If Sentry status is unknown or unavailable, state that protection cannot be confirmed and do not claim that reconnect or release completed until Sentry verifies the result.

@@ -199,7 +199,17 @@
         <translation>Effacer</translation>
     </message>
     <message>
-        <location line="+16"/>
+        <location line="+1"/>
+        <source>Clear the visible activity log. Saved log history is not deleted.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Show detailed GUI, Sentry, and SoftEther diagnostics in the activity log.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+11"/>
         <source>Application and connection messages will appear here.</source>
         <translation>Les messages de l’application et de connexion apparaîtront ici.</translation>
     </message>
@@ -223,19 +233,19 @@
     </message>
     <message>
         <location line="+1"/>
-        <location line="+170"/>
+        <location line="+183"/>
         <source>Refresh list</source>
         <translation>Actualiser la liste</translation>
     </message>
     <message>
-        <location line="-169"/>
-        <location line="+138"/>
+        <location line="-182"/>
+        <location line="+151"/>
         <location line="+16"/>
         <source>Cancel</source>
         <translation>Annuler</translation>
     </message>
     <message>
-        <location line="-147"/>
+        <location line="-160"/>
         <source>Server address unavailable</source>
         <translation>Adresse du serveur indisponible</translation>
     </message>
@@ -286,6 +296,16 @@
     </message>
     <message>
         <location line="+14"/>
+        <source>Shut down VPN and Sentry?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>This disconnects the VPN, restores network settings recorded by Sentry, removes firewall tables labeled as owned by this app, stops the SoftEther VPN Client and Sentry services, then closes the GUI. It can interrupt network access. Other firewall tables and services are left untouched.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+11"/>
         <source>VPN connection lost</source>
         <translation type="unfinished"></translation>
     </message>
@@ -464,7 +484,7 @@ SHA-256: {fingerprint}
 <context>
     <name>SafetyDashboard</name>
     <message>
-        <location filename="../widgets/safety_dashboard.py" line="+142"/>
+        <location filename="../widgets/safety_dashboard.py" line="+168"/>
         <location line="+63"/>
         <source>Unknown</source>
         <translation>Inconnu</translation>
@@ -475,14 +495,25 @@ SHA-256: {fingerprint}
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-90"/>
-        <location line="+94"/>
+        <location line="-113"/>
+        <location line="+117"/>
         <location line="+5"/>
         <source>Unavailable</source>
         <translation>Indisponible</translation>
     </message>
     <message>
-        <location line="-4"/>
+        <location line="-47"/>
+        <location line="+115"/>
+        <source>Shutdown &amp; Clean Up</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="-111"/>
+        <source>Disconnect the app-managed VPN, restore Sentry-managed network settings, remove Sentry-owned firewall tables, stop SoftEther and Sentry, then close the GUI.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+39"/>
         <source>The SoftEther VPN Client service is stopped. Start it before connecting.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -542,9 +573,14 @@ SHA-256: {fingerprint}
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-143"/>
+        <location line="-168"/>
         <source>Safety status</source>
         <translation>État de sécurité</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Shows the VPN, SoftEther service, Sentry service, and Sentry firewall states.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+4"/>
@@ -552,7 +588,12 @@ SHA-256: {fingerprint}
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+13"/>
+        <location line="+6"/>
+        <source>The connected-state firewall affects traffic from the whole computer and blocks forwarded traffic.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+8"/>
         <source>VPN PROTECTION</source>
         <translation>PROTECTION VPN</translation>
     </message>
@@ -560,6 +601,11 @@ SHA-256: {fingerprint}
         <location line="+2"/>
         <source>No VPN connection is monitored.</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Shows whether the VPN is connected and whether Sentry has verified its network path.</source>
+        <translation>Indique si le VPN est connecté et si Sentry a vérifié son chemin réseau.</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -577,6 +623,11 @@ SHA-256: {fingerprint}
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location line="+3"/>
+        <source>Shows whether the local Sentry management service is running and communicating with the GUI.</source>
+        <translation>Indique si le service local de gestion Sentry est actif et communique avec l’interface.</translation>
+    </message>
+    <message>
         <location line="+5"/>
         <source>SOFTETHER VPN CLIENT</source>
         <translation>CLIENT SOFTETHER VPN</translation>
@@ -592,63 +643,83 @@ SHA-256: {fingerprint}
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location line="+3"/>
+        <source>Shows whether the SoftEther VPN Client service is running. This is separate from a VPN connection.</source>
+        <translation>Indique si le service SoftEther VPN Client est actif. Cela est distinct d’une connexion VPN.</translation>
+    </message>
+    <message>
         <location line="+6"/>
         <source>Start</source>
         <translation>Démarrer</translation>
     </message>
     <message>
-        <location line="+3"/>
+        <location line="+2"/>
+        <source>Start the local SoftEther VPN Client service. This does not connect a VPN account.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
         <source>Stop</source>
         <translation>Arrêter</translation>
     </message>
     <message>
-        <location line="+9"/>
+        <location line="+2"/>
+        <source>Stop the local SoftEther VPN Client service. Any active VPN session will end.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+8"/>
         <source>FIREWALL</source>
         <translation>PARE-FEU</translation>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+119"/>
+        <location line="+131"/>
         <source>Not managed</source>
         <translation>Non géré</translation>
     </message>
     <message>
-        <location line="-118"/>
+        <location line="-130"/>
         <source>No Sentry firewall table is active. Direct traffic may leave outside the VPN.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location line="+3"/>
+        <source>Shows the Sentry connected-state firewall. When active, it restricts local traffic to the VPN path, blocks forwarded traffic, and does not provide boot-time lockdown or IPv6 tunnel routing.</source>
+        <translation>Indique l’état du pare-feu Sentry actif avec la connexion. Lorsqu’il est actif, il limite le trafic local au chemin VPN et bloque le trafic transféré. Il ne protège pas au démarrage et ne route pas IPv6 dans le tunnel.</translation>
+    </message>
+    <message>
         <location line="+5"/>
-        <location line="+122"/>
+        <location line="+132"/>
         <source>Enable</source>
         <translation>Activer</translation>
     </message>
     <message>
-        <location line="-120"/>
-        <location line="+124"/>
+        <location line="-130"/>
+        <location line="+137"/>
         <source>Enable only after Sentry verifies the live VPN path.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-122"/>
-        <location line="+119"/>
+        <location line="-135"/>
+        <location line="+129"/>
         <source>Release</source>
         <translation>Libérer</translation>
     </message>
     <message>
-        <location line="-117"/>
+        <location line="-127"/>
         <source>Remove only the Sentry-owned firewall table.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+116"/>
+        <location line="+126"/>
         <source>Repair</source>
         <translation>Réparer</translation>
     </message>
     <message>
-        <location line="-113"/>
-        <location line="+125"/>
+        <location line="-123"/>
+        <location line="+138"/>
         <source>Reset orphaned SoftEtherVPN-GUI tables or apply/restore the policy after VPN verification.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -658,7 +729,7 @@ SHA-256: {fingerprint}
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-116"/>
+        <location line="-120"/>
         <source>Enable firewall automatically after VPN verification</source>
         <translation type="unfinished"></translation>
     </message>
@@ -678,7 +749,7 @@ SHA-256: {fingerprint}
         <translation>Inactif</translation>
     </message>
     <message>
-        <location line="+11"/>
+        <location line="+12"/>
         <source>Enabling…</source>
         <translation type="unfinished"></translation>
     </message>
@@ -693,7 +764,12 @@ SHA-256: {fingerprint}
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+4"/>
+        <location line="+2"/>
+        <source>Shutting down…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+5"/>
         <source>Enable is unavailable until Sentry verifies a connected VPN, active routes, DNS, and DHCP lease.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -711,7 +787,7 @@ SHA-256: {fingerprint}
 <context>
     <name>ServerBrowser</name>
     <message>
-        <location filename="../main.py" line="+219"/>
+        <location filename="../main.py" line="+277"/>
         <source>VPN status: waiting for Sentry</source>
         <translation type="unfinished"></translation>
     </message>
@@ -721,24 +797,40 @@ SHA-256: {fingerprint}
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location line="+1"/>
+        <source>Bring the VPN server browser window to the front.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <location line="+4"/>
-        <location line="+202"/>
+        <location line="+218"/>
         <source>Quit</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-159"/>
+        <location line="-217"/>
+        <location line="+218"/>
+        <source>Close the GUI. Managed Sentry shutdown cleanup will run.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="-175"/>
         <source>SoftEther VPN — {0}{1}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+121"/>
+        <location line="+128"/>
         <source>Ready. VPN Gate Connect uses anonymous authentication. The managed Sentry service offers an opt-in connected-state firewall; boot-time lockdown is not implemented.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+30"/>
+        <location line="+31"/>
         <source>Application</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Restart, shut down the managed VPN stack, or quit the GUI.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -752,9 +844,161 @@ SHA-256: {fingerprint}
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+15"/>
+        <location line="+5"/>
+        <source>Shutdown VPN &amp; Sentry</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Disconnect and clean up the managed VPN, firewall, network settings, and Sentry service.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>About</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Project background, development credit, license, and release information.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <location line="+27"/>
+        <source>About SoftEther VPN GUI</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="-26"/>
+        <source>Read what this GUI is and how it relates to the SoftEther VPN project.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>SoftEther VPN Project</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Open the official SoftEther VPN project information page.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <location line="+28"/>
+        <source>GUI Development</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="-27"/>
+        <source>View the community development credit for this Linux GUI.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>License</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>View the Apache License 2.0 terms used by this repository.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Check for Updates</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Check published GitHub releases for SoftEther VPN and this GUI. This does not install updates.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>An independent Linux GUI prototype for the SoftEther VPN Client. SoftEther VPN began as Daiyuu Nobori&apos;s research work at the University of Tsukuba. This GUI is a community-developed companion and is not an official SoftEther VPN Project application.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <source>Linux GUI development: chronomicron. This is an independent community project built around the existing SoftEther VPN Client.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>The full Apache License 2.0 text is available from the project repository.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Apache License 2.0</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+16"/>
+        <source>Checking GitHub release information for SoftEther VPN and this GUI.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+24"/>
+        <source>SoftEther VPN project</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Linux GUI development fork</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Repository</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Update check failed: {details}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>No published release was found.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>GitHub returned HTTP {code}.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>unknown</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>GitHub Update Check</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>No update information was returned.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>This check reports published releases. It does not install source code or replace SoftEther components.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+13"/>
         <source>Language</source>
         <translation>Langue</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Choose the language used for GUI controls and app messages.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+5"/>
@@ -777,7 +1021,12 @@ SHA-256: {fingerprint}
         <translation>Japonais</translation>
     </message>
     <message>
-        <location line="+18"/>
+        <location line="+7"/>
+        <source>Select {language} and restart the GUI to apply it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+12"/>
         <source>Language setting saved</source>
         <translation>Préférence de langue enregistrée</translation>
     </message>
@@ -788,11 +1037,21 @@ SHA-256: {fingerprint}
     </message>
     <message>
         <location line="+1"/>
+        <source>Development-only controls for the preconfigured isolated VM lab VPN account.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
         <source>VM lab profile: checking…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+4"/>
+        <location line="+2"/>
+        <source>Shows the observed state of the fixed VM lab account.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
         <source>Connect to lab server</source>
         <translation type="unfinished"></translation>
     </message>
@@ -812,7 +1071,7 @@ SHA-256: {fingerprint}
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+107"/>
+        <location line="+108"/>
         <source>Sentry firewall status changed from Active to {0}. {1}</source>
         <translation type="unfinished"></translation>
     </message>
@@ -863,18 +1122,18 @@ SHA-256: {fingerprint}
     </message>
     <message>
         <location line="+22"/>
-        <location line="+466"/>
+        <location line="+542"/>
         <source>Clear Guard</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-466"/>
-        <location line="+466"/>
+        <location line="-542"/>
+        <location line="+542"/>
         <source>Disconnect</source>
         <translation>Se déconnecter</translation>
     </message>
     <message>
-        <location line="-461"/>
+        <location line="-537"/>
         <source>Sentry detected SoftEther VPN Client service {0}.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1090,27 +1349,27 @@ SHA-256: {fingerprint}
     </message>
     <message>
         <location line="+0"/>
-        <location line="+109"/>
+        <location line="+185"/>
         <source>Start</source>
         <translation>Démarrer</translation>
     </message>
     <message>
-        <location line="-104"/>
+        <location line="-180"/>
         <source>Requesting Sentry to {0} the SoftEther VPN Client service. A system authorization prompt may appear.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+25"/>
+        <location line="+38"/>
         <source>Wait for the current Sentry action to finish before changing firewall state.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+18"/>
+        <location line="+23"/>
         <source>Sentry is busy. Firewall request was not sent.</source>
         <translation>Sentry est occupé. La demande de pare-feu n’a pas été envoyée.</translation>
     </message>
     <message>
-        <location line="+30"/>
+        <location line="+32"/>
         <location line="+4"/>
         <source>Firewall action failed</source>
         <translation>Échec de l’action du pare-feu</translation>
@@ -1136,7 +1395,12 @@ SHA-256: {fingerprint}
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+27"/>
+        <location line="+4"/>
+        <source>Sentry cleanup completed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+79"/>
         <source>GUI &lt;- Sentry service action result: {0!r}</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1153,13 +1417,13 @@ SHA-256: {fingerprint}
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-593"/>
-        <location line="+535"/>
+        <location line="-669"/>
+        <location line="+611"/>
         <source>Stopped</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1090"/>
+        <location line="-1331"/>
         <source>SoftEther VPN — Server Browser Preview</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1169,7 +1433,7 @@ SHA-256: {fingerprint}
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+249"/>
+        <location line="+411"/>
         <source>Restart the GUI now to apply the selected language?</source>
         <translation>Redémarrer l’interface maintenant pour appliquer la langue sélectionnée ?</translation>
     </message>
@@ -1184,7 +1448,7 @@ SHA-256: {fingerprint}
         <translation>Annuler</translation>
     </message>
     <message>
-        <location line="+147"/>
+        <location line="+150"/>
         <source>alive</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1235,31 +1499,57 @@ SHA-256: {fingerprint}
     </message>
     <message>
         <location line="+23"/>
-        <location line="+109"/>
+        <location line="+185"/>
         <source>Stop</source>
         <translation>Arrêter</translation>
     </message>
     <message>
-        <location line="-107"/>
+        <location line="-183"/>
         <source>Stopping…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+144"/>
+        <location line="+220"/>
         <location line="+125"/>
         <source>start</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-269"/>
-        <location line="+144"/>
+        <location line="-345"/>
+        <location line="+220"/>
         <location line="+125"/>
         <source>stop</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-161"/>
+        <location line="-232"/>
+        <source>The VPN and app-owned network/firewall state were cleaned up. Shutting down Sentry.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+18"/>
+        <location line="+27"/>
+        <source>Sentry shutdown incomplete</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="-26"/>
+        <source>The VPN cleanup completed, but the Sentry monitor did not stop.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+21"/>
+        <source>VPN cleanup completed, but Sentry could not be stopped: {0}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>VPN cleanup completed, but Sentry could not be stopped. {0}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+25"/>
         <source>Connect</source>
         <translation>Se connecter</translation>
     </message>
@@ -1496,7 +1786,7 @@ SHA-256: {fingerprint}
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+9"/>
+        <location line="+24"/>
         <source>Finishing the server-list refresh before closing…</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1514,7 +1804,7 @@ SHA-256: {fingerprint}
 <context>
     <name>ServerBrowserPanel</name>
     <message>
-        <location filename="../widgets/server_browser.py" line="+151"/>
+        <location filename="../widgets/server_browser.py" line="+156"/>
         <source>Country / server</source>
         <translation>Pays / serveur</translation>
     </message>
@@ -1549,7 +1839,7 @@ SHA-256: {fingerprint}
         <translation>Ping</translation>
     </message>
     <message>
-        <location line="-97"/>
+        <location line="-102"/>
         <source>VPN Gate servers</source>
         <translation>Serveurs VPN Gate</translation>
     </message>
@@ -1559,12 +1849,27 @@ SHA-256: {fingerprint}
         <translation>Actualiser la liste</translation>
     </message>
     <message>
+        <location line="+1"/>
+        <source>Download the latest VPN Gate server catalog and update server details.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <location line="+8"/>
         <source>Filter by country, server name, IP, or operator</source>
         <translation>Filtrer par pays, nom du serveur, IP ou opérateur</translation>
     </message>
     <message>
-        <location line="+7"/>
+        <location line="+2"/>
+        <source>Show servers whose country, name, address, or operator matches this text.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Choose which reported server measurement to sort by.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
         <source>Fastest reported speed</source>
         <translation>Débit déclaré le plus élevé</translation>
     </message>
@@ -1599,6 +1904,16 @@ SHA-256: {fingerprint}
         <translation>Favoris</translation>
     </message>
     <message>
+        <location line="+1"/>
+        <source>Browse all servers in the latest VPN Gate catalog, grouped by country.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Browse servers saved to your favorites.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <location line="+28"/>
         <source>Descending ↓</source>
         <translation>Décroissant ↓</translation>
@@ -1613,11 +1928,76 @@ SHA-256: {fingerprint}
         <source>Reverse the current server order. Selecting the active sort option again also reverses it.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <location line="+18"/>
+        <source>Country or server name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Server&apos;s reported IP address</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Your saved label for a favorite</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Reported active sessions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Reported server uptime</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Reported server speed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Reported latency from the catalog source</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+69"/>
+        <source>{country}: {count} server entries</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <source>{server} · {country}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Found in the latest server list</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Not in the latest server list; saved favorite retained</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Currently connected to this server</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+20"/>
+        <source>Favorite label or first note line: {label}</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>ServerDetailsPanel</name>
     <message>
-        <location filename="../widgets/details.py" line="+85"/>
+        <location filename="../widgets/details.py" line="+86"/>
         <source>Country</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1677,7 +2057,7 @@ SHA-256: {fingerprint}
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-63"/>
+        <location line="-64"/>
         <source>Actions</source>
         <translation>Actions</translation>
     </message>
@@ -1685,6 +2065,11 @@ SHA-256: {fingerprint}
         <location line="+8"/>
         <source>Add to favorites</source>
         <translation>Ajouter aux favoris</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Save or remove the selected server in your personal favorites.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+4"/>
@@ -1727,6 +2112,11 @@ SHA-256: {fingerprint}
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location line="+1"/>
+        <source>Add a private label to remember where or why you use this server.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <location line="+4"/>
         <source>Your label:</source>
         <translation type="unfinished"></translation>
@@ -1739,6 +2129,11 @@ SHA-256: {fingerprint}
     <message>
         <location line="+6"/>
         <source>Add a nickname, reminder, or other note for this favorite</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Save a private note with this favorite. The note stays on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

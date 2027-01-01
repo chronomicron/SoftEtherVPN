@@ -4,7 +4,7 @@ import unittest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QPlainTextEdit
+from PySide6.QtWidgets import QApplication, QLabel, QPlainTextEdit
 
 from state import ConnectionPhase
 from widgets.safety_dashboard import SafetyDashboard
@@ -27,11 +27,26 @@ class SafetyDashboardTests(unittest.TestCase):
         panel.firewall_enable_requested.connect(lambda: firewall_actions.append("enable"))
         panel.firewall_release_requested.connect(lambda: firewall_actions.append("release"))
         panel.firewall_repair_requested.connect(lambda: firewall_actions.append("repair"))
+        reset_actions = []
+        panel.reset_managed_state_requested.connect(lambda: reset_actions.append("reset"))
+        self.assertTrue(panel.reset_managed_state_button.isEnabled())
+        panel.reset_managed_state_button.click()
+        self.assertEqual(reset_actions, ["reset"])
 
         self.assertEqual(actions, ["start", "stop"])
         self.assertEqual(panel.protection_value.text(), "Unavailable")
         self.assertEqual(panel.sentry_value.text(), "Starting…")
         self.assertEqual(panel.firewall_value.text(), "Not managed")
+        self.assertTrue(panel.start_service_button.toolTip())
+        self.assertTrue(panel.stop_service_button.toolTip())
+        self.assertTrue(panel.enable_firewall_button.toolTip())
+        self.assertTrue(panel.release_firewall_button.toolTip())
+        self.assertTrue(panel.repair_firewall_button.toolTip())
+        self.assertTrue(panel.reset_managed_state_button.toolTip())
+        self.assertTrue(panel.auto_firewall_checkbox.toolTip())
+        card_titles = panel.findChildren(QLabel, "safetyCardTitle")
+        self.assertEqual(len(card_titles), 4)
+        self.assertTrue(all(title.toolTip() for title in card_titles))
         self.assertFalse(panel.enable_firewall_button.isEnabled())
         self.assertFalse(panel.release_firewall_button.isEnabled())
         self.assertFalse(panel.repair_firewall_button.isEnabled())
@@ -55,6 +70,7 @@ class SafetyDashboardTests(unittest.TestCase):
         panel.release_firewall_button.click()
         self.assertEqual(firewall_actions, ["enable", "release"])
         panel.show_firewall_status("unknown", "Ownership could not be verified.")
+        self.assertTrue(panel.reset_managed_state_button.isEnabled())
         self.assertFalse(panel.enable_firewall_button.isEnabled())
         self.assertFalse(panel.release_firewall_button.isEnabled())
         panel.show_firewall_status(
@@ -67,6 +83,8 @@ class SafetyDashboardTests(unittest.TestCase):
         self.assertEqual(panel.firewall_value.text(), "Unknown")
         self.assertEqual(firewall_actions, ["enable", "release", "repair"])
         self.assertIn("#ffd166", panel.firewall_dot.styleSheet())
+        panel.show_firewall_status("unknown", "Reset in progress.", pending=True)
+        self.assertFalse(panel.reset_managed_state_button.isEnabled())
         self.assertIsInstance(panel.vpn_detail, QPlainTextEdit)
         self.assertTrue(panel.vpn_detail.isReadOnly())
         self.assertEqual(

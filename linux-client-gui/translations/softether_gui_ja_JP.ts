@@ -199,7 +199,17 @@
         <translation>クリア</translation>
     </message>
     <message>
-        <location line="+16"/>
+        <location line="+1"/>
+        <source>Clear the visible activity log. Saved log history is not deleted.</source>
+        <translation>表示中のアクティビティログを消去します。保存済みのログ履歴は削除されません。</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Show detailed GUI, Sentry, and SoftEther diagnostics in the activity log.</source>
+        <translation>GUI、Sentry、SoftEther の詳細診断をアクティビティログに表示します。</translation>
+    </message>
+    <message>
+        <location line="+11"/>
         <source>Application and connection messages will appear here.</source>
         <translation>アプリケーションと接続に関するメッセージがここに表示されます。</translation>
     </message>
@@ -223,19 +233,19 @@
     </message>
     <message>
         <location line="+1"/>
-        <location line="+170"/>
+        <location line="+183"/>
         <source>Refresh list</source>
         <translation>一覧を更新</translation>
     </message>
     <message>
-        <location line="-169"/>
-        <location line="+138"/>
+        <location line="-182"/>
+        <location line="+151"/>
         <location line="+16"/>
         <source>Cancel</source>
         <translation>キャンセル</translation>
     </message>
     <message>
-        <location line="-147"/>
+        <location line="-160"/>
         <source>Server address unavailable</source>
         <translation>サーバーアドレスを利用できません</translation>
     </message>
@@ -286,6 +296,16 @@
     </message>
     <message>
         <location line="+14"/>
+        <source>Shut down VPN and Sentry?</source>
+        <translation>VPN と Sentry を終了しますか？</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>This disconnects the VPN, restores network settings recorded by Sentry, removes firewall tables labeled as owned by this app, stops the SoftEther VPN Client and Sentry services, then closes the GUI. It can interrupt network access. Other firewall tables and services are left untouched.</source>
+        <translation>VPN を切断し、Sentry が記録したネットワーク設定を復元し、このアプリの所有と識別されたファイアウォールテーブルを削除してから、SoftEther VPN Client と Sentry の各サービスを停止し、GUI を閉じます。ネットワーク接続が中断する場合があります。その他のファイアウォールテーブルやサービスには変更を加えません。</translation>
+    </message>
+    <message>
+        <location line="+11"/>
         <source>VPN connection lost</source>
         <translation>VPN 接続が切断されました</translation>
     </message>
@@ -466,7 +486,7 @@ SHA-256: {fingerprint}</translation>
 <context>
     <name>SafetyDashboard</name>
     <message>
-        <location filename="../widgets/safety_dashboard.py" line="+142"/>
+        <location filename="../widgets/safety_dashboard.py" line="+168"/>
         <location line="+63"/>
         <source>Unknown</source>
         <translation>不明</translation>
@@ -477,14 +497,25 @@ SHA-256: {fingerprint}</translation>
         <translation>Sentry の状態を取得できないか、まだ確認されていません。</translation>
     </message>
     <message>
-        <location line="-90"/>
-        <location line="+94"/>
+        <location line="-113"/>
+        <location line="+117"/>
         <location line="+5"/>
         <source>Unavailable</source>
         <translation>利用不可</translation>
     </message>
     <message>
-        <location line="-4"/>
+        <location line="-47"/>
+        <location line="+115"/>
+        <source>Shutdown &amp; Clean Up</source>
+        <translation>終了してクリーンアップ</translation>
+    </message>
+    <message>
+        <location line="-111"/>
+        <source>Disconnect the app-managed VPN, restore Sentry-managed network settings, remove Sentry-owned firewall tables, stop SoftEther and Sentry, then close the GUI.</source>
+        <translation>アプリ管理下の VPN を切断し、Sentry 管理下のネットワーク設定を復元して、Sentry 所有のファイアウォールテーブルを削除します。その後 SoftEther と Sentry を停止して GUI を閉じます。</translation>
+    </message>
+    <message>
+        <location line="+39"/>
         <source>The SoftEther VPN Client service is stopped. Start it before connecting.</source>
         <translation>SoftEther VPN Client サービスが停止しています。接続する前に起動してください。</translation>
     </message>
@@ -544,9 +575,14 @@ SHA-256: {fingerprint}</translation>
         <translation>アプリ管理の VPN プロファイルが SoftEther により切断されるのを待っています。</translation>
     </message>
     <message>
-        <location line="-143"/>
+        <location line="-168"/>
         <source>Safety status</source>
         <translation>安全状態</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Shows the VPN, SoftEther service, Sentry service, and Sentry firewall states.</source>
+        <translation>VPN、SoftEther サービス、Sentry サービス、Sentry ファイアウォールの状態を表示します。</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -554,7 +590,12 @@ SHA-256: {fingerprint}</translation>
         <translation>ファイアウォール操作はコンピューター全体の通信に影響します。Sentry は VPN 経路を検証した後にのみ有効化します。有効中は転送通信が遮断され、ネットワーク共有、コンテナー、仮想マシンに影響する場合があります。起動時の通信ロックダウンはありません。</translation>
     </message>
     <message>
-        <location line="+13"/>
+        <location line="+6"/>
+        <source>The connected-state firewall affects traffic from the whole computer and blocks forwarded traffic.</source>
+        <translation>接続中ファイアウォールはコンピューター全体の通信に適用され、転送通信をブロックします。</translation>
+    </message>
+    <message>
+        <location line="+8"/>
         <source>VPN PROTECTION</source>
         <translation>VPN 保護</translation>
     </message>
@@ -562,6 +603,11 @@ SHA-256: {fingerprint}</translation>
         <location line="+2"/>
         <source>No VPN connection is monitored.</source>
         <translation>監視対象の VPN 接続はありません。</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Shows whether the VPN is connected and whether Sentry has verified its network path.</source>
+        <translation>VPN が接続されているか、また Sentry がそのネットワーク経路を検証したかを表示します。</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -579,6 +625,11 @@ SHA-256: {fingerprint}</translation>
         <translation>GUI のハートビートを待っています。</translation>
     </message>
     <message>
+        <location line="+3"/>
+        <source>Shows whether the local Sentry management service is running and communicating with the GUI.</source>
+        <translation>ローカルの Sentry 管理サービスが実行中で、GUI と通信できているかを表示します。</translation>
+    </message>
+    <message>
         <location line="+5"/>
         <source>SOFTETHER VPN CLIENT</source>
         <translation>SOFTETHER VPN CLIENT</translation>
@@ -594,63 +645,83 @@ SHA-256: {fingerprint}</translation>
         <translation>サービスの起動・停止だけでは VPN アカウントに接続しません。</translation>
     </message>
     <message>
+        <location line="+3"/>
+        <source>Shows whether the SoftEther VPN Client service is running. This is separate from a VPN connection.</source>
+        <translation>SoftEther VPN Client サービスの実行状態を表示します。VPN 接続の状態とは別です。</translation>
+    </message>
+    <message>
         <location line="+6"/>
         <source>Start</source>
         <translation>起動</translation>
     </message>
     <message>
-        <location line="+3"/>
+        <location line="+2"/>
+        <source>Start the local SoftEther VPN Client service. This does not connect a VPN account.</source>
+        <translation>ローカルの SoftEther VPN クライアントサービスを起動します。VPN アカウントには接続しません。</translation>
+    </message>
+    <message>
+        <location line="+2"/>
         <source>Stop</source>
         <translation>停止</translation>
     </message>
     <message>
-        <location line="+9"/>
+        <location line="+2"/>
+        <source>Stop the local SoftEther VPN Client service. Any active VPN session will end.</source>
+        <translation>ローカルの SoftEther VPN クライアントサービスを停止します。接続中の VPN セッションは終了します。</translation>
+    </message>
+    <message>
+        <location line="+8"/>
         <source>FIREWALL</source>
         <translation>ファイアウォール</translation>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+119"/>
+        <location line="+131"/>
         <source>Not managed</source>
         <translation>未管理</translation>
     </message>
     <message>
-        <location line="-118"/>
+        <location line="-130"/>
         <source>No Sentry firewall table is active. Direct traffic may leave outside the VPN.</source>
         <translation>Sentry のファイアウォールテーブルは有効ではありません。通信が VPN の外へ出る場合があります。</translation>
     </message>
     <message>
+        <location line="+3"/>
+        <source>Shows the Sentry connected-state firewall. When active, it restricts local traffic to the VPN path, blocks forwarded traffic, and does not provide boot-time lockdown or IPv6 tunnel routing.</source>
+        <translation>Sentry の接続中ファイアウォールの状態を表示します。有効時はローカル通信を VPN 経路に制限し、転送通信を遮断します。起動時のロックダウンや IPv6 のトンネル経由ルーティングは行いません。</translation>
+    </message>
+    <message>
         <location line="+5"/>
-        <location line="+122"/>
+        <location line="+132"/>
         <source>Enable</source>
         <translation>有効化</translation>
     </message>
     <message>
-        <location line="-120"/>
-        <location line="+124"/>
+        <location line="-130"/>
+        <location line="+137"/>
         <source>Enable only after Sentry verifies the live VPN path.</source>
         <translation>Sentry が現在の VPN 経路を検証した後にのみ有効化できます。</translation>
     </message>
     <message>
-        <location line="-122"/>
-        <location line="+119"/>
+        <location line="-135"/>
+        <location line="+129"/>
         <source>Release</source>
         <translation>解除</translation>
     </message>
     <message>
-        <location line="-117"/>
+        <location line="-127"/>
         <source>Remove only the Sentry-owned firewall table.</source>
         <translation>Sentry が所有するファイアウォールテーブルだけを削除します。</translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+116"/>
+        <location line="+126"/>
         <source>Repair</source>
         <translation>修復</translation>
     </message>
     <message>
-        <location line="-113"/>
-        <location line="+125"/>
+        <location line="-123"/>
+        <location line="+138"/>
         <source>Reset orphaned SoftEtherVPN-GUI tables or apply/restore the policy after VPN verification.</source>
         <translation>孤立した SoftEtherVPN-GUI テーブルをリセットするか、VPN 確認後にポリシーを適用または復元します。</translation>
     </message>
@@ -660,7 +731,7 @@ SHA-256: {fingerprint}</translation>
         <translation>VPN 経路が確認済みで、Sentry ファイアウォールが非アクティブ、欠落、または孤立している場合に修復できます。</translation>
     </message>
     <message>
-        <location line="-116"/>
+        <location line="-120"/>
         <source>Enable firewall automatically after VPN verification</source>
         <translation>VPN の確認後にファイアウォールを自動的に有効化</translation>
     </message>
@@ -680,7 +751,7 @@ SHA-256: {fingerprint}</translation>
         <translation>無効</translation>
     </message>
     <message>
-        <location line="+11"/>
+        <location line="+12"/>
         <source>Enabling…</source>
         <translation>有効化中…</translation>
     </message>
@@ -695,7 +766,12 @@ SHA-256: {fingerprint}</translation>
         <translation>修復中…</translation>
     </message>
     <message>
-        <location line="+4"/>
+        <location line="+2"/>
+        <source>Shutting down…</source>
+        <translation>終了中…</translation>
+    </message>
+    <message>
+        <location line="+5"/>
         <source>Enable is unavailable until Sentry verifies a connected VPN, active routes, DNS, and DHCP lease.</source>
         <translation>Sentry が VPN 接続、ルート、DNS、DHCP リースを検証するまで有効化できません。</translation>
     </message>
@@ -713,7 +789,7 @@ SHA-256: {fingerprint}</translation>
 <context>
     <name>ServerBrowser</name>
     <message>
-        <location filename="../main.py" line="+219"/>
+        <location filename="../main.py" line="+277"/>
         <source>VPN status: waiting for Sentry</source>
         <translation>VPN 状態: Sentry を待機中</translation>
     </message>
@@ -723,25 +799,41 @@ SHA-256: {fingerprint}</translation>
         <translation>SoftEther VPN を表示</translation>
     </message>
     <message>
+        <location line="+1"/>
+        <source>Bring the VPN server browser window to the front.</source>
+        <translation>VPN サーバーブラウザーのウィンドウを前面に表示します。</translation>
+    </message>
+    <message>
         <location line="+4"/>
-        <location line="+202"/>
+        <location line="+218"/>
         <source>Quit</source>
         <translation>終了</translation>
     </message>
     <message>
-        <location line="-159"/>
+        <location line="-217"/>
+        <location line="+218"/>
+        <source>Close the GUI. Managed Sentry shutdown cleanup will run.</source>
+        <translation>GUI を閉じます。管理対象 Sentry の終了時クリーンアップを実行します。</translation>
+    </message>
+    <message>
+        <location line="-175"/>
         <source>SoftEther VPN — {0}{1}</source>
         <translation>SoftEther VPN — {0}{1}</translation>
     </message>
     <message>
-        <location line="+121"/>
+        <location line="+128"/>
         <source>Ready. VPN Gate Connect uses anonymous authentication. The managed Sentry service offers an opt-in connected-state firewall; boot-time lockdown is not implemented.</source>
         <translation>準備完了。VPN Gate 接続では匿名認証を使用します。管理対象の Sentry サービスには任意で有効化できる接続中ファイアウォールがあります。起動時ロックダウンは実装されていません。</translation>
     </message>
     <message>
-        <location line="+30"/>
+        <location line="+31"/>
         <source>Application</source>
         <translation>アプリケーション</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Restart, shut down the managed VPN stack, or quit the GUI.</source>
+        <translation>GUI の再起動、管理対象 VPN 一式の終了、または GUI の終了を行います。</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -754,9 +846,161 @@ SHA-256: {fingerprint}</translation>
         <translation>現在の GUI を正常に終了し、新しいインスタンスを 1 つ起動します。</translation>
     </message>
     <message>
-        <location line="+15"/>
+        <location line="+5"/>
+        <source>Shutdown VPN &amp; Sentry</source>
+        <translation>VPN と Sentry を終了</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Disconnect and clean up the managed VPN, firewall, network settings, and Sentry service.</source>
+        <translation>管理下の VPN を切断し、ファイアウォールとネットワーク設定をクリーンアップして Sentry を終了します。</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>About</source>
+        <translation>アプリについて</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Project background, development credit, license, and release information.</source>
+        <translation>プロジェクトの背景、開発者表記、ライセンス、リリース情報を表示します。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <location line="+27"/>
+        <source>About SoftEther VPN GUI</source>
+        <translation>SoftEther VPN GUI について</translation>
+    </message>
+    <message>
+        <location line="-26"/>
+        <source>Read what this GUI is and how it relates to the SoftEther VPN project.</source>
+        <translation>この GUI の概要と SoftEther VPN プロジェクトとの関係を表示します。</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>SoftEther VPN Project</source>
+        <translation>SoftEther VPN プロジェクト</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Open the official SoftEther VPN project information page.</source>
+        <translation>SoftEther VPN プロジェクトの公式情報ページを開きます。</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <location line="+28"/>
+        <source>GUI Development</source>
+        <translation>GUI 開発</translation>
+    </message>
+    <message>
+        <location line="-27"/>
+        <source>View the community development credit for this Linux GUI.</source>
+        <translation>この Linux GUI のコミュニティ開発者表記を表示します。</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>License</source>
+        <translation>ライセンス</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>View the Apache License 2.0 terms used by this repository.</source>
+        <translation>このリポジトリで使用する Apache License 2.0 の条件を表示します。</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Check for Updates</source>
+        <translation>更新を確認</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Check published GitHub releases for SoftEther VPN and this GUI. This does not install updates.</source>
+        <translation>SoftEther VPN とこの GUI の GitHub 公開リリースを確認します。更新はインストールされません。</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>An independent Linux GUI prototype for the SoftEther VPN Client. SoftEther VPN began as Daiyuu Nobori&apos;s research work at the University of Tsukuba. This GUI is a community-developed companion and is not an official SoftEther VPN Project application.</source>
+        <translation>SoftEther VPN クライアント向けの独立した Linux GUI プロトタイプです。SoftEther VPN は、筑波大学での登大遊氏の研究から始まりました。この GUI はコミュニティによる関連プロジェクトであり、SoftEther VPN プロジェクトの公式アプリケーションではありません。</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <source>Linux GUI development: chronomicron. This is an independent community project built around the existing SoftEther VPN Client.</source>
+        <translation>Linux GUI 開発: chronomicron。既存の SoftEther VPN クライアントを利用する、独立したコミュニティプロジェクトです。</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>The full Apache License 2.0 text is available from the project repository.</source>
+        <translation>Apache License 2.0 の全文は、プロジェクトのリポジトリで確認できます。</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Apache License 2.0</source>
+        <translation>Apache License 2.0</translation>
+    </message>
+    <message>
+        <location line="+16"/>
+        <source>Checking GitHub release information for SoftEther VPN and this GUI.</source>
+        <translation>SoftEther VPN とこの GUI の GitHub リリース情報を確認しています。</translation>
+    </message>
+    <message>
+        <location line="+24"/>
+        <source>SoftEther VPN project</source>
+        <translation>SoftEther VPN プロジェクト</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Linux GUI development fork</source>
+        <translation>Linux GUI 開発フォーク</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Repository</source>
+        <translation>リポジトリ</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Update check failed: {details}</source>
+        <translation>更新の確認に失敗しました: {details}</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>No published release was found.</source>
+        <translation>公開済みのリリースが見つかりませんでした。</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>GitHub returned HTTP {code}.</source>
+        <translation>GitHub が HTTP {code} を返しました。</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>unknown</source>
+        <translation>不明</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>GitHub Update Check</source>
+        <translation>GitHub 更新確認</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>No update information was returned.</source>
+        <translation>更新情報を取得できませんでした。</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>This check reports published releases. It does not install source code or replace SoftEther components.</source>
+        <translation>この確認では公開済みリリースを表示します。ソースコードのインストールや SoftEther コンポーネントの置き換えは行いません。</translation>
+    </message>
+    <message>
+        <location line="+13"/>
         <source>Language</source>
         <translation>言語</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Choose the language used for GUI controls and app messages.</source>
+        <translation>GUI の操作部品とアプリ内メッセージに使う言語を選択します。</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -779,7 +1023,12 @@ SHA-256: {fingerprint}</translation>
         <translation>日本語</translation>
     </message>
     <message>
-        <location line="+18"/>
+        <location line="+7"/>
+        <source>Select {language} and restart the GUI to apply it.</source>
+        <translation>{language} を選択し、GUI を再起動して適用します。</translation>
+    </message>
+    <message>
+        <location line="+12"/>
         <source>Language setting saved</source>
         <translation>言語設定を保存しました</translation>
     </message>
@@ -790,11 +1039,21 @@ SHA-256: {fingerprint}</translation>
     </message>
     <message>
         <location line="+1"/>
+        <source>Development-only controls for the preconfigured isolated VM lab VPN account.</source>
+        <translation>事前設定済みの隔離 VM ラボ VPN アカウントを操作する開発用機能です。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
         <source>VM lab profile: checking…</source>
         <translation>VM ラボプロファイルを確認中…</translation>
     </message>
     <message>
-        <location line="+4"/>
+        <location line="+2"/>
+        <source>Shows the observed state of the fixed VM lab account.</source>
+        <translation>固定 VM ラボアカウントの確認済み状態を表示します。</translation>
+    </message>
+    <message>
+        <location line="+3"/>
         <source>Connect to lab server</source>
         <translation>ラボサーバーに接続</translation>
     </message>
@@ -814,7 +1073,7 @@ SHA-256: {fingerprint}</translation>
         <translation>事前作成済みの lab-ipv6 プロファイルだけを切断します。手動で追加したルートは削除されません。</translation>
     </message>
     <message>
-        <location line="+107"/>
+        <location line="+108"/>
         <source>Sentry firewall status changed from Active to {0}. {1}</source>
         <translation>Sentry ファイアウォールの状態が有効から {0} に変わりました。{1}</translation>
     </message>
@@ -865,18 +1124,18 @@ SHA-256: {fingerprint}</translation>
     </message>
     <message>
         <location line="+22"/>
-        <location line="+466"/>
+        <location line="+542"/>
         <source>Clear Guard</source>
         <translation>ガードを解除</translation>
     </message>
     <message>
-        <location line="-466"/>
-        <location line="+466"/>
+        <location line="-542"/>
+        <location line="+542"/>
         <source>Disconnect</source>
         <translation>切断</translation>
     </message>
     <message>
-        <location line="-461"/>
+        <location line="-537"/>
         <source>Sentry detected SoftEther VPN Client service {0}.</source>
         <translation>Sentry が SoftEther VPN Client サービスの状態を検出: {0}。</translation>
     </message>
@@ -1092,27 +1351,27 @@ SHA-256: {fingerprint}</translation>
     </message>
     <message>
         <location line="+0"/>
-        <location line="+109"/>
+        <location line="+185"/>
         <source>Start</source>
         <translation>起動</translation>
     </message>
     <message>
-        <location line="-104"/>
+        <location line="-180"/>
         <source>Requesting Sentry to {0} the SoftEther VPN Client service. A system authorization prompt may appear.</source>
         <translation>SoftEther VPN Client サービスの{0}を Sentry に要求しています。システム認証画面が表示される場合があります。</translation>
     </message>
     <message>
-        <location line="+25"/>
+        <location line="+38"/>
         <source>Wait for the current Sentry action to finish before changing firewall state.</source>
         <translation>ファイアウォールの状態を変更する前に、現在の Sentry 操作が完了するまでお待ちください。</translation>
     </message>
     <message>
-        <location line="+18"/>
+        <location line="+23"/>
         <source>Sentry is busy. Firewall request was not sent.</source>
         <translation>Sentry は処理中です。ファイアウォール要求は送信されませんでした。</translation>
     </message>
     <message>
-        <location line="+30"/>
+        <location line="+32"/>
         <location line="+4"/>
         <source>Firewall action failed</source>
         <translation>ファイアウォール操作に失敗しました</translation>
@@ -1138,7 +1397,12 @@ SHA-256: {fingerprint}</translation>
         <translation>通信はシステムのルートとファイアウォール規則に従います。</translation>
     </message>
     <message>
-        <location line="+27"/>
+        <location line="+4"/>
+        <source>Sentry cleanup completed</source>
+        <translation>Sentry のクリーンアップが完了しました</translation>
+    </message>
+    <message>
+        <location line="+79"/>
         <source>GUI &lt;- Sentry service action result: {0!r}</source>
         <translation>GUI &lt;- Sentry サービス操作の結果: {0!r}</translation>
     </message>
@@ -1155,13 +1419,13 @@ SHA-256: {fingerprint}</translation>
         <translation>実行中</translation>
     </message>
     <message>
-        <location line="-593"/>
-        <location line="+535"/>
+        <location line="-669"/>
+        <location line="+611"/>
         <source>Stopped</source>
         <translation>停止</translation>
     </message>
     <message>
-        <location line="-1090"/>
+        <location line="-1331"/>
         <source>SoftEther VPN — Server Browser Preview</source>
         <translation>SoftEther VPN — サーバーブラウザー プレビュー</translation>
     </message>
@@ -1171,7 +1435,7 @@ SHA-256: {fingerprint}</translation>
         <translation>SoftEther VPN — サーバーブラウザー</translation>
     </message>
     <message>
-        <location line="+249"/>
+        <location line="+411"/>
         <source>Restart the GUI now to apply the selected language?</source>
         <translation>選択した言語を適用するため、GUI を今すぐ再起動しますか？</translation>
     </message>
@@ -1186,7 +1450,7 @@ SHA-256: {fingerprint}</translation>
         <translation>キャンセル</translation>
     </message>
     <message>
-        <location line="+147"/>
+        <location line="+150"/>
         <source>alive</source>
         <translation>稼働中</translation>
     </message>
@@ -1237,31 +1501,57 @@ SHA-256: {fingerprint}</translation>
     </message>
     <message>
         <location line="+23"/>
-        <location line="+109"/>
+        <location line="+185"/>
         <source>Stop</source>
         <translation>停止</translation>
     </message>
     <message>
-        <location line="-107"/>
+        <location line="-183"/>
         <source>Stopping…</source>
         <translation>停止中…</translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+144"/>
+        <location line="+220"/>
         <location line="+125"/>
         <source>start</source>
         <translation>開始</translation>
     </message>
     <message>
-        <location line="-269"/>
-        <location line="+144"/>
+        <location line="-345"/>
+        <location line="+220"/>
         <location line="+125"/>
         <source>stop</source>
         <translation>停止</translation>
     </message>
     <message>
-        <location line="-161"/>
+        <location line="-232"/>
+        <source>The VPN and app-owned network/firewall state were cleaned up. Shutting down Sentry.</source>
+        <translation>VPN とアプリ所有のネットワーク／ファイアウォール状態をクリーンアップしました。Sentry を終了しています。</translation>
+    </message>
+    <message>
+        <location line="+18"/>
+        <location line="+27"/>
+        <source>Sentry shutdown incomplete</source>
+        <translation>Sentry を終了できませんでした</translation>
+    </message>
+    <message>
+        <location line="-26"/>
+        <source>The VPN cleanup completed, but the Sentry monitor did not stop.</source>
+        <translation>VPN のクリーンアップは完了しましたが、Sentry モニターが停止しませんでした。</translation>
+    </message>
+    <message>
+        <location line="+21"/>
+        <source>VPN cleanup completed, but Sentry could not be stopped: {0}</source>
+        <translation>VPN のクリーンアップは完了しましたが、Sentry を停止できませんでした：{0}</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>VPN cleanup completed, but Sentry could not be stopped. {0}</source>
+        <translation>VPN のクリーンアップは完了しましたが、Sentry を停止できませんでした。{0}</translation>
+    </message>
+    <message>
+        <location line="+25"/>
         <source>Connect</source>
         <translation>接続</translation>
     </message>
@@ -1498,7 +1788,7 @@ SHA-256: {fingerprint}</translation>
         <translation>お気に入りを保存できませんでした</translation>
     </message>
     <message>
-        <location line="+9"/>
+        <location line="+24"/>
         <source>Finishing the server-list refresh before closing…</source>
         <translation>閉じる前にサーバー一覧の更新を完了しています…</translation>
     </message>
@@ -1516,7 +1806,7 @@ SHA-256: {fingerprint}</translation>
 <context>
     <name>ServerBrowserPanel</name>
     <message>
-        <location filename="../widgets/server_browser.py" line="+151"/>
+        <location filename="../widgets/server_browser.py" line="+156"/>
         <source>Country / server</source>
         <translation>国 / サーバー</translation>
     </message>
@@ -1551,7 +1841,7 @@ SHA-256: {fingerprint}</translation>
         <translation>Ping</translation>
     </message>
     <message>
-        <location line="-97"/>
+        <location line="-102"/>
         <source>VPN Gate servers</source>
         <translation>VPN Gate サーバー</translation>
     </message>
@@ -1561,12 +1851,27 @@ SHA-256: {fingerprint}</translation>
         <translation>一覧を更新</translation>
     </message>
     <message>
+        <location line="+1"/>
+        <source>Download the latest VPN Gate server catalog and update server details.</source>
+        <translation>最新の VPN Gate サーバーカタログを取得し、サーバー情報を更新します。</translation>
+    </message>
+    <message>
         <location line="+8"/>
         <source>Filter by country, server name, IP, or operator</source>
         <translation>国、サーバー名、IP、運営者で絞り込み</translation>
     </message>
     <message>
-        <location line="+7"/>
+        <location line="+2"/>
+        <source>Show servers whose country, name, address, or operator matches this text.</source>
+        <translation>国、サーバー名、アドレス、または運営者がこの文字列に一致するサーバーを表示します。</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Choose which reported server measurement to sort by.</source>
+        <translation>サーバーの報告値から並べ替え基準を選択します。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
         <source>Fastest reported speed</source>
         <translation>報告速度が最速</translation>
     </message>
@@ -1601,6 +1906,16 @@ SHA-256: {fingerprint}</translation>
         <translation>お気に入り</translation>
     </message>
     <message>
+        <location line="+1"/>
+        <source>Browse all servers in the latest VPN Gate catalog, grouped by country.</source>
+        <translation>最新の VPN Gate カタログにある全サーバーを国別に表示します。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Browse servers saved to your favorites.</source>
+        <translation>お気に入りに保存したサーバーを表示します。</translation>
+    </message>
+    <message>
         <location line="+28"/>
         <source>Descending ↓</source>
         <translation>降順 ↓</translation>
@@ -1615,11 +1930,76 @@ SHA-256: {fingerprint}</translation>
         <source>Reverse the current server order. Selecting the active sort option again also reverses it.</source>
         <translation>現在のサーバー順を反転します。選択中の並べ替え項目をもう一度選ぶと順序が反転します。</translation>
     </message>
+    <message>
+        <location line="+18"/>
+        <source>Country or server name</source>
+        <translation>国またはサーバー名</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Server&apos;s reported IP address</source>
+        <translation>サーバーの報告 IP アドレス</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Your saved label for a favorite</source>
+        <translation>お気に入りに保存したラベル</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Reported active sessions</source>
+        <translation>報告されたアクティブセッション数</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Reported server uptime</source>
+        <translation>報告されたサーバー稼働時間</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Reported server speed</source>
+        <translation>報告されたサーバー速度</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Reported latency from the catalog source</source>
+        <translation>カタログ提供元が報告する遅延</translation>
+    </message>
+    <message>
+        <location line="+69"/>
+        <source>{country}: {count} server entries</source>
+        <translation>{country}: サーバー {count} 件</translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <source>{server} · {country}</source>
+        <translation>{server} · {country}</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Found in the latest server list</source>
+        <translation>最新のサーバー一覧にあります</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Not in the latest server list; saved favorite retained</source>
+        <translation>最新のサーバー一覧にはありません。保存したお気に入りは保持されています</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Currently connected to this server</source>
+        <translation>現在このサーバーに接続中です</translation>
+    </message>
+    <message>
+        <location line="+20"/>
+        <source>Favorite label or first note line: {label}</source>
+        <translation>お気に入りのラベルまたはメモの先頭行: {label}</translation>
+    </message>
 </context>
 <context>
     <name>ServerDetailsPanel</name>
     <message>
-        <location filename="../widgets/details.py" line="+85"/>
+        <location filename="../widgets/details.py" line="+86"/>
         <source>Country</source>
         <translation>国</translation>
     </message>
@@ -1679,7 +2059,7 @@ SHA-256: {fingerprint}</translation>
         <translation>運営者</translation>
     </message>
     <message>
-        <location line="-63"/>
+        <location line="-64"/>
         <source>Actions</source>
         <translation>操作</translation>
     </message>
@@ -1687,6 +2067,11 @@ SHA-256: {fingerprint}</translation>
         <location line="+8"/>
         <source>Add to favorites</source>
         <translation>お気に入りに追加</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Save or remove the selected server in your personal favorites.</source>
+        <translation>選択中のサーバーをお気に入りに追加または削除します。</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -1729,6 +2114,11 @@ SHA-256: {fingerprint}</translation>
         <translation>京都、静岡などの場所</translation>
     </message>
     <message>
+        <location line="+1"/>
+        <source>Add a private label to remember where or why you use this server.</source>
+        <translation>このサーバーを使う場所や理由を覚えておくための個人用ラベルを追加します。</translation>
+    </message>
+    <message>
         <location line="+4"/>
         <source>Your label:</source>
         <translation>表示名:</translation>
@@ -1742,6 +2132,11 @@ SHA-256: {fingerprint}</translation>
         <location line="+6"/>
         <source>Add a nickname, reminder, or other note for this favorite</source>
         <translation>お気に入りのニックネーム、備考などを入力</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Save a private note with this favorite. The note stays on this computer.</source>
+        <translation>このお気に入りに個人用メモを保存します。メモはこのコンピューター内に保存されます。</translation>
     </message>
     <message>
         <location line="+7"/>

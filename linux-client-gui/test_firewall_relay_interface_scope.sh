@@ -27,7 +27,8 @@ printf 'This is read-only. It renders the proposed table and checks nft syntax.\
     --underlay "$UNDERLAY" --tunnel vpn_vpngate \
     --relay "$RELAY_IP" --port "$RELAY_PORT" >"$RULES_FILE"
 
-grep -F "ip daddr $RELAY_IP tcp dport $RELAY_PORT accept comment \"VPN relay TCP\"" "$RULES_FILE"
+grep -F "meta skuid 0 ip daddr $RELAY_IP tcp dport $RELAY_PORT accept comment \"VPN relay TCP\"" "$RULES_FILE"
+grep -F "meta skuid 0 ip daddr $RELAY_IP meta l4proto udp accept comment \"VPN relay UDP acceleration\"" "$RULES_FILE"
 grep -F "ip saddr $RELAY_IP ct state established,related accept comment \"VPN relay replies\"" "$RULES_FILE"
 if grep -Eq "(oifname|iifname) \"$UNDERLAY\".*$RELAY_IP" "$RULES_FILE"; then
     printf 'Relay allowances are still tied to %s.\n' "$UNDERLAY" >&2
@@ -38,5 +39,6 @@ grep -F "iifname \"$UNDERLAY\" udp sport 67 udp dport 68" "$RULES_FILE"
 sudo nft --check --file "$RULES_FILE"
 
 printf '\nThe selected relay TCP/UDP exceptions are interface-independent.\n'
+printf 'Only root-owned local sockets can use the relay exceptions.\n'
 printf 'DHCP exceptions and the Sentry-owned relay route still use %s.\n' "$UNDERLAY"
 printf 'This is not complete underlay migration. Prepare and test a second uplink separately before relying on it.\n'

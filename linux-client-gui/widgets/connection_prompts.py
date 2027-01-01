@@ -88,6 +88,19 @@ class ConnectionPrompts(QObject):
         )
         return answer == QMessageBox.StandardButton.Yes
 
+    def confirm_managed_shutdown(self) -> bool:
+        """Confirm cleanup and shutdown of the managed VPN and Sentry service."""
+        answer = QMessageBox.warning(
+            self._parent,
+            self.tr("Shut down VPN and Sentry?"),
+            self.tr(
+                "This disconnects the VPN, restores network settings recorded by Sentry, removes firewall tables labeled as owned by this app, stops the SoftEther VPN Client and Sentry services, then closes the GUI. It can interrupt network access. Other firewall tables and services are left untouched."
+            ),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        return answer == QMessageBox.StandardButton.Yes
+
     def choose_after_vpn_loss_with_firewall(self) -> str:
         """Offer recovery or release while defaulting dismissal to protection."""
         prompt = QMessageBox(self._parent)

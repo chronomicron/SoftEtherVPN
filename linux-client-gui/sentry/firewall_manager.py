@@ -303,6 +303,135 @@ def _rules_digest(raw: str) -> str:
     return hashlib.sha256(_canonical_rules_text(raw).encode("utf-8")).hexdigest()
 
 
+def _json_rule_comment(rule: dict[str, Any]) -> str | None:
+    """Return a rule's inline comment across nft JSON schema renderings."""
+    direct = rule.get("comment")
+    if isinstance(direct, str):
+        return direct
+    expressions = rule.get("expr")
+    if not isinstance(expressions, list):
+        return None
+    for expression in expressions:
+        if isinstance(expression, dict) and isinstance(expression.get("comment"), str):
+            return expression["comment"]
+    return None
+
+
+def _has_root_socket_uid_match(value: Any) -> bool:
+    """Recognize nft JSON's `meta skuid == 0` match expression."""
+    if isinstance(value, dict):
+        match = value.get("match")
+        if isinstance(match, dict):
+            left = match.get("left")
+            meta = left.get("meta") if isinstance(left, dict) else None
+            if (
+                match.get("op") == "=="
+                and isinstance(meta, dict)
+                and meta.get("key") == "skuid"
+                and match.get("right") == 0
+            ):
+                return True
+        return any(_has_root_socket_uid_match(item) for item in value.values())
+    if isinstance(value, list):
+        return any(_has_root_socket_uid_match(item) for item in value)
+    return False
+
+
+def _validate_live_table_structure(raw: str) -> str:
+    """Validate nft JSON table shape and return a stable structural digest.
+
+    Handles and top-level version metadata are omitted from the digest because
+    they vary between nftables versions and across table reloads. Rule text is
+    still compared with the policy fingerprint separately.
+    """
+    try:
+        document = json.loads(raw)
+    except (TypeError, json.JSONDecodeError) as exc:
+        raise FirewallManagerError("rules_inspect_failed", "nft returned invalid table JSON.") from exc
+    entries = document.get("nftables") if isinstance(document, dict) else None
+    if not isinstance(entries, list):
+        raise FirewallManagerError("rules_inspect_failed", "nft returned unexpected table JSON.")
+
+    table: dict[str, Any] | None = None
+    chains: dict[str, dict[str, Any]] = {}
+    rules: dict[str, list[dict[str, Any]]] = {"input": [], "output": [], "forward": []}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise FirewallManagerError("rules_inspect_failed", "nft table JSON contains malformed data.")
+        item = entry.get("table")
+        if isinstance(item, dict) and item.get("family") == "inet" and item.get("name") == SENTRY_TABLE:
+            if table is not None:
+                raise FirewallManagerError("rules_inspect_failed", "nft returned duplicate Sentry tables.")
+            table = item
+            continue
+        item = entry.get("chain")
+        if (
+            isinstance(item, dict)
+            and item.get("family") == "inet"
+            and item.get("table") == SENTRY_TABLE
+        ):
+            name = item.get("name")
+            if not isinstance(name, str) or name in chains:
+                raise FirewallManagerError("rules_inspect_failed", "nft returned duplicate or invalid Sentry chains.")
+            chains[name] = item
+            continue
+        item = entry.get("rule")
+        if (
+            isinstance(item, dict)
+            and item.get("family") == "inet"
+            and item.get("table") == SENTRY_TABLE
+        ):
+            name = item.get("chain")
+            if name not in rules:
+                raise FirewallManagerError("rules_inspect_failed", "nft returned a rule in an unexpected Sentry chain.")
+            if not isinstance(item.get("expr"), list):
+                raise FirewallManagerError("rules_inspect_failed", "nft returned a malformed Sentry rule.")
+            rules[name].append(item)
+
+    if table is None:
+        raise FirewallManagerError("rules_inspect_failed", "nft JSON did not contain the Sentry table.")
+    if set(chains) != {"input", "output", "forward"}:
+        raise FirewallManagerError("rules_inspect_failed", "nft JSON did not contain the expected Sentry chains.")
+    for name, hook in (("input", "input"), ("output", "output"), ("forward", "forward")):
+        chain = chains[name]
+        if (
+            chain.get("type") != "filter"
+            or chain.get("hook") != hook
+            or chain.get("prio") != -10
+            or chain.get("policy") != "drop"
+        ):
+            raise FirewallManagerError(
+                "rules_inspect_failed", f"nft JSON shows an unexpected {name} chain policy."
+            )
+    if {name: len(items) for name, items in rules.items()} != {"input": 6, "output": 6, "forward": 1}:
+        raise FirewallManagerError("rules_inspect_failed", "nft JSON shows an unexpected Sentry rule count.")
+
+    for label in ("VPN relay TCP", "VPN relay UDP acceleration"):
+        matches = [rule for rule in rules["output"] if _json_rule_comment(rule) == label]
+        if len(matches) != 1 or not _has_root_socket_uid_match(matches[0].get("expr")):
+            raise FirewallManagerError(
+                "rules_inspect_failed", f"nft JSON does not confirm root-only {label} access."
+            )
+
+    def without_volatile(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {
+                key: without_volatile(item)
+                for key, item in sorted(value.items())
+                if key not in {"handle", "metainfo"}
+            }
+        if isinstance(value, list):
+            return [without_volatile(item) for item in value]
+        return value
+
+    structural = [
+        entry for entry in entries
+        if isinstance(entry, dict) and "metainfo" not in entry
+    ]
+    encoded = json.dumps(without_volatile(structural), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
 class FirewallTableManager:
     """Apply and explicitly release the fixed connected-state test policy."""
 
@@ -650,6 +779,15 @@ class FirewallTableManager:
             raise FirewallManagerError(
                 "rules_inspect_failed", detail or "Could not inspect live Sentry firewall rules."
             )
+        structural_result = self._run_readonly(
+            (NFT_COMMAND, "--json", "list", "table", "inet", SENTRY_TABLE)
+        )
+        if structural_result.returncode != 0:
+            detail = structural_result.stderr.strip()
+            raise FirewallManagerError(
+                "rules_inspect_failed", detail or "Could not inspect the Sentry firewall structure."
+            )
+        _validate_live_table_structure(structural_result.stdout)
         return _rules_digest(result.stdout)
 
     def _table(self) -> tuple[bool, str | None]:

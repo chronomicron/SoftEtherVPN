@@ -24,8 +24,8 @@ def test_connected_policy_is_default_drop_and_limits_underlay_egress():
     assert 'iifname "vpn_vpngate" accept' not in rules
     assert 'oifname "vpn_vpngate" accept' in rules
     assert 'ip saddr 219.100.37.118 ct state established,related accept comment "VPN relay replies"' in rules
-    assert 'ip daddr 219.100.37.118 tcp dport 443 accept comment "VPN relay TCP"' in rules
-    assert 'ip daddr 219.100.37.118 meta l4proto udp accept comment "VPN relay UDP acceleration"' in rules
+    assert 'meta skuid 0 ip daddr 219.100.37.118 tcp dport 443 accept comment "VPN relay TCP"' in rules
+    assert 'meta skuid 0 ip daddr 219.100.37.118 meta l4proto udp accept comment "VPN relay UDP acceleration"' in rules
     assert 'oifname "enp0s8" ip daddr 219.100.37.118' not in rules
     assert 'iifname "enp0s8" ip saddr 219.100.37.118' not in rules
     assert 'oifname "enp0s8" udp sport 68 udp dport 67 accept' in rules

@@ -196,6 +196,25 @@ class SentryController(QObject):
             thread.wait(2500)
         self._heartbeat_thread = None
 
+    def stop_preview_monitor(self) -> bool:
+        """Stop only the preview monitor process started by this controller."""
+        if self.system_managed:
+            return True
+        process = self._process
+        self._process = None
+        if process is None or process.poll() is not None:
+            return True
+        process.terminate()
+        try:
+            process.wait(timeout=2.0)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            try:
+                process.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                return False
+        return process.poll() is not None
+
     def _release_action(self) -> None:
         thread = self._action_thread
         self._action_thread = None
@@ -231,7 +250,9 @@ class SentryController(QObject):
             self.vpngate_action_result.emit(self._process_vpngate_result(result, action))
         elif action in {"connect_lab", "disconnect_lab"}:
             self.lab_action_result.emit(result)
-        elif action in {"enable_firewall", "release_firewall", "repair_firewall"}:
+        elif action in {
+            "enable_firewall", "release_firewall", "repair_firewall", "reset_managed_state"
+        }:
             self.firewall_action_result.emit(response)
         else:
             queued_server = None
@@ -290,7 +311,9 @@ class SentryController(QObject):
         if action == "start_client":
             self.connection_state.clear_queued_connect()
         self._release_action()
-        if action in {"enable_firewall", "release_firewall", "repair_firewall"}:
+        if action in {
+            "enable_firewall", "release_firewall", "repair_firewall", "reset_managed_state"
+        }:
             self.firewall_action_result.emit(
                 {
                     "ok": False,

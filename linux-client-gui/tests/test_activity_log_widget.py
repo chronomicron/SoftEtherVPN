@@ -25,6 +25,8 @@ class ActivityLogPanelTests(unittest.TestCase):
 
         self.assertEqual(clear_calls, [True])
         self.assertEqual(debug_calls, [True])
+        self.assertTrue(panel.clear_button.toolTip())
+        self.assertTrue(panel.debug_button.toolTip())
         self.assertTrue(panel.log_output.isReadOnly())
         panel.close()
 

@@ -31,6 +31,12 @@ class ServerDetailsPanelTests(unittest.TestCase):
         panel.reconnect_button.click()
 
         self.assertEqual(actions, ["favorite", "connect", "disconnect", "reconnect"])
+        self.assertTrue(panel.favorite_button.toolTip())
+        self.assertTrue(panel.connect_button.toolTip())
+        self.assertTrue(panel.disconnect_button.toolTip())
+        self.assertTrue(panel.reconnect_button.toolTip())
+        self.assertTrue(panel.label_editor.toolTip())
+        self.assertTrue(panel.note_editor.toolTip())
         self.assertEqual(
             set(panel.detail_values),
             {

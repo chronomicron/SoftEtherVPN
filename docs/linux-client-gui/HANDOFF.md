@@ -1,6 +1,6 @@
 # Linux GUI development handoff
 
-Updated: 2026-12-30
+Updated: 2026-12-31
 
 This is a short current-status handoff. The root [Agent Guide](../../AGENTS.md)
 remains the standing rules and file map; the [fix log](FIX_LOG.md) is the
@@ -42,19 +42,19 @@ chronological record.
   manual lifecycle probe. Those checks did not exercise the Sentry service
   event loop or firewall.
 - **Recent live validation:** firewall-on backup reconnect, DHCP T1/T2/expiry,
-  and active-UFW refusal have passed. The DHCP server lease is restored to
-  7200 seconds. The subsequent read-only inventory found UFW active and
-  enabled, the Sentry table absent, and the VPN disconnected. Leave that UFW
-  state untouched. Firewalld and Docker services are inactive in the client VM.
-  It has an IPv6 default route, but its no-firewall HTTPS probe failed, so
-  there is no public IPv6 baseline to test against Sentry. Those checks need a
-  suitable disposable environment.
-  The backup reconnect passed in the final round, though one earlier run failed
-  the delayed route-restoration check. Repeatability remains a follow-up.
-  The current remaining firewall cases and exact prerequisites are indexed in
-  [`FIREWALL_TEST_PLAN.md`](FIREWALL_TEST_PLAN.md). The next useful action is
-  a suitable environment for active firewalld/Docker or public IPv6 checks,
-  not another full backup-reconnect run.
+  active-UFW refusal, active-firewalld refusal, and GUI Shutdown & Clean Up with
+  VPN connected/firewall inactive have passed. The DHCP server lease is
+  restored to 7200 seconds. Firewalld was installed for its refusal check and
+  is now inactive and disabled. UFW was previously observed in both active and
+  inactive test states; its current state has not been re-inventoried. Docker
+  manager behavior remains optional follow-up coverage. The VM has an IPv6
+  default route, but its no-firewall HTTPS probe failed, so there is no usable
+  public IPv6 baseline. The backup reconnect passed in the final run, though
+  one earlier run failed the delayed route-restoration check. Repeatability is
+  a follow-up. Remaining firewall scope is indexed in
+  [`FIREWALL_TEST_PLAN.md`](FIREWALL_TEST_PLAN.md). The next planned development
+  work is the first package prototype, with install authorization and clean
+  install/upgrade/uninstall checks in a disposable VM.
 - **VM boot caveat:** both Linux Mint guests showed RCU stall warnings while
   booting kernel `7.0.0-56-generic`, alongside systemd service timeouts. The
   server root filesystem needed one manual fsck repair and then mounted
@@ -91,9 +91,11 @@ chronological record.
   down. The relay route used backup `enp0s9`, public HTTPS used
   `vpn_vpngate`, and restoring `enp0s8` left the VPN session and tunnel route
   active with the Sentry firewall inactive. The later firewall-on backup test is recorded below and in the roadmap.
-- The live DHCP renewal test completed with the Sentry firewall active. A T1
-  renewal was observed while the VPN route, DNS, and firewall remained active.
-  T2/rebind and lease-expiry behavior remain outstanding.
+- The live installed-Sentry DHCP renewal test passed with the Sentry firewall
+  active. A 3600-second VPN relay lease renewed while DHCP/address, routes,
+  DNS, and firewall all remained active. The lease was already partway through
+  its lifetime, so renewal appeared about 15 minutes after the test started.
+  Installed-service T2/rebind and lease-expiry behavior remain outstanding.
 - The **VM Lab Debug** menu was installed and tested through the client VM.
   Sentry connected the pre-created `lab-ipv6` profile at `192.168.77.1:443`
   on hub `IPV6LAB` and adapter `lab6`. The first update omitted the paired

@@ -40,6 +40,15 @@ def test_managed_service_grants_only_documented_network_capabilities():
     assert "AF_PACKET" in allowed_families
 
 
+def test_managed_service_has_time_for_orderly_reset_then_kills_only_its_cgroup():
+    settings = _unit_settings()
+
+    assert settings["TimeoutStopSec"] == "110s"
+    assert settings["KillMode"] == "control-group"
+    assert settings["SendSIGKILL"] == "yes"
+    assert settings["FinalKillSignal"] == "SIGKILL"
+
+
 def test_managed_service_runtime_socket_uses_control_group():
     settings = {}
     for raw_line in ACCESS_DROPIN_PATH.read_text(encoding="utf-8").splitlines():

@@ -63,6 +63,7 @@ class ServerBrowserPanel(QWidget):
         heading_row.addWidget(heading)
         heading_row.addStretch(1)
         self.refresh_button = QPushButton(self.tr("Refresh list"))
+        self.refresh_button.setToolTip(self.tr("Download the latest VPN Gate server catalog and update server details."))
         self.refresh_button.clicked.connect(self.refresh_requested)
         heading_row.addWidget(self.refresh_button)
         layout.addLayout(heading_row)
@@ -72,11 +73,13 @@ class ServerBrowserPanel(QWidget):
         self.search_box.setPlaceholderText(
             self.tr("Filter by country, server name, IP, or operator")
         )
+        self.search_box.setToolTip(self.tr("Show servers whose country, name, address, or operator matches this text."))
         self.search_box.setClearButtonEnabled(True)
         self.search_box.setText(search_text)
         self.search_box.textChanged.connect(self.search_changed)
         controls.addWidget(self.search_box, 1)
         self.sort_combo = SortOrderComboBox()
+        self.sort_combo.setToolTip(self.tr("Choose which reported server measurement to sort by."))
         self.sort_combo.addItem(self.tr("Fastest reported speed"), "speed")
         self.sort_combo.addItem(self.tr("Lowest reported ping"), "ping")
         self.sort_combo.addItem(self.tr("Highest reported score"), "score")
@@ -111,6 +114,8 @@ class ServerBrowserPanel(QWidget):
         self.favorite_tree.itemSelectionChanged.connect(self.selection_changed)
         self.tabs.addTab(self.country_tree, self.tr("Countries"))
         self.tabs.addTab(self.favorite_tree, self.tr("Favorites"))
+        self.tabs.setTabToolTip(0, self.tr("Browse all servers in the latest VPN Gate catalog, grouped by country."))
+        self.tabs.setTabToolTip(1, self.tr("Browse servers saved to your favorites."))
         self.tabs.setCurrentIndex(max(0, min(1, selected_tab)))
         self.tabs.currentChanged.connect(self.tab_changed)
         layout.addWidget(self.tabs, 1)
@@ -158,6 +163,17 @@ class ServerBrowserPanel(QWidget):
         )
         tree.setColumnCount(len(columns))
         tree.setHeaderLabels(columns)
+        header_help = (
+            QCoreApplication.translate("ServerBrowserPanel", "Country or server name"),
+            QCoreApplication.translate("ServerBrowserPanel", "Server's reported IP address"),
+            QCoreApplication.translate("ServerBrowserPanel", "Your saved label for a favorite"),
+            QCoreApplication.translate("ServerBrowserPanel", "Reported active sessions"),
+            QCoreApplication.translate("ServerBrowserPanel", "Reported server uptime"),
+            QCoreApplication.translate("ServerBrowserPanel", "Reported server speed"),
+            QCoreApplication.translate("ServerBrowserPanel", "Reported latency from the catalog source"),
+        )
+        for index, description in enumerate(header_help):
+            tree.headerItem().setToolTip(index, description)
         tree.setAlternatingRowColors(True)
         tree.setRootIsDecorated(True)
         tree.setUniformRowHeights(True)
@@ -221,7 +237,12 @@ class ServerBrowserPanel(QWidget):
             label += f" · {len(country_servers)} server{'s' if len(country_servers) != 1 else ''}"
             country_item = QTreeWidgetItem([label, "", "", "", "", "", ""])
             country_item.setData(0, ROLE_COUNTRY, country_key)
-            country_item.setToolTip(0, f"{country_name}: {len(country_servers)} server entries")
+            country_item.setToolTip(
+                0,
+                self.tr("{country}: {count} server entries").format(
+                    country=country_name, count=len(country_servers)
+                ),
+            )
             font = country_item.font(0)
             font.setBold(True)
             country_item.setFont(0, font)
@@ -231,17 +252,19 @@ class ServerBrowserPanel(QWidget):
                 listed = listed_server_keys is None or server.key in listed_server_keys
                 active = favorites_view and bool(active_server_ip) and server.ip == active_server_ip
                 name = server.hostname
-                tooltip = f"{server.hostname} · {server.country}"
+                tooltip = self.tr("{server} · {country}").format(
+                    server=server.hostname, country=server.country
+                )
                 if favorites_view:
                     if listed:
                         presence = "✓"
-                        tooltip += " · Found in the latest server list"
+                        tooltip += " · " + self.tr("Found in the latest server list")
                     else:
                         presence = "○"
-                        tooltip += " · Not in the latest server list; saved favorite retained"
+                        tooltip += " · " + self.tr("Not in the latest server list; saved favorite retained")
                     if active:
                         name = f"● CONNECTED · {presence}  {name}"
-                        tooltip = f"Currently connected to this server · {tooltip}"
+                        tooltip = self.tr("Currently connected to this server") + " · " + tooltip
                     else:
                         name = f"{presence}  {name}"
                 favorite_label = (favorite_labels or {}).get(server.key, "") if favorites_view else ""
@@ -259,7 +282,12 @@ class ServerBrowserPanel(QWidget):
                 row.setData(0, ROLE_SERVER_KEY, server.key)
                 row.setToolTip(0, tooltip)
                 if favorite_label:
-                    row.setToolTip(2, f"Favorite label or first note line: {favorite_label}")
+                    row.setToolTip(
+                        2,
+                        self.tr("Favorite label or first note line: {label}").format(
+                            label=favorite_label
+                        ),
+                    )
                 if favorites_view:
                     color = "#7cc7ff" if active else "#62d98c" if listed else "#aab4c3"
                     row.setForeground(0, QColor(color))

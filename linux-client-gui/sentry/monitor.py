@@ -58,7 +58,9 @@ MAX_RESPONSE_BYTES = 32768
 ALLOWED_MESSAGES = {"hello", "heartbeat", "get_status", "start_client", "stop_client"}
 CONNECTION_MESSAGES = {"connect_vpngate", "disconnect_vpngate"}
 LAB_MESSAGES = {"connect_lab", "disconnect_lab"}
-FIREWALL_MESSAGES = {"enable_firewall", "release_firewall", "repair_firewall"}
+FIREWALL_MESSAGES = {
+    "enable_firewall", "release_firewall", "repair_firewall", "reset_managed_state"
+}
 VPNGATE_PROFILE = "SoftEtherGUI"
 VPNGATE_NIC = "VPNGate"
 VPNGATE_PORTS = (443, 5555, 992)
@@ -458,6 +460,118 @@ class MonitorState:
                 "restricted to the selected relay and essential DHCP packets. Forwarded "
                 "traffic is blocked while the firewall is active."
             ),
+        }
+
+    def reset_managed_state(self) -> dict[str, object]:
+        """Return app-owned VPN/network/firewall state to its safe idle baseline.
+
+        This deliberately does not flush nftables or stop unrelated services.
+        Network journals must be restored before the Sentry-owned firewall is
+        released, so a failed route/DNS cleanup keeps the firewall in place.
+        """
+        action = "reset_managed_state"
+        completed: list[str] = []
+        errors: list[str] = []
+
+        softether = self._get_softether_status()
+        if softether.get("vpn_connection") in {"connected", "connecting"}:
+            disconnected = self._run_vpncmd(
+                ["AccountDisconnect", VPNGATE_PROFILE], privileged=False
+            )
+            response_text = str(disconnected.get("message", ""))
+            already_disconnected = (
+                "error code: 37" in response_text.casefold()
+                and "not connected" in response_text.casefold()
+            )
+            if disconnected.get("ok") is True or already_disconnected:
+                completed.append("disconnected the app-managed VPN")
+            else:
+                errors.append(str(disconnected.get("details") or disconnected.get("message")))
+        else:
+            completed.append("app-managed VPN was already disconnected")
+
+        network = self.stop_network_session()
+        if network is None or network.phase == "idle":
+            completed.append("restored Sentry-managed address, routes, and DNS")
+        else:
+            errors.append(network.detail or f"Network cleanup ended in state {network.phase}.")
+
+        network = self.network_session.status if self.network_session is not None else None
+        network_ready = network is None or (
+            network.phase == "idle"
+            and network.route_status in {"restored", "idle", "not_managed"}
+            and network.dns_status in {"restored", "idle", "not_managed"}
+        )
+        if not network_ready:
+            errors.append(
+                network.detail if network is not None and network.detail
+                else "Sentry could not verify that its journaled network settings were restored."
+            )
+
+        if network_ready:
+            latest = self._get_softether_status()
+            client_stopped = False
+            if latest.get("softether_client") == "running":
+                stopped = self.control_softether_client("stop_client")
+                if stopped.get("ok") is True:
+                    with self._softether_status_lock:
+                        self._softether_status_checked_at = 0.0
+                    verified = self._get_softether_status()
+                    if verified.get("softether_client") == "stopped":
+                        client_stopped = True
+                        completed.append("stopped the SoftEther VPN Client service")
+                    else:
+                        errors.append("SoftEther stop returned success, but Sentry could not verify the service stopped.")
+                else:
+                    errors.append(str(stopped.get("details") or stopped.get("message")))
+            elif latest.get("softether_client") == "stopped":
+                client_stopped = True
+                completed.append("SoftEther VPN Client service was already stopped")
+            else:
+                errors.append("Sentry could not verify the SoftEther VPN Client service state.")
+
+            manager = self.firewall_manager
+            if manager is None:
+                completed.append("no system firewall is managed in preview mode")
+            elif not client_stopped:
+                errors.append("Sentry left its firewall active because the VPN Client did not stop.")
+            else:
+                try:
+                    status = manager.inspect_status()
+                    if status.orphaned_owned_table:
+                        removed = manager.reset_orphaned_owned_tables()
+                        completed.append(f"removed {len(removed)} orphaned Sentry-owned firewall table(s)")
+                    status = manager.inspect_status()
+                    if status.release_available:
+                        manager.release()
+                        completed.append("released the journaled Sentry firewall table")
+                    elif status.state == "inactive":
+                        completed.append("Sentry firewall was already inactive")
+                    else:
+                        raise RuntimeError(status.detail)
+                    if manager.inspect_status().state != "inactive":
+                        raise RuntimeError("Sentry firewall did not verify as inactive after reset.")
+                except Exception as exc:
+                    errors.append(f"Sentry-owned firewall cleanup failed: {exc}")
+
+        if errors:
+            message = "Reset did not finish completely. Review the details before reconnecting."
+            self.log(f"Managed reset incomplete. Completed: {completed}. Issues: {errors}.", "ERROR")
+            return {
+                "ok": False,
+                "action": action,
+                "code": "reset_incomplete",
+                "message": message,
+                "details": "\n".join(f"• {item}" for item in [*completed, *errors]),
+            }
+
+        message = "Sentry cleanup completed. VPN is disconnected, the SoftEther service is stopped, and Sentry-managed network/firewall state is clear."
+        self.log(f"Managed reset completed. {', '.join(completed)}.")
+        return {
+            "ok": True,
+            "action": action,
+            "message": message,
+            "details": "\n".join(f"• {item}" for item in completed),
         }
 
     def _connected_firewall_parameters(self) -> tuple[str, str, str, int]:
@@ -1686,6 +1800,8 @@ class SentryRequestHandler(socketserver.StreamRequestHandler):
                         action_result = state.connect_lab()
                     elif message_type == "disconnect_lab":
                         action_result = state.disconnect_lab()
+                    elif message_type == "reset_managed_state":
+                        action_result = state.reset_managed_state()
                     else:
                         action_result = state.control_firewall(message_type)
                     status["action_result"] = action_result

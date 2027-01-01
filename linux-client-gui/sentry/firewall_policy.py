@@ -80,8 +80,8 @@ def connected_lockdown_rules(
         ct state invalid drop comment "drop invalid packets"
         oifname "lo" accept comment "loopback"
         oifname "{tunnel}" accept comment "VPN interface"
-        ip daddr {relay} tcp dport {relay_port} accept comment "VPN relay TCP"
-        ip daddr {relay} meta l4proto udp accept comment "VPN relay UDP acceleration"
+        meta skuid 0 ip daddr {relay} tcp dport {relay_port} accept comment "VPN relay TCP"
+        meta skuid 0 ip daddr {relay} meta l4proto udp accept comment "VPN relay UDP acceleration"
         oifname "{underlay}" udp sport 68 udp dport 67 accept comment "underlay DHCP requests"
     }}
 

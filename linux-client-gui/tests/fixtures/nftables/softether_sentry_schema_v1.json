@@ -1,0 +1,285 @@
+{
+  "nftables": [
+    {
+      "metainfo": {
+        "version": "1.0.6",
+        "release_name": "fixture",
+        "json_schema_version": 1
+      }
+    },
+    {
+      "table": {
+        "family": "inet",
+        "name": "softether_sentry",
+        "comment": "owner=SoftEtherVPN-GUI; component=Sentry; instance=00000000000000000000000000000000",
+        "handle": 3
+      }
+    },
+    {
+      "chain": {
+        "family": "inet",
+        "table": "softether_sentry",
+        "name": "input",
+        "type": "filter",
+        "hook": "input",
+        "prio": -10,
+        "policy": "drop",
+        "handle": 2
+      }
+    },
+    {
+      "chain": {
+        "family": "inet",
+        "table": "softether_sentry",
+        "name": "output",
+        "type": "filter",
+        "hook": "output",
+        "prio": -10,
+        "policy": "drop",
+        "handle": 3
+      }
+    },
+    {
+      "chain": {
+        "family": "inet",
+        "table": "softether_sentry",
+        "name": "forward",
+        "type": "filter",
+        "hook": "forward",
+        "prio": -10,
+        "policy": "drop",
+        "handle": 4
+      }
+    },
+    {
+      "rule": {
+        "family": "inet",
+        "table": "softether_sentry",
+        "chain": "input",
+        "handle": 15,
+        "expr": [
+          {
+            "comment": "invalid packets"
+          },
+          {
+            "accept": null
+          }
+        ]
+      }
+    },
+    {
+      "rule": {
+        "family": "inet",
+        "table": "softether_sentry",
+        "chain": "input",
+        "handle": 16,
+        "expr": [
+          {
+            "comment": "loopback"
+          },
+          {
+            "accept": null
+          }
+        ]
+      }
+    },
+    {
+      "rule": {
+        "family": "inet",
+        "table": "softether_sentry",
+        "chain": "input",
+        "handle": 17,
+        "expr": [
+          {
+            "comment": "VPN connection replies"
+          },
+          {
+            "accept": null
+          }
+        ]
+      }
+    },
+    {
+      "rule": {
+        "family": "inet",
+        "table": "softether_sentry",
+        "chain": "input",
+        "handle": 18,
+        "expr": [
+          {
+            "comment": "VPN IPv6 neighbor discovery"
+          },
+          {
+            "accept": null
+          }
+        ]
+      }
+    },
+    {
+      "rule": {
+        "family": "inet",
+        "table": "softether_sentry",
+        "chain": "input",
+        "handle": 19,
+        "expr": [
+          {
+            "comment": "VPN relay replies"
+          },
+          {
+            "accept": null
+          }
+        ]
+      }
+    },
+    {
+      "rule": {
+        "family": "inet",
+        "table": "softether_sentry",
+        "chain": "input",
+        "handle": 20,
+        "expr": [
+          {
+            "comment": "underlay DHCP replies"
+          },
+          {
+            "accept": null
+          }
+        ]
+      }
+    },
+    {
+      "rule": {
+        "family": "inet",
+        "table": "softether_sentry",
+        "chain": "output",
+        "handle": 21,
+        "expr": [
+          {
+            "comment": "invalid packets"
+          },
+          {
+            "accept": null
+          }
+        ]
+      }
+    },
+    {
+      "rule": {
+        "family": "inet",
+        "table": "softether_sentry",
+        "chain": "output",
+        "handle": 22,
+        "expr": [
+          {
+            "comment": "loopback"
+          },
+          {
+            "accept": null
+          }
+        ]
+      }
+    },
+    {
+      "rule": {
+        "family": "inet",
+        "table": "softether_sentry",
+        "chain": "output",
+        "handle": 23,
+        "expr": [
+          {
+            "comment": "VPN interface"
+          },
+          {
+            "accept": null
+          }
+        ]
+      }
+    },
+    {
+      "rule": {
+        "family": "inet",
+        "table": "softether_sentry",
+        "chain": "output",
+        "handle": 24,
+        "expr": [
+          {
+            "match": {
+              "op": "==",
+              "left": {
+                "meta": {
+                  "key": "skuid"
+                }
+              },
+              "right": 0
+            }
+          },
+          {
+            "comment": "VPN relay TCP"
+          },
+          {
+            "accept": null
+          }
+        ]
+      }
+    },
+    {
+      "rule": {
+        "family": "inet",
+        "table": "softether_sentry",
+        "chain": "output",
+        "handle": 25,
+        "expr": [
+          {
+            "match": {
+              "op": "==",
+              "left": {
+                "meta": {
+                  "key": "skuid"
+                }
+              },
+              "right": 0
+            }
+          },
+          {
+            "comment": "VPN relay UDP acceleration"
+          },
+          {
+            "accept": null
+          }
+        ]
+      }
+    },
+    {
+      "rule": {
+        "family": "inet",
+        "table": "softether_sentry",
+        "chain": "output",
+        "handle": 26,
+        "expr": [
+          {
+            "comment": "underlay DHCP requests"
+          },
+          {
+            "accept": null
+          }
+        ]
+      }
+    },
+    {
+      "rule": {
+        "family": "inet",
+        "table": "softether_sentry",
+        "chain": "forward",
+        "handle": 27,
+        "expr": [
+          {
+            "comment": "invalid forwarded packets"
+          },
+          {
+            "accept": null
+          }
+        ]
+      }
+    }
+  ]
+}

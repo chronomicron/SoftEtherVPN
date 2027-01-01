@@ -39,6 +39,7 @@ class ServerDetailsPanel(QFrame):
         action_grid.setHorizontalSpacing(8)
         action_grid.setVerticalSpacing(8)
         self.favorite_button = QPushButton(self.tr("Add to favorites"))
+        self.favorite_button.setToolTip(self.tr("Save or remove the selected server in your personal favorites."))
         self.favorite_button.setEnabled(False)
         self.favorite_button.clicked.connect(self.favorite_requested)
         action_grid.addWidget(self.favorite_button, 0, 1)
@@ -108,6 +109,7 @@ class ServerDetailsPanel(QFrame):
                 self.label_editor = QLineEdit()
                 self.label_editor.setObjectName("favoriteLabelEditor")
                 self.label_editor.setPlaceholderText(self.tr("Kyoto, Shizuoka, or another location"))
+                self.label_editor.setToolTip(self.tr("Add a private label to remember where or why you use this server."))
                 self.label_editor.setClearButtonEnabled(True)
                 self.label_editor.setEnabled(False)
                 self.label_editor.textChanged.connect(self.label_edited)
@@ -122,6 +124,7 @@ class ServerDetailsPanel(QFrame):
         self.note_editor = QPlainTextEdit()
         self.note_editor.setObjectName("favoriteNoteEditor")
         self.note_editor.setPlaceholderText(self.tr("Add a nickname, reminder, or other note for this favorite"))
+        self.note_editor.setToolTip(self.tr("Save a private note with this favorite. The note stays on this computer."))
         self.note_editor.setFixedHeight(72)
         self.note_editor.setEnabled(False)
         self.note_editor.textChanged.connect(

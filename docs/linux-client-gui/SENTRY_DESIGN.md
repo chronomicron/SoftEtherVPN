@@ -252,10 +252,13 @@ connected-state apply and explicit cleanup have been checked in the client VM.
    Existing exact route collisions are refused, and rollback removes only
    routes still matching the Sentry marker and journal.
 3. Disconnect restores DNS and removes the exact Sentry-owned routes. On
-   tunnel loss or service restart, route/DNS journals are retained so the
-   system does not silently fall back to direct IPv4. The user must explicitly
-   Disconnect to restore the previous DNS and remove the routes. Switching
-   servers while a managed route guard is active is refused until that action.
+   tunnel loss, route/DNS journals are retained so the system does not silently
+   fall back to direct IPv4. An orderly Sentry service shutdown now runs the
+   managed reset path, disconnects and stops the app-managed VPN client,
+   restores journaled network settings, and removes project-labeled firewall
+   tables. If restoration cannot be verified, the firewall remains in place
+   and the service logs the incomplete cleanup. Switching servers while a
+   managed route guard is active is refused until cleanup succeeds.
    The source has isolated fake-runner coverage, and the installed route-path
    check passed during a normal host connection. Explicit disconnect restored
    the route and DNS state and removed the adapter IPv4 address on the host.

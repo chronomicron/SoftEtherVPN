@@ -137,19 +137,18 @@ def _recover_firewall_table(firewall_manager: FirewallTableManager) -> None:
     print("Verified the journaled Sentry firewall table during startup.", file=sys.stderr)
 
 
-def _stop_owned_network_session(server: SentryServer) -> None:
-    """Release this service's DHCP lease and exact journaled address."""
-    network_session = server.state.network_session
-    if network_session is None:
-        return
+def _cleanup_managed_state(server: SentryServer) -> None:
+    """Collect all app-owned state before an orderly service shutdown."""
+    state = server.state
     try:
-        status = network_session.shutdown_preserving_guard()
+        with state._action_lock:
+            result = state.reset_managed_state()
     except Exception as exc:
-        print(f"Could not clean up managed DHCP state during shutdown: {exc}", file=sys.stderr)
+        print(f"Could not clean up managed Sentry state during shutdown: {exc}", file=sys.stderr)
         return
-    if status.phase != "idle":
-        detail = status.detail or status.phase
-        print(f"Could not clean up managed DHCP state during shutdown: {detail}", file=sys.stderr)
+    if result.get("ok") is not True:
+        detail = str(result.get("details") or result.get("message") or "reset did not complete")
+        print(f"Could not clean up managed Sentry state during shutdown: {detail}", file=sys.stderr)
 
 
 def main() -> int:
@@ -212,7 +211,7 @@ def main() -> int:
         pass
     finally:
         signal.signal(signal.SIGTERM, previous_handler)
-        _stop_owned_network_session(server)
+        _cleanup_managed_state(server)
         server.server_close()
         if socket_identity is not None:
             try:

@@ -203,6 +203,83 @@ class TestSentryRequest:
         assert response["firewall_status"] == "not_managed"
         state.control_firewall.assert_called_once_with("enable_firewall")
 
+    def test_managed_reset_is_a_fixed_serialized_action(self):
+        state = MonitorState()
+        state.reset_managed_state = Mock(  # type: ignore[method-assign]
+            return_value={
+                "ok": True,
+                "action": "reset_managed_state",
+                "message": "reset complete",
+            }
+        )
+
+        response = request_response(encoded_request(type="reset_managed_state"), state)
+
+        assert response["action_result"]["action"] == "reset_managed_state"
+        state.reset_managed_state.assert_called_once_with()  # type: ignore[attr-defined]
+
+    def test_managed_reset_rejects_client_supplied_commands(self):
+        response = request_response(
+            encoded_request(type="reset_managed_state", command="nft flush ruleset")
+        )
+
+        assert response["type"] == "error"
+        assert response["code"] == "invalid_request"
+
+
+def test_managed_reset_cleans_owned_state_in_order_and_preserves_other_rules():
+    network = Mock()
+    network.status = SimpleNamespace(
+        phase="idle", route_status="restored", dns_status="restored", detail=""
+    )
+    firewall = Mock()
+    firewall.inspect_status.return_value = SimpleNamespace(
+        state="inactive", orphaned_owned_table=False, release_available=False, detail="inactive"
+    )
+    state = MonitorState(network_session=network, firewall_manager=firewall)
+    state._get_softether_status = Mock(  # type: ignore[method-assign]
+        side_effect=[
+            {"softether_client": "running", "vpn_connection": "connected"},
+            {"softether_client": "running", "vpn_connection": "disconnected"},
+            {"softether_client": "stopped", "vpn_connection": "disconnected"},
+        ]
+    )
+    state._run_vpncmd = Mock(return_value={"ok": True, "message": "disconnected"})  # type: ignore[method-assign]
+    state.stop_network_session = Mock(return_value=network.status)  # type: ignore[method-assign]
+    state.control_softether_client = Mock(  # type: ignore[method-assign]
+        return_value={"ok": True, "message": "stopped"}
+    )
+
+    result = state.reset_managed_state()
+
+    assert result["ok"] is True
+    state._run_vpncmd.assert_called_once_with(  # type: ignore[attr-defined]
+        ["AccountDisconnect", "SoftEtherGUI"], privileged=False
+    )
+    state.stop_network_session.assert_called_once_with()  # type: ignore[attr-defined]
+    state.control_softether_client.assert_called_once_with("stop_client")  # type: ignore[attr-defined]
+    firewall.release.assert_not_called()
+
+
+def test_managed_reset_keeps_firewall_when_network_restore_is_unverified():
+    network = Mock()
+    network.status = SimpleNamespace(
+        phase="cleanup_pending", route_status="guarded", dns_status="guarded",
+        detail="route restoration failed",
+    )
+    firewall = Mock()
+    state = MonitorState(network_session=network, firewall_manager=firewall)
+    state._get_softether_status = Mock(  # type: ignore[method-assign]
+        return_value={"softether_client": "stopped", "vpn_connection": "disconnected"}
+    )
+    state.stop_network_session = Mock(return_value=network.status)  # type: ignore[method-assign]
+
+    result = state.reset_managed_state()
+
+    assert result["ok"] is False
+    assert "route restoration failed" in str(result["details"])
+    firewall.inspect_status.assert_not_called()
+
     def test_firewall_request_rejects_extra_fields(self):
         response = request_response(
             encoded_request(type="enable_firewall", interface="enp0s8")

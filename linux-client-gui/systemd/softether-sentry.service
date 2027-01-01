@@ -11,6 +11,10 @@ ExecStart=/usr/bin/python3 -m sentry.system_service
 Environment=PATH=/usr/local/vpnclient:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 Restart=on-failure
 RestartSec=2s
+TimeoutStopSec=110s
+KillMode=control-group
+SendSIGKILL=yes
+FinalKillSignal=SIGKILL
 UMask=0007
 StateDirectory=softether-sentry
 StateDirectoryMode=0700

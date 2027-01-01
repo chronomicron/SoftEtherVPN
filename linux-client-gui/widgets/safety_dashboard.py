@@ -24,6 +24,7 @@ class SafetyDashboard(QFrame):
     firewall_enable_requested = Signal()
     firewall_release_requested = Signal()
     firewall_repair_requested = Signal()
+    reset_managed_state_requested = Signal()
     auto_firewall_toggled = Signal(bool)
 
     def __init__(self, parent=None) -> None:
@@ -33,6 +34,7 @@ class SafetyDashboard(QFrame):
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(10)
         heading = QLabel(self.tr("Safety status"))
+        heading.setToolTip(self.tr("Shows the VPN, SoftEther service, Sentry service, and Sentry firewall states."))
         heading.setObjectName("safetyHeading")
         heading.setFont(QFont(heading.font().family(), heading.font().pointSize() + 3, QFont.Weight.Bold))
         explanation = QLabel(
@@ -42,6 +44,7 @@ class SafetyDashboard(QFrame):
         )
         explanation.setObjectName("safetyExplanation")
         explanation.setWordWrap(True)
+        explanation.setToolTip(self.tr("The connected-state firewall affects traffic from the whole computer and blocks forwarded traffic."))
         layout.addWidget(heading)
         layout.addWidget(explanation)
 
@@ -53,6 +56,9 @@ class SafetyDashboard(QFrame):
             self.tr("Unavailable"),
             self.tr("No VPN connection is monitored."),
             "#ffd166",
+            title_tooltip=self.tr(
+                "Shows whether the VPN is connected and whether Sentry has verified its network path."
+            ),
         )
         self.sentry_value, self.sentry_detail, self.sentry_dot, _ = self._add_card(
             cards,
@@ -60,6 +66,9 @@ class SafetyDashboard(QFrame):
             self.tr("Starting…"),
             self.tr("Waiting for the GUI heartbeat."),
             "#b2c2d1",
+            title_tooltip=self.tr(
+                "Shows whether the local Sentry management service is running and communicating with the GUI."
+            ),
         )
         self.vpn_value, self.vpn_detail, self.vpn_dot, vpn_layout = self._add_card(
             cards,
@@ -67,15 +76,20 @@ class SafetyDashboard(QFrame):
             self.tr("Service state unknown"),
             self.tr("Starting or stopping the service does not connect a VPN account."),
             "#b2c2d1",
+            title_tooltip=self.tr(
+                "Shows whether the SoftEther VPN Client service is running. This is separate from a VPN connection."
+            ),
             scrollable_detail=True,
         )
         service_actions = QHBoxLayout()
         service_actions.setSpacing(6)
         self.start_service_button = QPushButton(self.tr("Start"))
         self.start_service_button.setObjectName("serviceControlButton")
+        self.start_service_button.setToolTip(self.tr("Start the local SoftEther VPN Client service. This does not connect a VPN account."))
         self.start_service_button.clicked.connect(self.start_service_requested)
         self.stop_service_button = QPushButton(self.tr("Stop"))
         self.stop_service_button.setObjectName("serviceControlButton")
+        self.stop_service_button.setToolTip(self.tr("Stop the local SoftEther VPN Client service. Any active VPN session will end."))
         self.stop_service_button.clicked.connect(self.stop_service_requested)
         service_actions.addWidget(self.start_service_button)
         service_actions.addWidget(self.stop_service_button)
@@ -87,6 +101,9 @@ class SafetyDashboard(QFrame):
             self.tr("Not managed"),
             self.tr("No Sentry firewall table is active. Direct traffic may leave outside the VPN."),
             "#b2c2d1",
+            title_tooltip=self.tr(
+                "Shows the Sentry connected-state firewall. When active, it restricts local traffic to the VPN path, blocks forwarded traffic, and does not provide boot-time lockdown or IPv6 tunnel routing."
+            ),
         )
         firewall_actions = QHBoxLayout()
         firewall_actions.setSpacing(6)
@@ -111,6 +128,15 @@ class SafetyDashboard(QFrame):
         firewall_actions.addWidget(self.repair_firewall_button)
         firewall_actions.addWidget(self.release_firewall_button)
         firewall_layout.addLayout(firewall_actions)
+        self.reset_managed_state_button = QPushButton(self.tr("Shutdown & Clean Up"))
+        self.reset_managed_state_button.setObjectName("sentryResetButton")
+        self.reset_managed_state_button.setToolTip(
+            self.tr(
+                "Disconnect the app-managed VPN, restore Sentry-managed network settings, remove Sentry-owned firewall tables, stop SoftEther and Sentry, then close the GUI."
+            )
+        )
+        self.reset_managed_state_button.clicked.connect(self.reset_managed_state_requested)
+        firewall_layout.addWidget(self.reset_managed_state_button)
         self.auto_firewall_checkbox = QCheckBox(
             self.tr("Enable firewall automatically after VPN verification")
         )
@@ -212,9 +238,13 @@ class SafetyDashboard(QFrame):
         self.enable_firewall_button.setEnabled(enable_available and not pending)
         self.release_firewall_button.setEnabled(release_available and not pending)
         self.repair_firewall_button.setEnabled(repair_available and not pending)
+        self.reset_managed_state_button.setEnabled(not pending)
         self.enable_firewall_button.setText(self.tr("Enabling…") if pending and status != "active" else self.tr("Enable"))
         self.release_firewall_button.setText(self.tr("Releasing…") if pending and release_available else self.tr("Release"))
         self.repair_firewall_button.setText(self.tr("Repairing…") if pending and repair_available else self.tr("Repair"))
+        self.reset_managed_state_button.setText(
+            self.tr("Shutting down…") if pending else self.tr("Shutdown & Clean Up")
+        )
         self.enable_firewall_button.setToolTip(
             self.tr("Enable only after Sentry verifies the live VPN path.")
             if enable_available
@@ -239,6 +269,7 @@ class SafetyDashboard(QFrame):
         detail: str,
         indicator_color: str,
         *,
+        title_tooltip: str,
         scrollable_detail: bool = False,
     ) -> tuple[QLabel, QLabel | QPlainTextEdit, QLabel, QVBoxLayout]:
         card = QFrame()
@@ -249,6 +280,7 @@ class SafetyDashboard(QFrame):
         layout.setSpacing(4)
         title_label = QLabel(title)
         title_label.setObjectName("safetyCardTitle")
+        title_label.setToolTip(title_tooltip)
         layout.addWidget(title_label)
         row_layout = QHBoxLayout()
         row_layout.setSpacing(6)

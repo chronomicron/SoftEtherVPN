@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -12,9 +13,21 @@ from sentry.firewall_manager import (
     FirewallRecord,
     FirewallTableManager,
     OWNERSHIP_PREFIX,
+    _validate_live_table_structure,
 )
 from sentry.firewall_policy import SENTRY_TABLE
 from sentry.firewall_preflight import FirewallPreflightError
+
+
+NFT_FIXTURE_DIR = Path(__file__).parent / "fixtures" / "nftables"
+
+
+def live_table_fixture(comment: str | None) -> str:
+    document = json.loads((NFT_FIXTURE_DIR / "softether_sentry_schema_v1.json").read_text())
+    for entry in document["nftables"]:
+        if "table" in entry:
+            entry["table"]["comment"] = comment
+    return json.dumps(document)
 
 
 class FakeNftRunner:
@@ -25,6 +38,7 @@ class FakeNftRunner:
         self.fail_apply = False
         self.unowned_table = False
         self.extra_tables: dict[str, str] = {}
+        self.table_json_override: str | None = None
         self.commands: list[tuple[tuple[str, ...], str | None]] = []
 
     def __call__(self, argv, input_text=None):
@@ -57,10 +71,8 @@ class FakeNftRunner:
         if command == ("/usr/sbin/nft", "--json", "list", "table", "inet", SENTRY_TABLE):
             if self.table_comment is None and not self.unowned_table:
                 return subprocess.CompletedProcess(argv, 1, "", "No such file or directory")
-            data = {"nftables": [{"table": {
-                "family": "inet", "name": SENTRY_TABLE, "comment": self.table_comment,
-            }}]}
-            return subprocess.CompletedProcess(argv, 0, json.dumps(data), "")
+            raw = self.table_json_override or live_table_fixture(self.table_comment)
+            return subprocess.CompletedProcess(argv, 0, raw, "")
         if command == ("/usr/sbin/nft", "list", "table", "inet", SENTRY_TABLE):
             if self.table_rules is None:
                 return subprocess.CompletedProcess(argv, 1, "", "No such file or directory")
@@ -98,6 +110,51 @@ def apply_args():
 
 def journal_record(state="active", digest="a" * 64):
     return FirewallRecord(state, digest, f"{OWNERSHIP_PREFIX}; instance={'b' * 32}", "c" * 64)
+
+
+@pytest.mark.parametrize(
+    "fixture_name",
+    ["softether_sentry_schema_v1.json", "softether_sentry_schema_v2.json"],
+)
+def test_nft_json_schema_fixtures_have_the_expected_structure(fixture_name):
+    raw = (NFT_FIXTURE_DIR / fixture_name).read_text(encoding="utf-8")
+
+    assert re.fullmatch(r"[a-f0-9]{64}", _validate_live_table_structure(raw))
+
+
+def test_nft_json_structural_digest_ignores_version_metadata_and_handles():
+    first = (NFT_FIXTURE_DIR / "softether_sentry_schema_v1.json").read_text(encoding="utf-8")
+    second = (NFT_FIXTURE_DIR / "softether_sentry_schema_v2.json").read_text(encoding="utf-8")
+
+    assert _validate_live_table_structure(first) == _validate_live_table_structure(second)
+
+
+def test_nft_json_structural_validation_rejects_changed_chain_policy():
+    document = json.loads(
+        (NFT_FIXTURE_DIR / "softether_sentry_schema_v1.json").read_text(encoding="utf-8")
+    )
+    next(entry["chain"] for entry in document["nftables"] if entry.get("chain", {}).get("name") == "output")["policy"] = "accept"
+
+    with pytest.raises(FirewallManagerError, match="unexpected output chain policy"):
+        _validate_live_table_structure(json.dumps(document))
+
+
+def test_nft_json_structural_validation_rejects_relay_rule_without_root_uid():
+    document = json.loads(
+        (NFT_FIXTURE_DIR / "softether_sentry_schema_v1.json").read_text(encoding="utf-8")
+    )
+    relay_rule = next(
+        entry["rule"]
+        for entry in document["nftables"]
+        if entry.get("rule") and "VPN relay TCP" in json.dumps(entry["rule"])
+    )
+    relay_rule["expr"] = [
+        item for item in relay_rule["expr"]
+        if not (isinstance(item, dict) and "match" in item)
+    ]
+
+    with pytest.raises(FirewallManagerError, match="root-only VPN relay TCP"):
+        _validate_live_table_structure(json.dumps(document))
 
 
 def test_apply_checks_and_loads_fixed_policy_then_records_owner(tmp_path):

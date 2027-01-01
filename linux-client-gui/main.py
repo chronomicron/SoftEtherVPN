@@ -4,19 +4,25 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import sys
+import urllib.error
+import urllib.request
 from dataclasses import replace
 from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QEvent, QProcess, QThread, Qt, QStandardPaths, QTimer, Signal
-from PySide6.QtGui import QAction, QActionGroup, QIcon
+from PySide6.QtCore import QEvent, QProcess, QThread, Qt, QStandardPaths, QTimer, QUrl, Signal
+from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QIcon
 from PySide6.QtWidgets import (
     QApplication,
+    QDialog,
+    QDialogButtonBox,
     QFrame,
     QMainWindow,
     QMessageBox,
+    QPlainTextEdit,
     QScrollArea,
     QSplitter,
     QSystemTrayIcon,
@@ -51,6 +57,13 @@ from widgets.safety_dashboard import SafetyDashboard
 
 APP_ORGANIZATION = "SoftEtherVPN"
 APP_NAME = "LinuxClientGuiPreview"
+SOFTETHER_PROJECT_URL = "https://www.softether.org/About_Us"
+SOFTETHER_GITHUB_URL = "https://github.com/SoftEtherVPN/SoftEtherVPN/releases"
+GUI_GITHUB_URL = "https://github.com/chronomicron/SoftEtherVPN/releases"
+UPDATE_REPOSITORIES = (
+    ("SoftEther VPN project", "SoftEtherVPN", "SoftEtherVPN"),
+    ("Linux GUI development fork", "chronomicron", "SoftEtherVPN"),
+)
 class CatalogFetchThread(QThread):
     succeeded = Signal(object, str, str)
     failed = Signal(str)
@@ -85,6 +98,51 @@ class CatalogFetchThread(QThread):
             self.succeeded.emit(servers, fetched_at, port_summary)
         except Exception as error:  # surfaced in the UI; last good cache is retained
             self.failed.emit(str(error))
+
+
+class GithubUpdateCheckThread(QThread):
+    completed = Signal(object)
+
+    def run(self) -> None:
+        results: list[dict[str, str]] = []
+        for label, owner, repository in UPDATE_REPOSITORIES:
+            url = f"https://api.github.com/repos/{owner}/{repository}/releases/latest"
+            request = urllib.request.Request(
+                url,
+                headers={
+                    "Accept": "application/vnd.github+json",
+                    "User-Agent": "SoftEtherVPN-Linux-GUI",
+                    "X-GitHub-Api-Version": "2022-11-28",
+                },
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=8.0) as response:
+                    payload = json.loads(response.read(1024 * 1024).decode("utf-8"))
+                if not isinstance(payload, dict):
+                    raise ValueError("GitHub returned an invalid release response.")
+                tag = payload.get("tag_name")
+                page = payload.get("html_url")
+                published = payload.get("published_at")
+                if not isinstance(tag, str) or not isinstance(page, str):
+                    raise ValueError("GitHub release metadata was incomplete.")
+                results.append({
+                    "label": label,
+                    "tag": tag,
+                    "url": page,
+                    "published": published if isinstance(published, str) else "",
+                })
+            except urllib.error.HTTPError as error:
+                if error.code == 404:
+                    results.append({"label": label, "error_kind": "not_found"})
+                else:
+                    results.append({
+                        "label": label,
+                        "error_kind": "http",
+                        "error_code": str(error.code),
+                    })
+            except (OSError, TimeoutError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
+                results.append({"label": label, "error": str(error)})
+        self.completed.emit(results)
 
 
 class ServerBrowser(QMainWindow):
@@ -221,10 +279,12 @@ class ServerBrowser(QMainWindow):
         menu.addAction(status_action)
         menu.addSeparator()
         show_action = QAction(self.tr("Show SoftEther VPN"), menu)
+        show_action.setToolTip(self.tr("Bring the VPN server browser window to the front."))
         show_action.triggered.connect(self._restore_from_tray)
         menu.addAction(show_action)
         menu.addSeparator()
         quit_action = QAction(self.tr("Quit"), menu)
+        quit_action.setToolTip(self.tr("Close the GUI. Managed Sentry shutdown cleanup will run."))
         quit_action.triggered.connect(self.close)
         menu.addAction(quit_action)
         tray.setContextMenu(menu)
@@ -385,8 +445,15 @@ class ServerBrowser(QMainWindow):
 
         self.setCentralWidget(root)
         self.restart_requested = False
+        self._shutdown_pending = False
+        self._managed_shutdown_complete = False
+        self._shutdown_process: QProcess | None = None
+        self.update_check_thread: GithubUpdateCheckThread | None = None
+        self.update_check_action: QAction | None = None
+        self._close_after_update_check = False
         self._build_application_menu()
         self._build_language_menu()
+        self._build_about_menu()
         self._build_lab_debug_menu()
         self._append_log(self.tr("Ready. VPN Gate Connect uses anonymous authentication. The managed Sentry service offers an opt-in connected-state firewall; boot-time lockdown is not implemented."))
         self.setStyleSheet(
@@ -397,6 +464,7 @@ class ServerBrowser(QMainWindow):
             "QFrame#safetyCard QPushButton#serviceControlButton { background-color: #39536e; color: #ffffff; border: 1px solid #7790aa; padding: 4px 10px; font-weight: bold; }"
             "QFrame#safetyCard QPushButton#serviceControlButton:disabled { background-color: #4b5b6b; color: #d8e0e8; }"
             "QLabel#safetyCardTitle { color: #bdcde0; font-size: 9pt; font-weight: bold; }"
+            "QCheckBox#autoFirewallCheckbox { color: #e2eaf3; }"
             "QLabel#safetyCardValue { color: #ffffff; font-size: 11pt; font-weight: bold; }"
             "QLabel#safetyCardDetail { color: #e2eaf3; font-size: 9pt; }"
             "QPlainTextEdit#safetyCardDetail { background-color: #263a50; color: #e2eaf3; border: none; font-size: 9pt; padding: 0; }"
@@ -419,6 +487,7 @@ class ServerBrowser(QMainWindow):
 
     def _build_application_menu(self) -> None:
         menu = self.menuBar().addMenu(self.tr("Application"))
+        menu.setToolTip(self.tr("Restart, shut down the managed VPN stack, or quit the GUI."))
         restart_action = QAction(self.tr("Restart GUI"), menu)
         restart_action.setToolTip(
             self.tr("Close the current GUI cleanly and launch one fresh instance.")
@@ -426,9 +495,158 @@ class ServerBrowser(QMainWindow):
         restart_action.triggered.connect(self._request_gui_restart)
         menu.addAction(restart_action)
         menu.addSeparator()
+        shutdown_action = QAction(self.tr("Shutdown VPN & Sentry"), menu)
+        shutdown_action.setToolTip(
+            self.tr("Disconnect and clean up the managed VPN, firewall, network settings, and Sentry service.")
+        )
+        shutdown_action.triggered.connect(self._shutdown_managed_stack)
+        menu.addAction(shutdown_action)
         quit_action = QAction(self.tr("Quit"), menu)
+        quit_action.setToolTip(self.tr("Close the GUI. Managed Sentry shutdown cleanup will run."))
         quit_action.triggered.connect(self.close)
         menu.addAction(quit_action)
+
+    def _build_about_menu(self) -> None:
+        menu = self.menuBar().addMenu(self.tr("About"))
+        menu.setToolTip(self.tr("Project background, development credit, license, and release information."))
+        about_action = QAction(self.tr("About SoftEther VPN GUI"), menu)
+        about_action.setToolTip(self.tr("Read what this GUI is and how it relates to the SoftEther VPN project."))
+        about_action.triggered.connect(self._show_about)
+        menu.addAction(about_action)
+        project_action = QAction(self.tr("SoftEther VPN Project"), menu)
+        project_action.setToolTip(self.tr("Open the official SoftEther VPN project information page."))
+        project_action.triggered.connect(
+            lambda: QDesktopServices.openUrl(QUrl(SOFTETHER_PROJECT_URL))
+        )
+        menu.addAction(project_action)
+        developer_action = QAction(self.tr("GUI Development"), menu)
+        developer_action.setToolTip(self.tr("View the community development credit for this Linux GUI."))
+        developer_action.triggered.connect(self._show_gui_development)
+        menu.addAction(developer_action)
+        license_action = QAction(self.tr("License"), menu)
+        license_action.setToolTip(self.tr("View the Apache License 2.0 terms used by this repository."))
+        license_action.triggered.connect(self._show_license)
+        menu.addAction(license_action)
+        menu.addSeparator()
+        self.update_check_action = QAction(self.tr("Check for Updates"), menu)
+        self.update_check_action.setToolTip(self.tr("Check published GitHub releases for SoftEther VPN and this GUI. This does not install updates."))
+        self.update_check_action.triggered.connect(self._check_for_updates)
+        menu.addAction(self.update_check_action)
+
+    def _show_about(self) -> None:
+        QMessageBox.about(
+            self,
+            self.tr("About SoftEther VPN GUI"),
+            self.tr(
+                "An independent Linux GUI prototype for the SoftEther VPN Client. "
+                "SoftEther VPN began as Daiyuu Nobori's research work at the University of Tsukuba. "
+                "This GUI is a community-developed companion and is not an official SoftEther VPN Project application."
+            ),
+        )
+
+    def _show_gui_development(self) -> None:
+        QMessageBox.information(
+            self,
+            self.tr("GUI Development"),
+            self.tr(
+                "Linux GUI development: chronomicron. This is an independent community project built around the existing SoftEther VPN Client."
+            ),
+        )
+
+    def _show_license(self) -> None:
+        candidates = (
+            Path(__file__).resolve().parents[1] / "LICENSE",
+            Path("/usr/share/doc/softether-gui/LICENSE"),
+        )
+        license_text = self.tr("The full Apache License 2.0 text is available from the project repository.")
+        for candidate in candidates:
+            try:
+                if candidate.is_file():
+                    license_text = candidate.read_text(encoding="utf-8")
+                    break
+            except OSError:
+                continue
+        dialog = QDialog(self)
+        dialog.setWindowTitle(self.tr("Apache License 2.0"))
+        dialog.resize(720, 560)
+        layout = QVBoxLayout(dialog)
+        text = QPlainTextEdit(dialog)
+        text.setReadOnly(True)
+        text.setPlainText(license_text)
+        layout.addWidget(text)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, parent=dialog)
+        buttons.rejected.connect(dialog.reject)
+        buttons.accepted.connect(dialog.accept)
+        layout.addWidget(buttons)
+        dialog.exec()
+
+    def _check_for_updates(self) -> None:
+        if self.update_check_thread is not None and self.update_check_thread.isRunning():
+            return
+        self._append_log(self.tr("Checking GitHub release information for SoftEther VPN and this GUI."))
+        if self.update_check_action is not None:
+            self.update_check_action.setEnabled(False)
+        thread = GithubUpdateCheckThread(self)
+        self.update_check_thread = thread
+        thread.completed.connect(self._show_update_results)
+        thread.finished.connect(self._update_check_finished)
+        thread.finished.connect(thread.deleteLater)
+        thread.start()
+
+    def _update_check_finished(self) -> None:
+        if self.update_check_thread is not None and not self.update_check_thread.isRunning():
+            self.update_check_thread = None
+
+    def _show_update_results(self, value: object) -> None:
+        if self.update_check_action is not None:
+            self.update_check_action.setEnabled(True)
+        entries = value if isinstance(value, list) else []
+        message_lines: list[str] = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            raw_label = str(entry.get("label", ""))
+            label = {
+                "SoftEther VPN project": self.tr("SoftEther VPN project"),
+                "Linux GUI development fork": self.tr("Linux GUI development fork"),
+            }.get(raw_label, self.tr("Repository"))
+            if isinstance(entry.get("error"), str):
+                error_template = self.tr("Update check failed: {details}")
+                message_lines.append(
+                    f"{label}: {error_template.format(details=entry['error'])}"
+                )
+                continue
+            if entry.get("error_kind") == "not_found":
+                not_found_message = self.tr("No published release was found.")
+                message_lines.append(f"{label}: {not_found_message}")
+                continue
+            if entry.get("error_kind") == "http":
+                error_template = self.tr("GitHub returned HTTP {code}.")
+                message_lines.append(
+                    f"{label}: {error_template.format(code=entry.get('error_code', ''))}"
+                )
+                continue
+            tag = str(entry.get("tag", self.tr("unknown")))
+            published = str(entry.get("published", ""))
+            url = str(entry.get("url", ""))
+            message_lines.append(
+                f'<b>{label}</b>: {tag}'
+                + (f" · {published}" if published else "")
+                + (f'<br><a href="{url}">{url}</a>' if url else "")
+            )
+        box = QMessageBox(self)
+        box.setWindowTitle(self.tr("GitHub Update Check"))
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setTextFormat(Qt.TextFormat.RichText)
+        box.setText("<br><br>".join(message_lines) if message_lines else self.tr("No update information was returned."))
+        box.setInformativeText(
+            self.tr(
+                "This check reports published releases. It does not install source code or replace SoftEther components."
+            )
+        )
+        box.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        box.setStandardButtons(QMessageBox.StandardButton.Close)
+        box.exec()
 
     def _request_gui_restart(self) -> None:
         self.restart_requested = True
@@ -437,6 +655,7 @@ class ServerBrowser(QMainWindow):
 
     def _build_language_menu(self) -> None:
         menu = self.menuBar().addMenu(self.tr("Language"))
+        menu.setToolTip(self.tr("Choose the language used for GUI controls and app messages."))
         group = QActionGroup(menu)
         group.setExclusive(True)
         selected = str(self.settings_store.value("ui/language", "system"))
@@ -451,6 +670,7 @@ class ServerBrowser(QMainWindow):
             action.setCheckable(True)
             action.setChecked(code == selected)
             action.setData(code)
+            action.setToolTip(self.tr("Select {language} and restart the GUI to apply it.").format(language=label))
             group.addAction(action)
             menu.addAction(action)
         group.triggered.connect(self._change_language)
@@ -477,8 +697,10 @@ class ServerBrowser(QMainWindow):
 
     def _build_lab_debug_menu(self) -> None:
         menu = self.menuBar().addMenu(self.tr("VM Lab Debug"))
+        menu.setToolTip(self.tr("Development-only controls for the preconfigured isolated VM lab VPN account."))
         self.lab_debug_status_action = QAction(self.tr("VM lab profile: checking…"), menu)
         self.lab_debug_status_action.setEnabled(False)
+        self.lab_debug_status_action.setToolTip(self.tr("Shows the observed state of the fixed VM lab account."))
         menu.addAction(self.lab_debug_status_action)
         menu.addSeparator()
         self.lab_connect_action = QAction(self.tr("Connect to lab server"), menu)
@@ -578,6 +800,7 @@ class ServerBrowser(QMainWindow):
         panel.firewall_enable_requested.connect(self._enable_connected_firewall)
         panel.firewall_release_requested.connect(self._release_connected_firewall)
         panel.firewall_repair_requested.connect(self._repair_connected_firewall)
+        panel.reset_managed_state_requested.connect(self._reset_managed_state)
         panel.auto_firewall_toggled.connect(self._set_auto_firewall_enabled)
         for name in (
             "sentry_value", "sentry_detail", "sentry_dot",
@@ -1075,10 +1298,23 @@ class ServerBrowser(QMainWindow):
             return
         self._request_firewall_action("repair_firewall")
 
+    def _reset_managed_state(self) -> None:
+        self._shutdown_managed_stack()
+
+    def _shutdown_managed_stack(self) -> None:
+        if self._shutdown_pending or self._managed_shutdown_complete:
+            return
+        if not self.connection_prompts.confirm_managed_shutdown():
+            return
+        self._shutdown_pending = True
+        self._request_firewall_action("reset_managed_state", require_confirmation=False)
+
     def _request_firewall_action(
         self, action: str, require_confirmation: bool = True
     ) -> bool:
         if self.sentry_controller.busy or self._firewall_action_pending:
+            if action == "reset_managed_state":
+                self._shutdown_pending = False
             if require_confirmation:
                 self.connection_prompts.show_action_in_progress(
                     self.tr("Wait for the current Sentry action to finish before changing firewall state.")
@@ -1095,10 +1331,15 @@ class ServerBrowser(QMainWindow):
             if action == "enable_firewall"
             else "Requesting Sentry to reapply its saved firewall policy."
             if action == "repair_firewall"
+            else "Requesting Sentry to reset the app-managed VPN, network state, and owned firewall tables."
+            if action == "reset_managed_state"
             else "Requesting Sentry to release its owned firewall table."
         )
-        if not self.sentry_controller.request(action, timeout_seconds=30.0):
+        timeout = 100.0 if action == "reset_managed_state" else 30.0
+        if not self.sentry_controller.request(action, timeout_seconds=timeout):
             self._firewall_action_pending = False
+            if action == "reset_managed_state":
+                self._shutdown_pending = False
             self._append_log(self.tr("Sentry is busy. Firewall request was not sent."), "WARN")
             return False
         return True
@@ -1128,6 +1369,8 @@ class ServerBrowser(QMainWindow):
             logged_message = f"{logged_message} Details: {details}"
         self._append_log(logged_message, level)
         if not ok:
+            if action == "reset_managed_state":
+                self._shutdown_pending = False
             self._notify_user(
                 self.tr("Firewall action failed"), message
             )
@@ -1146,6 +1389,62 @@ class ServerBrowser(QMainWindow):
                 self.tr("Sentry firewall released"),
                 self.tr("Traffic now follows the system routes and firewall rules."),
             )
+        elif action == "reset_managed_state" and ok:
+            self._notify_user(
+                self.tr("Sentry cleanup completed"),
+                self.tr("The VPN and app-owned network/firewall state were cleaned up. Shutting down Sentry."),
+            )
+            if self._shutdown_pending:
+                self._stop_sentry_and_close()
+
+    def _stop_sentry_and_close(self) -> None:
+        if self.sentry_controller.system_managed:
+            self._shutdown_process = QProcess(self)
+            self._shutdown_process.finished.connect(self._on_sentry_stop_finished)
+            self._shutdown_process.errorOccurred.connect(self._on_sentry_stop_error)
+            self._shutdown_process.start(
+                "pkexec", ["/usr/bin/systemctl", "stop", "softether-sentry.service"]
+            )
+            return
+        if not self.sentry_controller.stop_preview_monitor():
+            self._shutdown_pending = False
+            QMessageBox.warning(
+                self,
+                self.tr("Sentry shutdown incomplete"),
+                self.tr("The VPN cleanup completed, but the Sentry monitor did not stop."),
+            )
+            return
+        self._finish_managed_shutdown()
+
+    def _on_sentry_stop_finished(self, exit_code: int, _exit_status: QProcess.ExitStatus) -> None:
+        process = self._shutdown_process
+        if exit_code != 0:
+            detail = ""
+            if process is not None:
+                detail = bytes(process.readAllStandardError()).decode(errors="replace").strip()
+                if not detail:
+                    detail = bytes(process.readAllStandardOutput()).decode(errors="replace").strip()
+            self._on_sentry_stop_error(detail or f"systemctl exited with status {exit_code}.")
+            return
+        self._finish_managed_shutdown()
+
+    def _on_sentry_stop_error(self, error: object) -> None:
+        self._shutdown_pending = False
+        detail = str(error)
+        self._append_log(
+            self.tr("VPN cleanup completed, but Sentry could not be stopped: {0}").format(detail),
+            "ERROR",
+        )
+        QMessageBox.warning(
+            self,
+            self.tr("Sentry shutdown incomplete"),
+            self.tr("VPN cleanup completed, but Sentry could not be stopped. {0}").format(detail),
+        )
+
+    def _finish_managed_shutdown(self) -> None:
+        self._shutdown_pending = False
+        self._managed_shutdown_complete = True
+        self.close()
 
     def _finish_sentry_action(self) -> None:
         self._restore_sentry_action_controls()
@@ -1607,6 +1906,21 @@ class ServerBrowser(QMainWindow):
         self._populate_trees()
 
     def closeEvent(self, event: object) -> None:
+        if (
+            self.sentry_controller.system_managed
+            and not self._managed_shutdown_complete
+            and not self.restart_requested
+        ):
+            event.ignore()
+            self._shutdown_managed_stack()
+            return
+        if self.update_check_thread is not None and self.update_check_thread.isRunning():
+            event.ignore()
+            if not self._close_after_update_check:
+                self._close_after_update_check = True
+                self.setEnabled(False)
+                self.update_check_thread.finished.connect(self.close)
+            return
         if self.fetch_thread is not None and self.fetch_thread.isRunning():
             event.ignore()
             if not self._close_after_fetch:

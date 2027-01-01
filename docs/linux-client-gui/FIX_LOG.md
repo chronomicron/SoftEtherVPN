@@ -1523,3 +1523,132 @@ Verification: 33 unit tests pass, including offscreen widget and connection-prom
   correct, but the launcher's first API check raced Sentry's socket creation.
   The launcher now retries readiness for up to ten seconds before presenting
   service diagnostics.
+
+## 2026-12-31 — Scope relay access and inspect nft JSON structure
+
+- Added `meta skuid 0` to the connected firewall's relay TCP and UDP output
+  exceptions. Ordinary-user sockets can no longer use the direct relay
+  allowance. This matches the root UID, which includes all root-owned
+  processes and is not a per-process identity check.
+- Added structural checks over `nft --json list table` output for the owned
+  table, three hooked drop-policy chains, expected rule counts, and root UID
+  matches on both relay rules. Existing normalized text fingerprint checking
+  remains in place to compare the complete rules with the generated policy.
+- Added representative synthetic JSON fixtures with and without handle fields
+  and with different version metadata. They are not captures from Mint or
+  Debian. Tests verify equivalent structural digests and reject altered chain
+  policy or missing root UID matches.
+- Updated the relay-interface check script and Sentry/roadmap documentation.
+  Verification: 418 tests passed, 2 skipped, and 4 subtests passed; Ruff,
+  mypy, shell syntax, and `git diff --check` passed. A local `nft --check`
+  attempt could not initialize netlink in this environment, so policy syntax
+  and behavior still need the client-VM check.
+
+## 2026-12-31 — Add managed shutdown cleanup and detect stale installed modules
+
+- Added **Shutdown & Clean Up** to the safety card and **Shutdown VPN & Sentry**
+  to the Application menu. The window close button uses the same confirmed
+  flow. Sentry disconnects the app-managed VPN, restores its journaled
+  address/routes/DNS, stops the SoftEther Client service, removes all firewall
+  tables carrying the exact Sentry project ownership label, then the GUI stops
+  Sentry and exits.
+- Shutdown preserves unmarked firewall tables and unrelated services. If
+  Sentry cannot verify network restoration, it keeps the firewall active and
+  returns the completed and failed steps instead of claiming a clean reset.
+- Changed `run_gui.sh` to compare all Sentry Python modules in the checkout
+  with the installed service files. A same-protocol source fix now triggers the
+  existing update confirmation and full module installation.
+- Added request-validation and safety-card tests, translated the new visible
+  controls into Japanese, and updated the user and Sentry documentation.
+- Verification passed: 414 tests, 2 skipped, and 4 subtests; Ruff, targeted
+  mypy, shell syntax, translation compilation, and `git diff --check` passed.
+  The live shutdown path is recorded below.
+
+## 2026-12-31 — Add About, license, and GitHub release checks
+
+- Added an **About** menu with project information, an independent GUI
+  development credit, and a read-only display of the repository's Apache
+  License 2.0. Verified the repository's `LICENSE` file. The project's
+  official history attributes the VPN's origins to Daiyuu Nobori's research
+  at the University of Tsukuba. The UI does not call him a professor because
+  that title was not verified from the official project source reviewed.
+- Added a background check for latest release metadata from the official
+  SoftEtherVPN repository and the `chronomicron/SoftEtherVPN` development
+  fork. It provides clickable GitHub release links and does not install files
+  or change the SoftEther Client or Sentry installation.
+- Automatic updates remain deferred until verified release artifacts and a
+  user-confirmed, rollback-capable installation flow are available.
+
+## 2026-12-31 — Add localized hover guidance
+
+- Added concise hover explanations for the primary menus, VPN and service
+  controls, firewall actions, server catalog controls and column headers,
+  favorite fields, and activity-log actions.
+- Added the tooltip strings to Qt Linguist extraction and completed their
+  Japanese translations. French remains a partial catalog with English
+  fallback.
+- Verification passed: 417 tests, 2 skipped, and 4 subtests; Ruff, configured
+  mypy, shell syntax, and `git diff --check` passed.
+
+## 2026-12-31 — Validate root-scoped relay allowances in the client VM
+
+- Confirmed both `vpnclient` processes ran as UID 0, the active Sentry table
+  contained the TCP/UDP `meta skuid 0` rules, and the rendered policy passed
+  the read-only nft syntax check.
+- During the active firewall session to `219.100.37.118:443`, HTTPS egress
+  succeeded with public address `219.100.37.240`. A regular-user direct HTTPS
+  attempt to the relay timed out. In-guest `enp0s8` capture showed the live
+  TCP relay and bidirectional UDP acceleration on negotiated port 40003. The
+  direct-user probe was not observed leaving the interface.
+- The host capture helper could not see the active VirtualBox guest and
+  reported it as powered off. Capturing inside the client VM worked. One live
+  run passed; repeating it for repeatability is optional. This does not prove
+  that UID 0 uniquely identifies `vpnclient` or validate other root processes.
+
+## 2026-12-31 — Validate coexistence with an unrelated empty nftables table
+
+- With the VPN, DHCP, routes, and DNS active and Sentry firewall initially
+  inactive, the client-VM script created its empty probe table under a
+  five-minute rollback timer.
+- Sentry Enable succeeded alongside the probe table. Release removed only the
+  Sentry table, the probe table remained present, and the script removed it
+  and stopped its timer. All script checks passed.
+- This validates preservation of an unrelated empty table. It does not test
+  active foreign chains, firewalld, Docker, or other firewall managers.
+
+## 2026-12-31 — Validate managed shutdown cleanup in the client VM
+
+- After the GUI's confirmed **Shutdown VPN & Sentry** action, the client VM
+  reported Sentry inactive, no `vpnclient` process, and no
+  `inet softether_sentry` table.
+- Both original default routes were present again (`enp0s8` metric 101 and
+  `enp0s9` metric 102). No `softether-fw-*` rollback timer remained.
+- The clean shutdown path passed. Failure-injection behavior for route/DNS
+  restoration remains untested.
+
+## 2026-12-31 — Validate installed-Sentry T1 renewal with firewall active
+
+- The client VM began the live renewal test with a 3600-second lease,
+  `vpn_vpngate` active, routes and DNS active, and the Sentry firewall active.
+- Sentry reported `Lease renewed; lifetime is 3600 seconds`. DHCP and the
+  `10.240.199.36/16` address, routes, DNS, and firewall all remained active.
+  The event arrived about 15 minutes after test start because the lease was
+  already partway through its lifetime.
+- This validates one natural T1 renewal through the installed Sentry loop
+  while the firewall is active. Installed-service T2/rebind and expiry
+  coverage remain open.
+
+## 2026-12-31 — Add safety-card descriptions and improve checkbox contrast
+
+- Added translated hover descriptions to VPN Protection, Sentry Service,
+  SoftEther VPN Client, and Firewall card headings. Existing Start, Stop,
+  Enable, Repair, Release, Shutdown & Clean Up, and automatic-firewall
+  controls retain their action-specific tooltips.
+- Changed the automatic-firewall checkbox text to a light color against the
+  dark-blue safety card. Added the four new card descriptions to French and
+  Japanese catalogs.
+- Verification: 418 tests passed, 2 skipped, and 4 subtests passed. Ruff passed
+  for changed Python files and `git diff --check` passed. Mypy reported 69
+  typing issues across GUI modules, including existing widget-union and
+  unrelated main-window errors. No typing errors were addressed in this UI
+  description/color change.
