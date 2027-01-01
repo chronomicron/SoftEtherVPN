@@ -805,23 +805,23 @@ SHA-256: {fingerprint}</translation>
     </message>
     <message>
         <location line="+4"/>
-        <location line="+218"/>
+        <location line="+217"/>
         <source>Quit</source>
         <translation>終了</translation>
     </message>
     <message>
-        <location line="-217"/>
-        <location line="+218"/>
+        <location line="-216"/>
+        <location line="+217"/>
         <source>Close the GUI. Managed Sentry shutdown cleanup will run.</source>
         <translation>GUI を閉じます。管理対象 Sentry の終了時クリーンアップを実行します。</translation>
     </message>
     <message>
-        <location line="-175"/>
+        <location line="-174"/>
         <source>SoftEther VPN — {0}{1}</source>
         <translation>SoftEther VPN — {0}{1}</translation>
     </message>
     <message>
-        <location line="+128"/>
+        <location line="+127"/>
         <source>Ready. VPN Gate Connect uses anonymous authentication. The managed Sentry service offers an opt-in connected-state firewall; boot-time lockdown is not implemented.</source>
         <translation>準備完了。VPN Gate 接続では匿名認証を使用します。管理対象の Sentry サービスには任意で有効化できる接続中ファイアウォールがあります。起動時ロックダウンは実装されていません。</translation>
     </message>
@@ -1124,18 +1124,18 @@ SHA-256: {fingerprint}</translation>
     </message>
     <message>
         <location line="+22"/>
-        <location line="+542"/>
+        <location line="+509"/>
         <source>Clear Guard</source>
         <translation>ガードを解除</translation>
     </message>
     <message>
-        <location line="-542"/>
-        <location line="+542"/>
+        <location line="-509"/>
+        <location line="+509"/>
         <source>Disconnect</source>
         <translation>切断</translation>
     </message>
     <message>
-        <location line="-537"/>
+        <location line="-504"/>
         <source>Sentry detected SoftEther VPN Client service {0}.</source>
         <translation>Sentry が SoftEther VPN Client サービスの状態を検出: {0}。</translation>
     </message>
@@ -1351,12 +1351,12 @@ SHA-256: {fingerprint}</translation>
     </message>
     <message>
         <location line="+0"/>
-        <location line="+185"/>
+        <location line="+152"/>
         <source>Start</source>
         <translation>起動</translation>
     </message>
     <message>
-        <location line="-180"/>
+        <location line="-147"/>
         <source>Requesting Sentry to {0} the SoftEther VPN Client service. A system authorization prompt may appear.</source>
         <translation>SoftEther VPN Client サービスの{0}を Sentry に要求しています。システム認証画面が表示される場合があります。</translation>
     </message>
@@ -1402,7 +1402,7 @@ SHA-256: {fingerprint}</translation>
         <translation>Sentry のクリーンアップが完了しました</translation>
     </message>
     <message>
-        <location line="+79"/>
+        <location line="+46"/>
         <source>GUI &lt;- Sentry service action result: {0!r}</source>
         <translation>GUI &lt;- Sentry サービス操作の結果: {0!r}</translation>
     </message>
@@ -1419,13 +1419,13 @@ SHA-256: {fingerprint}</translation>
         <translation>実行中</translation>
     </message>
     <message>
-        <location line="-669"/>
-        <location line="+611"/>
+        <location line="-636"/>
+        <location line="+578"/>
         <source>Stopped</source>
         <translation>停止</translation>
     </message>
     <message>
-        <location line="-1331"/>
+        <location line="-1297"/>
         <source>SoftEther VPN — Server Browser Preview</source>
         <translation>SoftEther VPN — サーバーブラウザー プレビュー</translation>
     </message>
@@ -1435,7 +1435,7 @@ SHA-256: {fingerprint}</translation>
         <translation>SoftEther VPN — サーバーブラウザー</translation>
     </message>
     <message>
-        <location line="+411"/>
+        <location line="+410"/>
         <source>Restart the GUI now to apply the selected language?</source>
         <translation>選択した言語を適用するため、GUI を今すぐ再起動しますか？</translation>
     </message>
@@ -1501,57 +1501,46 @@ SHA-256: {fingerprint}</translation>
     </message>
     <message>
         <location line="+23"/>
-        <location line="+185"/>
+        <location line="+152"/>
         <source>Stop</source>
         <translation>停止</translation>
     </message>
     <message>
-        <location line="-183"/>
+        <location line="-150"/>
         <source>Stopping…</source>
         <translation>停止中…</translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+220"/>
+        <location line="+187"/>
         <location line="+125"/>
         <source>start</source>
         <translation>開始</translation>
     </message>
     <message>
-        <location line="-345"/>
-        <location line="+220"/>
+        <location line="-312"/>
+        <location line="+187"/>
         <location line="+125"/>
         <source>stop</source>
         <translation>停止</translation>
     </message>
     <message>
-        <location line="-232"/>
+        <location line="-199"/>
         <source>The VPN and app-owned network/firewall state were cleaned up. Shutting down Sentry.</source>
         <translation>VPN とアプリ所有のネットワーク／ファイアウォール状態をクリーンアップしました。Sentry を終了しています。</translation>
     </message>
     <message>
-        <location line="+18"/>
-        <location line="+27"/>
+        <location line="+10"/>
         <source>Sentry shutdown incomplete</source>
         <translation>Sentry を終了できませんでした</translation>
     </message>
     <message>
-        <location line="-26"/>
+        <location line="+1"/>
         <source>The VPN cleanup completed, but the Sentry monitor did not stop.</source>
         <translation>VPN のクリーンアップは完了しましたが、Sentry モニターが停止しませんでした。</translation>
     </message>
     <message>
-        <location line="+21"/>
-        <source>VPN cleanup completed, but Sentry could not be stopped: {0}</source>
-        <translation>VPN のクリーンアップは完了しましたが、Sentry を停止できませんでした：{0}</translation>
-    </message>
-    <message>
-        <location line="+6"/>
-        <source>VPN cleanup completed, but Sentry could not be stopped. {0}</source>
-        <translation>VPN のクリーンアップは完了しましたが、Sentry を停止できませんでした。{0}</translation>
-    </message>
-    <message>
-        <location line="+25"/>
+        <location line="+27"/>
         <source>Connect</source>
         <translation>接続</translation>
     </message>

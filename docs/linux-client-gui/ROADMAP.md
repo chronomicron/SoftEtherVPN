@@ -318,6 +318,12 @@ test round.
 
 ### Packaging, engineering, and documentation
 
+- **Experimental tarball install prototype added.** `linux-client-gui/bundle/`
+  builds a source tarball with an interactive installer and uninstaller for
+  Debian/Ubuntu/Mint with systemd. It installs the GUI and managed Sentry,
+  obtains PySide6 from PyPI, and depends on an existing SoftEther VPN Client.
+  It is for disposable-VM install testing only. The VM Lab Debug UI remains
+  included, and clean install/upgrade/uninstall/recovery validation is pending.
 - **First package prototype (Qwen).** Build a small install/uninstall `.deb`
   prototype to exercise file layout, systemd unit setup, group creation,
   selected-user authorization, launch, upgrade, and cleanup. Keep package

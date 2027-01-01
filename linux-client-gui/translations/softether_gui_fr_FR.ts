@@ -803,23 +803,23 @@ SHA-256: {fingerprint}
     </message>
     <message>
         <location line="+4"/>
-        <location line="+218"/>
+        <location line="+217"/>
         <source>Quit</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-217"/>
-        <location line="+218"/>
+        <location line="-216"/>
+        <location line="+217"/>
         <source>Close the GUI. Managed Sentry shutdown cleanup will run.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-175"/>
+        <location line="-174"/>
         <source>SoftEther VPN — {0}{1}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+128"/>
+        <location line="+127"/>
         <source>Ready. VPN Gate Connect uses anonymous authentication. The managed Sentry service offers an opt-in connected-state firewall; boot-time lockdown is not implemented.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1122,18 +1122,18 @@ SHA-256: {fingerprint}
     </message>
     <message>
         <location line="+22"/>
-        <location line="+542"/>
+        <location line="+509"/>
         <source>Clear Guard</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-542"/>
-        <location line="+542"/>
+        <location line="-509"/>
+        <location line="+509"/>
         <source>Disconnect</source>
         <translation>Se déconnecter</translation>
     </message>
     <message>
-        <location line="-537"/>
+        <location line="-504"/>
         <source>Sentry detected SoftEther VPN Client service {0}.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1349,12 +1349,12 @@ SHA-256: {fingerprint}
     </message>
     <message>
         <location line="+0"/>
-        <location line="+185"/>
+        <location line="+152"/>
         <source>Start</source>
         <translation>Démarrer</translation>
     </message>
     <message>
-        <location line="-180"/>
+        <location line="-147"/>
         <source>Requesting Sentry to {0} the SoftEther VPN Client service. A system authorization prompt may appear.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1400,7 +1400,7 @@ SHA-256: {fingerprint}
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+79"/>
+        <location line="+46"/>
         <source>GUI &lt;- Sentry service action result: {0!r}</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1417,13 +1417,13 @@ SHA-256: {fingerprint}
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-669"/>
-        <location line="+611"/>
+        <location line="-636"/>
+        <location line="+578"/>
         <source>Stopped</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1331"/>
+        <location line="-1297"/>
         <source>SoftEther VPN — Server Browser Preview</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1433,7 +1433,7 @@ SHA-256: {fingerprint}
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+411"/>
+        <location line="+410"/>
         <source>Restart the GUI now to apply the selected language?</source>
         <translation>Redémarrer l’interface maintenant pour appliquer la langue sélectionnée ?</translation>
     </message>
@@ -1499,57 +1499,46 @@ SHA-256: {fingerprint}
     </message>
     <message>
         <location line="+23"/>
-        <location line="+185"/>
+        <location line="+152"/>
         <source>Stop</source>
         <translation>Arrêter</translation>
     </message>
     <message>
-        <location line="-183"/>
+        <location line="-150"/>
         <source>Stopping…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+220"/>
+        <location line="+187"/>
         <location line="+125"/>
         <source>start</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-345"/>
-        <location line="+220"/>
+        <location line="-312"/>
+        <location line="+187"/>
         <location line="+125"/>
         <source>stop</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-232"/>
+        <location line="-199"/>
         <source>The VPN and app-owned network/firewall state were cleaned up. Shutting down Sentry.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+18"/>
-        <location line="+27"/>
+        <location line="+10"/>
         <source>Sentry shutdown incomplete</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-26"/>
+        <location line="+1"/>
         <source>The VPN cleanup completed, but the Sentry monitor did not stop.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+21"/>
-        <source>VPN cleanup completed, but Sentry could not be stopped: {0}</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+6"/>
-        <source>VPN cleanup completed, but Sentry could not be stopped. {0}</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+25"/>
+        <location line="+27"/>
         <source>Connect</source>
         <translation>Se connecter</translation>
     </message>

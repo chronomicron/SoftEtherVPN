@@ -447,7 +447,6 @@ class ServerBrowser(QMainWindow):
         self.restart_requested = False
         self._shutdown_pending = False
         self._managed_shutdown_complete = False
-        self._shutdown_process: QProcess | None = None
         self.update_check_thread: GithubUpdateCheckThread | None = None
         self.update_check_action: QAction | None = None
         self._close_after_update_check = False
@@ -1398,14 +1397,6 @@ class ServerBrowser(QMainWindow):
                 self._stop_sentry_and_close()
 
     def _stop_sentry_and_close(self) -> None:
-        if self.sentry_controller.system_managed:
-            self._shutdown_process = QProcess(self)
-            self._shutdown_process.finished.connect(self._on_sentry_stop_finished)
-            self._shutdown_process.errorOccurred.connect(self._on_sentry_stop_error)
-            self._shutdown_process.start(
-                "pkexec", ["/usr/bin/systemctl", "stop", "softether-sentry.service"]
-            )
-            return
         if not self.sentry_controller.stop_preview_monitor():
             self._shutdown_pending = False
             QMessageBox.warning(
@@ -1415,31 +1406,6 @@ class ServerBrowser(QMainWindow):
             )
             return
         self._finish_managed_shutdown()
-
-    def _on_sentry_stop_finished(self, exit_code: int, _exit_status: QProcess.ExitStatus) -> None:
-        process = self._shutdown_process
-        if exit_code != 0:
-            detail = ""
-            if process is not None:
-                detail = bytes(process.readAllStandardError()).decode(errors="replace").strip()
-                if not detail:
-                    detail = bytes(process.readAllStandardOutput()).decode(errors="replace").strip()
-            self._on_sentry_stop_error(detail or f"systemctl exited with status {exit_code}.")
-            return
-        self._finish_managed_shutdown()
-
-    def _on_sentry_stop_error(self, error: object) -> None:
-        self._shutdown_pending = False
-        detail = str(error)
-        self._append_log(
-            self.tr("VPN cleanup completed, but Sentry could not be stopped: {0}").format(detail),
-            "ERROR",
-        )
-        QMessageBox.warning(
-            self,
-            self.tr("Sentry shutdown incomplete"),
-            self.tr("VPN cleanup completed, but Sentry could not be stopped. {0}").format(detail),
-        )
 
     def _finish_managed_shutdown(self) -> None:
         self._shutdown_pending = False

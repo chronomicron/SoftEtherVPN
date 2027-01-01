@@ -68,6 +68,7 @@ def request_response(
     server = SimpleNamespace(
         state=state,
         authorize_peer=peer_authorizer or (lambda peer_uid: peer_uid == os.getuid()),
+        request_shutdown_after_response=Mock(),
     )
     request = MemoryRequest(raw)
     SentryRequestHandler(request, ("local", 0), server)
@@ -217,6 +218,23 @@ class TestSentryRequest:
 
         assert response["action_result"]["action"] == "reset_managed_state"
         state.reset_managed_state.assert_called_once_with()  # type: ignore[attr-defined]
+
+    def test_successful_managed_reset_requests_service_shutdown_after_response(self):
+        state = MonitorState()
+        state.reset_managed_state = Mock(  # type: ignore[method-assign]
+            return_value={"ok": True, "action": "reset_managed_state", "message": "reset complete"}
+        )
+        server = SimpleNamespace(
+            state=state,
+            authorize_peer=lambda peer_uid: peer_uid == os.getuid(),
+            request_shutdown_after_response=Mock(),
+        )
+        request = MemoryRequest(encoded_request(type="reset_managed_state"))
+
+        SentryRequestHandler(request, ("local", 0), server)
+
+        assert json.loads(request.writer.getvalue())["action_result"]["ok"] is True
+        server.request_shutdown_after_response.assert_called_once_with()
 
     def test_managed_reset_rejects_client_supplied_commands(self):
         response = request_response(

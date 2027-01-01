@@ -178,6 +178,7 @@ def main() -> int:
             network_session=network_session,
             firewall_manager=firewall_manager,
             peer_authorizer=user_in_control_group,
+            shutdown_on_reset=True,
         )
         socket_info = SOCKET_PATH.lstat()
         socket_identity = (socket_info.st_dev, socket_info.st_ino)

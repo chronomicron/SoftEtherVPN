@@ -1826,6 +1826,13 @@ class SentryRequestHandler(socketserver.StreamRequestHandler):
             with state._softether_status_lock:
                 state._softether_status_checked_at = 0.0
         self._send_status(status)
+        action_result = status.get("action_result")
+        if (
+            message_type == "reset_managed_state"
+            and isinstance(action_result, dict)
+            and action_result.get("ok") is True
+        ):
+            server.request_shutdown_after_response()
 
     def _send_status(self, status: dict[str, object]) -> None:
         """Keep one JSON-line status response within the client protocol bound."""
@@ -1918,12 +1925,18 @@ class SentryServer(socketserver.ThreadingUnixStreamServer):
         network_session: DhcpNetworkSession | None = None,
         peer_authorizer: Callable[[int], bool] | None = None,
         firewall_manager: FirewallTableManager | None = None,
+        shutdown_on_reset: bool = False,
     ) -> None:
         self.state = MonitorState(network_session, firewall_manager)
         self.peer_authorizer = peer_authorizer or (lambda peer_uid: peer_uid == os.getuid())
+        self.shutdown_on_reset = shutdown_on_reset
         self._network_poll_stop = threading.Event()
         self._network_poll_thread: threading.Thread | None = None
         super().__init__(str(path), SentryRequestHandler)
+
+    def request_shutdown_after_response(self) -> None:
+        if self.shutdown_on_reset:
+            threading.Thread(target=self.shutdown, name="sentry-orderly-stop", daemon=True).start()
 
     def authorize_peer(self, peer_uid: int) -> bool:
         try:
