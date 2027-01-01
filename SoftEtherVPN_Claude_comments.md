@@ -1769,3 +1769,94 @@ Where the work is now: the firewall branch (`f8e5458`) has been **merged into `c
 8. **Wire-level and service-loop lease tests.** Drop DHCP replies on the lab server to test T1/T2/expiry on the wire, then repeat them inside the managed Sentry event loop with a short lab lease and the firewall active.
 9. **Lock-before-connect and always-on design, then implementation.** A relay set (named nft set) so the first connection and later relay changes do not require regenerating the table, an explicit "connecting with lock" state, and an early-boot mode as an opt-in. Write the design and tests (namespace plus lab) before the code.
 10. **GUI completeness and release readiness.** Connection details view (relay, uptime, bytes, tunnel address, DNS, cipher, UDP state), an egress/leak check button, a Settings dialog, a redacted diagnostics export, accessibility (accessible names, shortcuts, keyboard walkthrough), the first-run prerequisites check, split `monitor.py`, and a dry-run package install/uninstall on a clean Mint VM. Then request an independent security review of Sentry and the firewall rules before any wording stronger than "routing verified".
+
+---
+
+# Review of `179f39a` (2026-12-31), then: packaging, updates, and what to build next
+
+Since my last review: 2 commits (`a676e73`, `179f39a`), 49 files, +4,617/-449. Method: checked out `179f39a`, ran the suite (**420 pass, 0 fail; `ruff` clean; `mypy` clean on the 28 configured files**), read the FIX_LOG additions, `run_gui.sh` (the launcher that installs and updates Sentry), the test list, and the diff stat. I did not read `firewall_manager.py`, `monitor.py` or `main.py` line by line this round, so code-level comments below are limited to what the FIX_LOG and tests show; I ran nothing live.
+
+## What changed and my assessment
+
+**Done well**
+- **Additive firewall coexistence.** Preflight no longer refuses unrelated nftables tables or iptables rules; it inspects them and leaves them alone. Active UFW and firewalld are still refused; a pre-existing table at the reserved `inet softether_sentry` name is refused. The ownership comment is now a key/value label (`SoftEtherVPN-GUI`, component, random instance ID) with the old forms still recognized, and repair can remove orphaned `inet` tables carrying that exact project label before one verified apply. It never removes unmarked tables.
+- **Relay exception scoped to root** (`meta skuid 0` on TCP and UDP), validated live: a regular-user direct HTTPS attempt to the relay timed out while the tunneled HTTPS worked, and the in-guest capture showed the live relay TCP and bidirectional UDP acceleration. You correctly note that UID 0 is not a per-process identity.
+- **Structural nft check** from `nft --json list table` (three hooked drop-policy chains, rule counts, root-UID matches on both relay rules) in addition to the text fingerprint, with schema fixtures for two layouts.
+- **Shutdown & Clean Up:** disconnects the VPN, restores journaled address/routes/DNS, stops the SoftEther client, removes all Sentry-labeled tables, stops Sentry, and **keeps the firewall on and reports exactly what failed** if restoration cannot be verified. Live-validated: Sentry inactive, no `vpnclient`, no table, both original default routes back, no rollback timers left.
+- **Service-startup bug found by the journal:** the hardened unit deliberately omits `CAP_CHOWN`, but startup called `os.chown`, causing a restart loop before the socket existed. You removed the calls (systemd now creates the directory with the right group), added a start limit (3 per minute) and a launcher retry for socket readiness, and bumped the protocol. This is exactly how the hardening should surface mistakes.
+- **Installed natural T1 renewal with the firewall active** (lease renewed, DHCP/routes/DNS/firewall all stayed active).
+- **VPN-loss prompt, About dialog with the Apache-2.0 text, hover guidance, safety-card descriptions, checkbox contrast, and a read-only GitHub release check.** Documentation updated alongside each change.
+
+## Issues and recommendations
+
+1. **The installed Sentry is copied from a user-writable checkout to a root service.** `run_gui.sh` compares `sentry/*.py` with `/usr/lib/softether-gui/sentry` and, after a `[y/N]`, runs `sudo install` of the checkout's files and restarts the service. For development this is convenient, but it is a privilege boundary problem for a release: any process running as your user can edit the checkout, and the next update approval installs that code as root. The installed product must never take code from a user-writable tree. Root-owned files from a package (or a checksum-verified tarball installed by root) are the boundary. Keep `run_gui.sh` as a clearly labeled developer launcher.
+2. **The window close button now runs the same confirmed shutdown flow as "Shutdown VPN & Sentry."** Your design says the GUI may close or minimize without stopping Sentry or removing the lock. Make sure the close dialog offers three choices (minimize to tray, quit the GUI only, or shut down VPN and Sentry), that the default is the least destructive one, and that the tray path stays available when the window is closed with the firewall active.
+3. **The update check phones GitHub at startup.** For a privacy tool, a request to `api.github.com` before the VPN is up reveals to the network and to GitHub that this machine runs the application, and under an active firewall it is blocked or goes through the tunnel unpredictably. Make it opt-in (or manual), cache the result, skip when the firewall blocks direct traffic, and prefer sending it through the tunnel when connected.
+4. **The firewall fixtures are synthetic.** The schema JSON files are handwritten representatives, not captures. Replace them (or add to them) with real `nft --json list table inet softether_sentry` outputs from the distributions you support, recorded by a script.
+5. **Repair removes labeled orphans, then applies.** As described this is two steps with a short unprotected gap between them. Use one atomic `nft -f` transaction (delete the old table and add the new one together) so protection never lapses during a repair.
+6. **The extra status lines and the firewall code keep growing in the same files:** `monitor.py` is now 2,012 lines and `main.py` 1,981 (it was 1,366 two reviews ago). The FIX_LOG also notes 69 mypy issues across modules outside the configured set. The split I keep suggesting is now blocking maintainability: move firewall control, update checks and shutdown orchestration out of `monitor.py` into modules under `sentry/`, and split the GUI window into controller classes (firewall controller, updates controller, favorites/profiles). Then widen `mypy` a module at a time.
+7. **Eighteen `test_*.sh` scripts still live in `linux-client-gui/`.** Move them to `vm-lab/` (with one README per script), so the application directory only contains the application.
+8. **Coexistence is validated only for an empty unrelated table.** Active foreign chains, firewalld and Docker remain untested; your own text says so. Since the forward chain drops by default, Docker and VM users will see container networking stop; keep the warning and add a tested option to allow forwarding from local bridges to the tunnel only.
+
+## Tarball or something else? Installation and update plan
+
+**Short answer: do both, in this order. A tarball is the right release artifact to start with; a `.deb` built from the same tree is the right installation method for users; an apt repository is the right update method later. Do not build an in-app self-updater yet.**
+
+### Why not only a tarball, and why not something else
+
+- A plain tarball with a script that copies files as root is essentially what `run_gui.sh` already does. It is fine as an intermediate step if the script is **run by root from a root-owned, checksum-verified tree**, not from the user's checkout.
+- Your stack needs system integration that only a real package does well: a root systemd service, a dedicated group, a root-owned state directory, a desktop entry, icons, and a clean uninstall that also removes Sentry's firewall table, routes and DNS state. `dpkg` gives you file ownership, upgrade/downgrade/remove/purge semantics, dependency resolution and a standard update path.
+- Flatpak, Snap and AppImage are poor fits: the application must install a privileged system service and talk to host nftables, systemd and resolved. Sandboxed formats either cannot do that or need holes that defeat their purpose. Keep the GUI and Sentry as a system package.
+
+### What to put in the release
+
+1. **Source tarball** (`softether-gui-<version>.tar.gz`) made with `git archive` (reproducible, with `SOURCE_DATE_EPOCH`), plus `SHA256SUMS` and a detached signature (for example minisign or GPG), attached to a GitHub release. This is the audit and build-from-source path and the input to the `.deb`.
+2. **A `.deb`** built from that tarball by a script in the repository (`tools/build_deb.sh`) and by a GitHub Actions workflow. One architecture first (`amd64`), as you already decided.
+3. A single **`VERSION`** file used by the GUI (About), Sentry (status), the package and the update check, separate from the Sentry protocol number.
+
+### Suggested package layout (FHS)
+
+- `/usr/lib/softether-gui/` GUI code, `sentry/` (root-owned, not writable by users), and the SoftEther client files you decided to ship (or depend on a distribution package once you pick the client pair).
+- `/usr/bin/softether-gui` (launcher), `/usr/share/applications/softether-gui.desktop`, icons under `/usr/share/icons/hicolor/...` (provide several sizes), translations under `/usr/share/softether-gui/translations`.
+- `/lib/systemd/system/softether-sentry.service` with the group and start-limit settings folded in (no `/etc` drop-in needed), plus a tmpfiles or `StateDirectory` for `/var/lib/softether-sentry`.
+- Python dependencies: decide this early. Today `requirements.txt` pins `PySide6>=6.8`, which forces a pip-installed virtualenv. If the GUI also runs on the PySide6 in current Debian/Ubuntu/Mint repositories, the `.deb` can declare normal `Depends:` and get security updates from the distribution; otherwise the package must ship its own pinned, hash-verified environment (large, and you own its updates). Test the GUI against the distribution's PySide6 version before choosing.
+
+### Maintainer scripts
+
+- `postinst`: create the `softether-sentry` group, enable and start the service. **Do not silently add the installing user to the group** (it grants control of a privileged service). Have the GUI's first-run check explain and offer "add me to the group" through an authorized helper, or print the exact command.
+- `prerm`: run the existing clean-up path (disconnect, restore address/routes/DNS, remove Sentry's firewall tables, stop the client, stop Sentry) before files are removed; refuse or warn if clean-up cannot be verified, since removing the program while a firewall table is active would leave the user blocked.
+- `postrm purge`: remove `/var/lib/softether-sentry` only after the above.
+- Upgrades: stop, clean up, replace, start. A firewall table that survives a restart is adopted by the new Sentry, which is the behavior you want; test it.
+
+### Updates, in increasing ambition
+
+1. **Now:** notify-only (manual check or opt-in), showing the release notes and the asset links, with checksum and signature verification instructions. No installation from the GUI.
+2. **Next:** "Download and verify" button that fetches the `.deb` over HTTPS, verifies the checksum and signature against a public key embedded in the application, then shows the exact `pkexec apt install ./file.deb` (or opens the file with the system installer) for the user to confirm. Keep the previous package for rollback.
+3. **Later:** host a signed apt repository (you already list this) so updates arrive through the normal system updater. Then the in-app check only needs to say "an update is available".
+4. Never let the GUI (an unprivileged process) hand code to the privileged service. Updates go through the package manager, with Sentry's protocol check refusing to serve a mismatched GUI with a clear "update required" message.
+
+### Test matrix for packaging (on clean Mint snapshots)
+
+Fresh install; install, connect, enable firewall, then upgrade (firewall table must persist and be adopted); downgrade; remove; purge; install over a development checkout; uninstall while the firewall is active; reinstall; first run with no group membership; first run without `systemd-resolved` or `nft`.
+
+## Good next features, prioritized
+
+1. **Packaging and release pipeline** (tarball, checksums, signature, `.deb`, clean install/upgrade/uninstall tests). This is what turns the project from a developer tool into something another person can try, and it forces the launcher-versus-installer separation fixed above.
+2. **Automatic reconnect and the underlay watcher.** The biggest missing behavior in everyday use: after a link change or relay reset, the user is blocked until manual Clear Guard and Connect. Include backoff, a visible "reconnecting" state, and re-pinning of the relay route.
+3. **Custom server profile with credentials.** It serves your own security goal (a server you control), removes dependence on flaky public relays for testing, and unlocks the IPv6, coexistence and service-loop tests still open.
+4. **Lock-before-connect and always-on mode.** Today the firewall is enabled after a connection (manually or by the automatic setting); a true kill switch blocks traffic from the moment protection is requested, before the first connection attempt, and optionally at boot.
+5. **Connection details and leak check.** Relay, uptime, bytes, tunnel address, DNS, cipher, UDP state, and a "check my connection" button (egress address, DNS resolver, IPv6 result, MTU probe). This is what lets the UI honestly say "routing verified."
+6. **Local-network exception** (printers, NAS, casting) as a deliberate firewall option, off by default with a clear explanation. Users will ask for this first.
+7. **Smart server selection for your original use case:** real reachability probes for favorites (the green/gray/red states), "connect to the best Japan server", failover to the next favorite when one fails, and recent/last-used servers.
+8. **Tray states and notifications** (Protected/Blocked/Unprotected by shape and text, tray actions for Connect/Disconnect/Release, notifications on loss and recovery).
+9. **Settings dialog and diagnostics export.** Catalog URL, update-check policy, DNS choice, firewall options, and a redacted support bundle.
+10. **Accessibility and translations:** accessible names, shortcuts, keyboard walkthrough, scalable text; finish French.
+11. Later: IPv6 routing (for your own server), per-application or per-destination exceptions (consider carefully; they weaken the lock), Windows and macOS clients, and the server-management GUI from your `docs/linux-server-gui` plan.
+
+## Recommended order for the next weeks
+
+1. Housekeeping: move the shell scripts to `vm-lab/`, start splitting `monitor.py` and `main.py`, widen `mypy`, replace synthetic nft fixtures with captures, make repair atomic, fix the close-button semantics, make the update check opt-in.
+2. Tarball plus checksum and signature, built by a script and CI; a root-owned installer path; `VERSION` file.
+3. `.deb` with maintainer scripts and the packaging test matrix; decide the PySide6 source and the SoftEther client pair at the same time.
+4. Reconnect and underlay watcher, then the custom server profile.
+5. Lock-before-connect and always-on, then connection details and leak check, then local-network exception and server selection.
