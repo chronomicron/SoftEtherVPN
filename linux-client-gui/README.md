@@ -91,6 +91,33 @@ install SoftEther VPN Client or the managed Sentry service and does not change
 system networking. Without those local services, use it for the interface and
 catalog preview only.
 
+## Experimental install bundle
+
+The repository includes an experimental x86-64 tarball for Debian, Ubuntu,
+and Linux Mint. It installs the GUI and managed Sentry. It does not include
+SoftEther VPN Client, and it still exposes the developer VM Lab Debug controls.
+Use it for installation testing in a disposable VM or laptop setup.
+
+Download [`softether-gui-prototype-linux-amd64.tar.gz`](dist/softether-gui-prototype-linux-amd64.tar.gz)
+from the branch containing this prototype. In a terminal, run these commands
+from the directory where the browser saved the archive:
+
+```bash
+tar -xzf softether-gui-prototype-linux-amd64.tar.gz
+cd softether-gui-prototype
+chmod +x install.sh uninstall.sh
+./install.sh
+```
+
+The archive already marks both scripts executable. The `chmod` command is a
+safe fallback if the download or extraction tool did not preserve those bits.
+The installer checks for required system and SoftEther Client components before
+changing anything. When a prerequisite is missing, it explains what is needed,
+opens the official SoftEther download page when appropriate, and waits while
+the user installs it. It then sets up the application environment and prints
+the remaining steps. Details and removal instructions are in
+[`bundle/README.md`](bundle/README.md).
+
 ## Run checks
 
 Install the GUI and development dependencies, then run the same checks used by the GUI workflow:
